@@ -139,6 +139,10 @@ function makeAction(def: HelpEntry, projectRoot: string, lang: Lang, exit: (code
 				// 失败零产物——默认模块上游自治，本地修改不允许进包
 				const { assertDefaultModulesUntouched } = await import("./scaffold-guard");
 				assertDefaultModulesUntouched(projectRoot);
+				// 模块级可变状态预警（跨请求串味）：默认 warn-only，不改存量方案的构建结果；
+				// OJM_MODULE_STATE_STRICT=1 时升级为构建失败，供 CI 逐步收紧。
+				const { scanSolutionModuleState, reportModuleStateFindings } = await import("./module-state-guard");
+				reportModuleStateFindings(scanSolutionModuleState(projectRoot));
 				// mri 可选值：裸 --bundle 得到 ""，--bundle name / --bundle=name 得到字符串
 				const bundle = opts.bundle !== undefined;
 				const bundleName = typeof opts.bundle === "string" && opts.bundle !== "" ? opts.bundle : undefined;

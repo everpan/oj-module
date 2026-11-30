@@ -463,6 +463,7 @@ C 阶段验收走真实 `ojm init` + `ojm dev` 冒烟时连续钉出三个 oj �
    - **AC1-29 的 403 deny 分钟窗口聚合（进程内 Map）同样恒失效**（每请求恒逐条落表）。处置：聚合窗口以 `sys_oplog` 自身为锚——分钟内最近一条同 `(user_id, action='auth.deny', target=code)` 行即窗口锚点，命中只更新 `detail.count`，否则落首条；模块内串行队列保留（收敛单请求内多次 deny 的竞态），跨请求并发首条落两行的残余竞态人去重场景可容忍（已注释）。
    - **D10 判权短 TTL 缓存恒不命中**——每请求直查 DB。正确性无损（「撤销即强退」反成平凡真），缓存/写时失效调用面保留（同请求多断言仍有意义），access.ts 头注释已注记。
    - **教训（流程级）**：凡 oj 模块内 `let/Map/Set` 级状态一律视为「单请求作用域」；需要跨请求的状态必须落库或走 `oj` 持久面。评审 checklist 增一项「模块级可变状态 ∈ 单请求语义？」。
+   - **2026-11-30 修订（重要边界）**：上面这条只对 **handler 文件本身**成立。被 `import` 的 `_shared/service/**` 模块在 isolate 内是 **ESM 单例、跨请求常驻**——对多个请求而言是「共享代理」。在其中放模块级 `WeakMap`（尤其以跨请求复用的 `http` 全局为 key）会把前一个用户的判权结果/权限码带给后一个用户。实例：wiz-pm 0.6.168 的 `rbac.js` 用 `WeakMap<http>` 缓存 `currentAccess()` 与 `currentPmPermissionCode()`，superadmin 打开方案市场后拿到其他业务角色的权限，菜单全部被前端按角色过滤掉。**处置**：① 不缓存、直连平台 `access.ts` 出口（自带 `tenant|uid` 缓存）；② 请求内临时值以每请求新建的 `http.user` 为 key；③ `ojm build` 新增 `module-state-guard` 静态预警，模板新增 `tests/module-state-cross-request.spec.ts` 钉住「同 isolate 多用户交替不串味」。评审 checklist 该项改为「**service 层**是否持有模块级可变状态？」
 
 ### 9.4 阶段 D 实现期发现（2026-10-16 1220–1240，feat/rbac-ldap）
 

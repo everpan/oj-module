@@ -541,7 +541,7 @@ assertSuperAdmin(): 只认 superadmin（DB 实时查），专属操作不建模�
 |---|---|
 | **私钥不出仓** | Ed25519 私钥离线保存；签名走 detached 侧车随包分发；托管信任库只存公钥 |
 | **exec 白名单** | `exec.run` 无 shell、argv 模板白名单（literal 逐字 + `${path:}` jail + `${raw:}` 拒 option 注入），缺省全 deny；仅 `_platform` 特权模块可发起 |
-| **isolate 禁 console.\*** | 解决方案在 isolate 内运行，禁止 `console.*` 等宿主逃逸面；模块级可变状态不跨请求（oj 每请求重建 handler 实例） |
+| **isolate 禁 console.\*** | 解决方案在 isolate 内运行，禁止 `console.*` 等宿主逃逸面；**handler** 模块级可变状态不跨请求（oj 每请求重建 handler 实例），但被 `import` 的 `_shared/service/**` 是 isolate 内 ESM 单例、跨请求常驻，不得把请求内状态缓存在其中（见 §13 与 `module-state-guard.ts`） |
 | **SSRF 三钉** | ① 安装器只从已声明 CDN 源拉取；② 无运行时第三方出站 fetch；③ manifest 为本地静态解析，深检不触 exec |
 | **TOFU 双轨** | 首次未知 `key_id` 弹出公钥指纹人工核对确认（C2-38），不做静默信任第一个来源；或 bootstrap 公钥随宿主分发免 TOFU |
 | **验签 fail-closed** | 任何验签失败 = 零解压零落盘；六码（sig_missing/sig_alg/sig_key/tampered/unknown_key/sig_format）retryable 恒 false；无逃生门开关 |
@@ -551,7 +551,7 @@ assertSuperAdmin(): 只认 superadmin（DB 实时查），专属操作不建模�
 
 | 约束 | 说明 | 来源 |
 |---|---|---|
-| **isolate 单请求模型** | oj 每请求重建 handler 模块实例，模块级 `let/Map/Set` 不跨请求存活；需跨请求状态必须落库或走 oj 持久面 | RBAC 设计 §9.3 |
+| **isolate 请求作用域（分层）** | oj 每请求重建 **handler** 模块实例，handler 级 `let/Map/Set` 不跨请求存活；但 handler `import` 的 **service 模块（`_shared/service/**`）在 isolate 内是 ESM 单例**，跨请求常驻——它是多请求的「共享代理」，模块级缓存会把 A 用户的身份/权限带给 B 用户。**规则**：service 层不持有请求内状态；确需跨请求状态落库或走 oj 持久面；模块级 `Map/WeakMap/WeakSet` 与可变 `let/Set` 由 `ojm build` 的 `module-state-guard`（warn 模式，`OJM_MODULE_STATE_STRICT=1` 收紧）扫描 | RBAC 设计 §9.3 + 2026-11-30 wiz-pm 0.6.168 串味事件 |
 | **无原生后台 worker** | isolate 无后台任务；长任务形态 = 分段执行 + 状态文件续跑（oj tasks 轴实测不可用，R31/S1-7）；长段用 route_timeouts 提额 + exec timeoutMs≤600s | lifecycle §2/S1-7 |
 | **FS marker 文件取消机制** | 用 `.lock` / marker 文件表示进行中任务；锁只互斥写者，防读者见半截 JSON（原子 tmp+rename）；并发安全需读回校验+重试收敛（save_lock 读-改-写无互斥，S1-3） | D13/R17/S1-3 |
 | **Windows 限制（R30）** | entry 路径反斜杠断加载 → POSIX 序列化；EPERM 删除语义未定义 → 可读报错；`tar` 依赖宿主 PATH，Windows 维持已知限制（OJ-8 终裁未采纳，按 `cmd /c` 模板口径） | R30/OJ-8 |

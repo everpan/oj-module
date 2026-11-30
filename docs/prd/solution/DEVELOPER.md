@@ -276,6 +276,52 @@ tables:
 - **严禁把 bundle 字段混入原生级文件**——oj 对未知键静默忽略，上游收紧解析即全量炸装。
 - 三处 name/version/desc 必须逐一相等：bundle `name/version`、bundle `summary`（→ 原生 `desc`）、原生 `name/version`。
 
+### 4.5 service 层禁止模块级可变状态（跨请求串味红线）
+
+**症状**：superadmin 登录后在方案市场看到模块「可升级」，随后所有菜单/权限消失；刷新又偶发恢复或变成另一个普通用户的权限集。
+
+**根因**：oj 每请求重建的是 **handler 模块实例**，不是被 `import` 的 service 模块。`api/**/_shared/service/**` 在 isolate 内是 **ESM 单例、跨请求常驻**。把请求内状态放进模块级 `let/Map/WeakMap/Set`，尤其以 `http` 全局对象为 key，后一个请求就会读到前一个用户的身份/权限。
+
+**规则**：
+
+1. service 层不要持有模块级可变状态。`const X = new Set([...])` 这种只读查找表合法；`new Map/WeakMap/WeakSet`、会被 `.add/.delete/.clear` 修改的 `Set`、模块级 `let` 都禁止。
+2. 需要跨请求的状态一律落库或走 oj 持久面；判权直接复用 `_platform/_shared/service/infra/access` 出口，不要在方案包里自带第二套缓存。
+3. 请求内临时值（如「当前正在校验的权限码」）若要跨 handler → service 传递，优先用平台提供的 request-local 面；确需自己缓存时，**key 必须用每请求新建的 `http.user` 对象，不能用 `http` 全局**。
+4. 正当且确认安全的模块级缓存，在声明前一行加注释 `// ojm-allow-module-state: <原因>` 豁免。
+
+**构建期门禁**：`ojm build` 与 `ojm market publish --real` 会扫描方案模块的 service 层，默认 **warn-only**；CI 设 `OJM_MODULE_STATE_STRICT=1` 升级为 fail-fast。内置模块（`src/app`、`src/oj-market`）自治，不参与扫描。
+
+**模块修改示例**（以 `rbac.ts` 为例）：
+
+```ts
+// ✗ 错：跨请求共享的 WeakMap，key 是复用的 http 全局
+const accessCache = new WeakMap<object, AccessSnapshot>();
+const permCode = new WeakMap<object, string>();
+function currentAccess() {
+  const hit = accessCache.get(http);
+  if (hit) return hit;
+  const fresh = load();
+  accessCache.set(http, fresh); // 第二个请求会命中这里留下的快照
+  return fresh;
+}
+const setCode = (c: string) => permCode.set(http, c);
+const getCode = () => permCode.get(http) ?? "";
+
+// ✓ 对一：不缓存，直连平台出口（平台自带 tenant|uid 短 TTL 缓存）
+function currentAccess() {
+  return platformCurrentAccess().then(async t => ({
+    roles: t.roles,
+    bindings: await loadBindings(t.roles),
+  }));
+}
+
+// ✓ 对二：请求内临时值以 http.user 为 key（每请求新建对象）
+const setCode = (c: string) => { if (http.user) permCode.set(http.user, c); };
+const getCode = () => (http.user ? permCode.get(http.user) ?? "" : "");
+```
+
+**回归测试**：模块若提供 `my-access` 类权限端点，应加「同 isolate 多用户交替请求」用例；参考 `packages/cli/templates/tests/module-state-cross-request.spec.ts`——它同时钉住平台出口不串味、`http.user` 作 key 的写法不串味，以及 `http` 作 key 的反例确实串味。
+
 ---
 
 ## 5. 全栈构建

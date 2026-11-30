@@ -207,6 +207,10 @@ async function buildFixture(args: { fixture?: string, staging: string }): Promis
 async function buildRealPackage(solutionRoot: string, staging: string): Promise<{ name: string, version: string, tgzPath: string, sha256: string }> {
 	// 与 ojm build 同一道完整性门禁：发布链路同样不许携带被改过的默认模块
 	assertDefaultModulesUntouched(solutionRoot);
+	// 模块级可变状态预警：发布出去的包一旦跨请求串味，签名再正确也治不了运行时污染。
+	// 默认 warn-only；CI 设 OJM_MODULE_STATE_STRICT=1 可在发布前硬拦。
+	const { scanSolutionModuleState, reportModuleStateFindings } = await import("../module-state-guard");
+	reportModuleStateFindings(scanSolutionModuleState(solutionRoot));
 	const builtList = await buildBundle(solutionRoot, { out: staging });
 	if (builtList.length !== 1) {
 		throw new Error(
