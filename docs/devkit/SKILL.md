@@ -95,7 +95,10 @@ description: 用 ojm 开发前后端一体工程时使用——新增/修改前�
 - **handler 四红线（manual §1.7，oj 运行时实测）**：① 未捕获异常恒 500 不读
   `err.status`——业务错误必须经 `respond()` 收口 `json.fail`；② 跨模块引用走
   `#/<模块名>/…` 别名（相对 import 按**目录**解析，多一层 `../` 就 route error）；
-  ③ 模块级 `let`/`Map` 不跨请求存活（oj 每请求重建模块）——跨请求状态必须落库；
+  ③ 模块级状态分层：handler 每请求重建（单请求作用域），但 `import` 的
+  `_shared/service/**` 在 isolate 内是 ESM 单例、跨请求常驻——service 层禁止模块级
+  `Map/WeakMap/WeakSet`/可变 `let`/可变 `Set`，判权复用平台出口、请求内值以
+  `http.user` 为 key（详见 `solution-selfcheck.md`）；跨请求状态必须落库；
   ④ 模块级禁止触碰运行时全局（`jwt`/`axis`/`bcrypt`），`oj build` introspect 空沙箱会炸。
 
 ## 重启边界（最容易卡住新人）
@@ -183,7 +186,7 @@ description: 用 ojm 开发前后端一体工程时使用——新增/修改前�
       解析落库（`sys_role.title` / `sys_permission.title_key`），缺失则存裸 key（不失败）
 - [ ] 有接口 → handler 动词挂了 `.schema`（入参）+ 平级 `.response`（出参，oj v0.1.72+）→ `oj openapi` + `ojm api` 跑过 → onInit 里 `create<Module>Client(ctx)`
 - [ ] 接管了某功能 → provider 方法数与类型定义**一个不差**
-- [ ] 有后端 → handler 四红线过一遍（manual §1.7：respond 收口 / import 深度 / 无模块级状态 / 无模块级运行时全局）
+- [ ] 有后端 → handler 四红线过一遍（manual §1.7：respond 收口 / import 深度 / service 层无模块级可变状态 / 无模块级运行时全局）；方案包再按 `solution-selfcheck.md` 跑一遍自查
 - [ ] `pnpm dev` 起来后按 §8 五步排查全过
 
 ## 旧工程迁移（contract.ts / defineApi → 新流水线）
@@ -199,6 +202,7 @@ description: 用 ojm 开发前后端一体工程时使用——新增/修改前�
 
 | 症状 | 原因 | 处置 |
 |---|---|---|
+| 管理员登录后菜单/权限突然全丢、同一 token 连打权限端点结果交替 | service 层模块级缓存跨请求串味（import 的 service 是 isolate 内单例，key 用了 `http` 全局） | 按 `solution-selfcheck.md` 自查并修复；`OJM_MODULE_STATE_STRICT=1 ojm build` 硬拦 |
 | 模块像不存在：没路由、没反应、也不报错 | `web.config.ts` 里没登记 | 登记后重启 `ojm dev` |
 | 注册了却没效果 | 注册代码不在 `onInit` 里 | 挪进 `onInit` |
 | 控制台「重复的 xx provider 忽略」 | 两个模块同时接管同一功能入口 | 排前面的生效；调 `web.config.ts` 顺序或撤一处 |

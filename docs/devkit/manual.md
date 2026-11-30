@@ -265,12 +265,23 @@ src/<模块>/api/<路径...>/api.ts   →   /api/<模块>/<路径...>
 
    > 历史布局把 `src/<m>/api` 换成 `api/src/<m>` 后同构，深度不变；内置模块收进
    > `src/app/api/<m>` 后比原 `src/<m>/api` **少一层**（上表已按新布局校准）。
-3. **模块级可变状态不跨请求存活。** oj **每请求重建 handler 模块实例**（实测：模块级
-   计数器连打三次恒为初值）——`let` / `Map` / `Set` 级状态一律视为**单请求作用域**。
-   需要跨请求的状态（限速、节流、去重窗口、判权缓存）**必须落库**或走 oj 持久面。
-   模板先例：迁移 `0009__sys_throttle`（`sys_login_throttle` 连败节流 +
-   `sys_rate_window` 滑动窗口，三方言）。别想着「先内存后 Redis」——内存方案在 oj 下
-   连单实例都跑不对。
+3. **模块级可变状态的请求作用域要分层看（2026-11-30 修订）。** oj **每请求重建 handler
+   模块实例**（实测：handler 里的模块级计数器连打三次恒为初值），所以 handler 里的
+   `let` / `Map` / `Set` 是**单请求作用域**。但你 `import` 的
+   `api/**/_shared/service/**` 在 isolate 内是 **ESM 单例、跨请求常驻**——它是多请求的
+   「共享代理」，模块级 `WeakMap<http>` 缓存会把 A 用户的身份/权限带给 B 用户（实测
+   wiz-pm 0.6.168：superadmin 打开方案市场后所有菜单权限丢失）。
+   - **service 层禁止模块级可变状态**（`Map/WeakMap/WeakSet`、可变 `let`、会被写入的
+     `Set`）；只读常量集 `const X = new Set([...])` 合法。
+   - 判权直接复用平台 `_platform/_shared/service/infra/access` 出口，不要在方案里自带
+     第二套缓存；请求内临时值以**每请求新建的 `http.user`** 为 key，不能用 `http` 全局。
+   - 需要跨请求的状态（限速、节流、去重窗口、判权缓存）**必须落库**或走 oj 持久面。
+     模板先例：迁移 `0009__sys_throttle`（`sys_login_throttle` 连败节流 +
+     `sys_rate_window` 滑动窗口，三方言）。别想着「先内存后 Redis」——内存方案在 oj 下
+     连单实例都跑不对。
+   - `ojm build` / `ojm market publish --real` 会做静态预警（warn 模式；
+     `OJM_MODULE_STATE_STRICT=1` 收紧为 fail-fast）。自查步骤、修复代码与发布包处置
+     见同目录 `solution-selfcheck.md`。
 4. **`oj build` 的 introspect 在无运行时配置的空沙箱里评估模块。** 构建期会加载
    handler 模块提取 `.schema`，此时 `jwt` / `axis` 等运行时全局**不存在**——模块级
    任何触碰运行时全局的语句（`createSession()`、`axis("ldap")`、`bcrypt.xxx`）

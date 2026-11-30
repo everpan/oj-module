@@ -10,14 +10,14 @@
 
 面向用 `ojm` 开发前后端一体工程的开发者与 AI agent。本目录是**源文件**，
 发布时由 cli 的 `prepack`（`packages/cli/scripts/sync-devkit.mjs`）把其中
-**ojm 侧的 14 个文件**同步进 `packages/cli/devkit/`，随 `@oj-module/cli`
+**ojm 侧的 15 个文件**同步进 `packages/cli/devkit/`，随 `@oj-module/cli`
 发布，再由 `ojm init` 分发到工程内。
 
 整棵树覆盖前后端两侧，但仍是**两套独立分发的 skill**（同名不同物，别混）：
 
 | 侧 | 本仓位置 | 用户工程里的落点 | 分发链 |
 |---|---|---|---|
-| ojm 模块开发（前端模块、契约、前后端对接） | 本目录顶层 14 个文件 | `.claude/skills/ojm-module-dev/` | `@oj-module/cli` 包（全部 14 个）→ `ojm init` 第 4b 步（只分发其中 8 个，见下） |
+| ojm 模块开发（前端模块、契约、前后端对接） | 本目录顶层 15 个文件 | `.claude/skills/ojm-module-dev/` | `@oj-module/cli` 包（全部 15 个）→ `ojm init` 第 4b 步（只分发其中 9 个，见下） |
 | oj API 开发（后端 handler、全局对象、配置、测试） | `oj-api-dev/` 子目录（快照） | `.claude/skills/oj-api-dev/` | **oj 二进制自带**（`bin/devkit/`）→ `ojm init` 第 4 步 / `ojm vendor` 装·升后同步（0.2.57 起共用 `syncOjDevkit`，全量 `.md` **覆盖**——文档始终与已装 oj 版本一致） |
 
 > **`oj-api-dev/` 子目录是快照，不是本仓维护的文档**：它与本机 oj 的
@@ -44,11 +44,12 @@
 | `wecom-internal-app.md` | 企业微信**企业内部应用（自建应用）**集成：5 项 `wecom_corp_*` 凭据 + 2 项复用、回调只填「通讯录同步」一处、「验证并接入」四步自检、可见范围与可信 IP/域名、单企业私有化的边界（自建应用收不到成员变更事件）、共存配置、故障速查 |
 | `wecom-multi-corp-links.md` | **平台运维 / 服务商运营**：一套部署服务 N 家企业的**专属登录链接运维清单**（方案一，运维零代码改动）——前置检查、逐企业接入 6 步、链接格式与参数、员工四入口、逐企业验收打勾、故障速查、日常运维；含企微工作台内早跳透传 `corp`/`agent` 的修复说明 |
 | `wecom-customer-reauth-guide.md` | **客户企业微信管理员（可直接转发）**：站点重新部署后的**重新授权与数据恢复操作单**——服务商填写信息区、重新授权（管理员授权 / 可见范围全公司）、首次登录改密、组织架构同步、员工重新登录、角色权限重配、验收打勾、故障速查 |
+| `solution-selfcheck.md` | **方案作者自查与修复手册**：跨请求状态串味（管理员打开方案市场后菜单/权限全丢）的症状速判、构建预警与 grep 自查、连打端点判定、三种修复方案（删自带判权缓存 / `http.user` 作 key / 跨请求状态落库）、发布包处置与升级验证 |
 
-> 上表 13 项 + 本文件 `README.md` = 顶层 14 个文件，全部随 cli 包发货。
-> `ojm init` 第 4b 步**只分发其中 8 个**给业务工程：`SKILL.md` / `manual.md` / `README.md` /
+> 上表 14 项 + 本文件 `README.md` = 顶层 15 个文件，全部随 cli 包发货。
+> `ojm init` 第 4b 步**只分发其中 9 个**给业务工程：`SKILL.md` / `manual.md` / `README.md` /
 > `runtime-api-reference.md` / `newcomer.md` / `wecom-daikaifa.md` /
-> `wecom-internal-app.md` / `publish-walkthrough.md`。
+> `wecom-internal-app.md` / `publish-walkthrough.md` / `solution-selfcheck.md`。
 > 其余 6 个（`framework-dev.md`、`menu-rules.md`、`module-dev-and-cdn-playground.md`、
 > `sql-builder-missing-capabilities-pr.md`、`wecom-multi-corp-links.md`、
 > `wecom-customer-reauth-guide.md`）是框架贡献者或专题材料，只在 cli 包内可取。
@@ -116,7 +117,7 @@ cp ~/.local/share/oj/devkit/SKILL.md ~/.local/share/oj/devkit/api-manual.md .cla
   `global.d.ts` → `.claude/skills/oj-api-dev/`；
 - **第 4b 步**：从 cli 包内置 `devkit/`（prepack 由本目录顶层同步）拷
   `SKILL.md` / `manual.md` / `README.md` / `wecom-daikaifa.md` / `wecom-internal-app.md` /
-  `newcomer.md` / `publish-walkthrough.md` → `.claude/skills/ojm-module-dev/`。
+  `newcomer.md` / `publish-walkthrough.md` / `solution-selfcheck.md` → `.claude/skills/ojm-module-dev/`。
 
 ```mermaid
 flowchart LR
@@ -135,6 +136,6 @@ flowchart LR
   框架贡献者要把本仓快照同步到新版：从 `~/.local/share/oj/devkit/` 整目录覆盖
   `docs/devkit/oj-api-dev/`（oj v0.1.130 起 13 个文件，保持逐字节一致以便对账）。
 
-> 本目录顶层 13 个文件是**自包含**的：业务工程拿到即可读懂，不需要工程仓库里的
+> 本目录顶层 15 个文件是**自包含**的：业务工程拿到即可读懂，不需要工程仓库里的
 > 其它文档。`oj-api-dev/` 子目录是 oj 侧快照，同样自包含（其自身 README 即索引），
 > 但不随 cli 包发货、仅本仓参考。维护者视角的内容来源整理在 `framework-dev.md`（仅本仓）。

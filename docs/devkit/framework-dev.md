@@ -185,8 +185,8 @@ runtime → cli → registry 复核；`--dry-run` 只演练）。下面的手动
   `docs/devkit/` 归置进 cli 包 `packages/cli/devkit/`，随 `@oj-module/cli` 发布
   （`package.json#files` 白名单已含 `devkit`）；
 - `packages/cli/src/init.ts` 第 4b 步：从 cli 包内置 devkit 多拷一份到
-  工程的 `.claude/skills/ojm-module-dev/`（连同企微两本手册与发布 walkthrough，共 6 个文件；
-  已存在则幂等跳过）。`framework-dev.md` / `menu-rules.md` / 教学文档 / SQL 构造器 PR 记录
+  工程的 `.claude/skills/ojm-module-dev/`（连同企微两本手册、发布 walkthrough 与方案自查
+  修复手册 `solution-selfcheck.md`，共 9 个文件；已存在则幂等跳过）。`framework-dev.md` / `menu-rules.md` / 教学文档 / SQL 构造器 PR 记录
   只随 cli 包、不进业务工程——它们是框架贡献者或专题材料，`ojm init` 有意不分发。
 
 `packages/cli/devkit/` 是发布副本、由 prepack 生成，已加进 `.gitignore` 不入库；
@@ -204,8 +204,9 @@ runtime → cli → registry 复核；`--dry-run` 只演练）。下面的手动
 
 ## 附：本 devkit 内容来源（维护者看）
 
-`docs/devkit/` 是**自包含**的交付文档（顶层 13 个文件，全部随 cli 包发货，其中 6 个随
-`ojm init` 进业务工程；含 `sql-builder-missing-capabilities-pr.md` 这份构造器能力缺口 PR 参考），
+`docs/devkit/` 是**自包含**的交付文档（顶层 15 个文件，全部随 cli 包发货，其中 9 个随
+`ojm init` 进业务工程；含 `sql-builder-missing-capabilities-pr.md` 这份构造器能力缺口 PR 参考
+与 `solution-selfcheck.md` 这份方案自查修复手册），
 业务工程拿到即可读懂，不依赖工程仓库里的其它文档。
 另有 `oj-api-dev/` 子目录是 oj 侧 devkit 的快照（oj v0.1.130 起 13 文件，仅本仓参考、不发货），
 结构说明见 `README.md`。

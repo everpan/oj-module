@@ -224,7 +224,9 @@ export async function initProject(destDir: string, opts: InitOptions = {}): Prom
 		//     第一天到第一个方案包的顺序书，细节按章号指向 manual.md / publish-walkthrough.md。
 		//   · `runtime-api-reference.md` `@oj-module/runtime` 导出 API 专题：按用途列全导出符号
 		//     （认证/用户/RBAC/组件/hooks/store/工具），模块作者速查用什么、避什么红线。
-		for (const name of ["SKILL.md", "manual.md", "README.md", "runtime-api-reference.md", "wecom-daikaifa.md", "wecom-internal-app.md", "publish-walkthrough.md", "newcomer.md"])
+		//   · `solution-selfcheck.md` 方案自查与修复手册：跨请求状态串味的症状、自查清单、
+		//     三种修复方案与发布包处置——方案作者/接手人拿到模板后自助排障要用。
+		for (const name of ["SKILL.md", "manual.md", "README.md", "runtime-api-reference.md", "wecom-daikaifa.md", "wecom-internal-app.md", "publish-walkthrough.md", "newcomer.md", "solution-selfcheck.md"])
 			copyIfAbsent(path.join(cliDevkit, name), path.join(ojmSkillDir, name), report);
 	}
 	else {
