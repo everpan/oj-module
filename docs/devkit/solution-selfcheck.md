@@ -130,7 +130,7 @@ const getCode = () => (http.user ? codeByRequest.get(http.user) ?? "" : "");
 ### 豁免（仅限确认安全的模块级缓存）
 
 ```ts
-// ojm-allow-module-state: D10 判权短 TTL 缓存，写路径同步失效
+// ojm-allow-module-state: 判权短 TTL 缓存，写路径同步失效
 const cache = new Map<string, number>();
 ```
 
