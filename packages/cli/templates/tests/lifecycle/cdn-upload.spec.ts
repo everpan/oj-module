@@ -79,15 +79,15 @@ function nodeFsFace(): FsFace {
 	};
 }
 
-/** tar 桩：-tvzf 回 verbose 清单，-xzf 写出 manifest 夹具（dest = argv[4]） */
+/** tar 桩：-tvzf 回 verbose 清单，-xzf 写出 manifest 夹具（dest = argv 中 -C 后一项） */
 function uploadExec(overrides: { listing?: string, manifest?: unknown } = {}): ExecFace {
 	return {
 		run: async (argv) => {
 			if (argv[0] === "tar" && argv[1] === "-tvzf")
 				return { code: 0, stdout: overrides.listing ?? "-rw-r--r-- 0/0 200 2026-01-01 00:00 manifest.yaml\n", stderr: "" };
 			if (argv[0] === "tar" && argv[1] === "-xzf") {
-				await fsp.mkdir(argv[4]!, { recursive: true });
-				await fsp.writeFile(join(argv[4]!, "manifest.yaml"), JSON.stringify(overrides.manifest ?? MANIFEST));
+				await fsp.mkdir(argv[argv.indexOf("-C") + 1]!, { recursive: true });
+				await fsp.writeFile(join(argv[argv.indexOf("-C") + 1]!, "manifest.yaml"), JSON.stringify(overrides.manifest ?? MANIFEST));
 				return { code: 0, stdout: "", stderr: "" };
 			}
 			return { code: 0, stdout: "", stderr: "" };
@@ -539,8 +539,8 @@ describe("POST upload（manifest 抽取 + 入库钳制）", () => {
 				if (argv[0] === "tar" && argv[1] === "-tvzf")
 					return { code: 0, stdout: "-rw-r--r-- 0/0 200 2026-01-01 00:00 manifest.yaml\n", stderr: "" };
 				if (argv[0] === "tar" && argv[1] === "-xzf") {
-					await fsp.mkdir(argv[4]!, { recursive: true });
-					await fsp.writeFile(join(argv[4]!, "manifest.yaml"), "{not-json");
+					await fsp.mkdir(argv[argv.indexOf("-C") + 1]!, { recursive: true });
+					await fsp.writeFile(join(argv[argv.indexOf("-C") + 1]!, "manifest.yaml"), "{not-json");
 					return { code: 0, stdout: "", stderr: "" };
 				}
 				return { code: 0, stdout: "", stderr: "" };

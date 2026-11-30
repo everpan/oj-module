@@ -97,6 +97,22 @@
 
 ### Fixed
 
+- **安装器解压改 `--strip-components=1` 直接剥离 §2.9 单根目录，修复标准单根包解压后的
+  C2-31 误判**：extracting 段此前 `tar -xzf -C staging` 后依赖 `flattenBundleRoot()` 的
+  rename 归平——归平未执行/执行遗漏/部署版本不一致时，结构完整的合法单根包被 C2-31 误判为
+  「api/<name>-<version>/ 缺失」拒装（真机实锤：SHA-256/大小全对仍安装失败）。现解压命令
+  改为 `tar -xzf <archive> --strip-components=1 -C <staging>`，tar 原生剥离单根，staging
+  解压即扁平，不再以 rename 归平为成功前提；list→validate→extract 安全检查链与 C2-31 复核
+  语义不变。配套：
+  - 解压后新增 §2.9 布局复核：staging 顶层缺 bundle `manifest.yaml`（非单根布局包，如扁平包
+    被 strip 整体剥掉）即明确失败，不猜包根；扁平包兼容不再是发布绕过方案；
+  - `templates/config.yaml` exec 白名单新增
+    `tar -xzf ${path:archive} --strip-components=1 -C ${path:dest}` 模板行（旧行保留，
+    市场上传预解包 `manifestOfUpload` 仍在消费）；
+  - **存量站点自愈**：`ojm upgrade` 不碰 config.yaml 且 exec 白名单启动冻结——runInstall
+    开工前检测白名单缺 strip 行时自动补行落盘并拒装（retryable），提示重启后重试即过；
+  - `flattenBundleRoot()` 保留为市场上传预解包与历史 staging 残留的幂等清理面，安装器
+    主链路不再调用。
 - **ojm 探活迁到 `_system/health`，不再触发 oj 的 deprecated WARN**：`ojm dev/preview` 的
   就绪轮询（`oj.ts` healthUrl）与 `ojm info` 的观测探针（`info.ts` probeOjHealth）此前仍打
   旧路径 `{base}/health`——oj 自热更新 v1（2026-10-12）起对该路径每次告警

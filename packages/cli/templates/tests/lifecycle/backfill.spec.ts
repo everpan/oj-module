@@ -59,7 +59,7 @@ function tarExec(manifestOverride?: (name: string, version: string) => Record<st
 				return { code: 0, stdout: "manifest.yaml\n", stderr: "" };
 			}
 			if (argv[0] === "tar" && argv[1] === "-xzf") {
-				const dest = argv[4]!;
+				const dest = argv[argv.indexOf("-C") + 1]!;
 				const [name = "demo-solution", version = "0.1.0"] = (await fsp.readFile(String(argv[2]), "utf-8")).split("|");
 				await fsp.mkdir(dest, { recursive: true });
 				await fsp.writeFile(join(dest, "manifest.yaml"), JSON.stringify(

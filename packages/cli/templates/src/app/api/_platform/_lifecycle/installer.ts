@@ -40,7 +40,7 @@ import { reloadAndAssert } from "./steps/reload";
 import { smoke } from "./steps/smoke";
 import { verify } from "./steps/verify";
 import { getTask, readTasks, sweepTimedOut, writeTask } from "./tasks";
-import { appendAnonymousPaths, ensureMcpModule, hasAnchor, MCP_ANCHOR, previewSiblingOf, readAnonymousPaths } from "./text-edit";
+import { appendAnonymousPaths, ensureMcpModule, ensureStripComponentsAllow, hasAnchor, MCP_ANCHOR, previewSiblingOf, readAnonymousPaths } from "./text-edit";
 import { createTrustStore } from "./trust";
 
 // db/http 为 oj isolate 注入全局（同模板 service 层惯例，register.ts/audit.ts 同款；测试由夹具装 globalThis.db）
@@ -721,6 +721,27 @@ export async function runInstall(req: InstallRequest): Promise<TaskRecord> {
 		}
 		catch {
 			req.existingAnonymousPaths = [];
+		}
+		// 存量站点 exec 白名单自愈（0.2.102）：extracting 段解压 argv 改带 --strip-components=1，
+		// 白名单逐 token 字面匹配且启动冻结（StableState，ojm upgrade 不碰 config.yaml）——存量站点
+		// 缺新模板行时安装恒在 extracting 段模板失配。开工前补行并拒装提示重启（重启后重试即过）；
+		// config 不可读/无旧解压行 → no-op，交由 extracting 段 exec 失配的可读失败。
+		try {
+			const cfgPath = req.configPath ?? "config.yaml";
+			const ensured = ensureStripComponentsAllow(new TextDecoder().decode(await fsFace().readFile(cfgPath)));
+			if (ensured.changed) {
+				await atomicWriteText(cfgPath, ensured.content);
+				const msg = "config.yaml exec 白名单已补「tar -xzf … --strip-components=1 …」模板行（0.2.102 单根包解压新 argv，存量站点自愈）；exec 白名单启动冻结，请重启服务后重试安装";
+				task.status = "failed";
+				task.message = msg;
+				task.error = { reason: msg, retryable: true };
+				task.finishedAt = Date.now();
+				await writeTask(req.taskDir, task);
+				return task;
+			}
+		}
+		catch {
+			// 自愈失败（config 不可读/写入失败）不阻断安装——extracting 段自有可读失败
 		}
 		// P2-13 段内进度：migrating 段 spawn 流式路径逐块触发；写链串行（回调 fire-and-forget
 		// 防交错），失败静默（进度观测面不阻断安装）

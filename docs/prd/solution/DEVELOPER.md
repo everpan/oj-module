@@ -88,6 +88,7 @@ platform:
     _platform:
       allow:
         - 'tar -tvzf ${path:archive}'
+        - 'tar -xzf ${path:archive} --strip-components=1 -C ${path:dest}'
         - 'tar -xzf ${path:archive} -C ${path:dest}'
         - 'oj migrate --format json -d ${path:dir} ${raw:module}'
 

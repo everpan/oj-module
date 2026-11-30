@@ -115,7 +115,7 @@ function bundleExec(): ExecFace & { calls: string[][] } {
 			}
 			if (argv[0] === "tar" && argv[1] === "-xzf") {
 				const v = /demo-solution-([\w.-]+)\.tgz$/.exec(argv[2] ?? "")?.[1] ?? "0.1.0";
-				const dest = argv[4]!;
+				const dest = argv[argv.indexOf("-C") + 1]!;
 				const apiDir = join(dest, "api", `demo-solution-${v}`, "migrations");
 				const dir = join(dest, "web", "modules", "demo-solution", v);
 				await fsp.mkdir(apiDir, { recursive: true });
@@ -273,11 +273,11 @@ describe("runInstall 全绿路径（步骤 stub，register/smoke/audit 走真实
 				if (argv[0] === "tar" && argv[1] === "-tvzf")
 					return { code: 0, stdout: "demo-solution-0.2.0/manifest.yaml\ndemo-solution-0.2.0/web/modules/demo-solution/0.2.0/entry.js\n", stderr: "" };
 				if (argv[0] === "tar" && argv[1] === "-xzf") {
-					const dest = argv[4]!;
-					const dir = join(dest, "demo-solution-0.2.0", "web", "modules", "demo-solution", "0.2.0");
+					const dest = argv[argv.indexOf("-C") + 1]!;
+					const dir = join(dest, "web", "modules", "demo-solution", "0.2.0");
 					await fsp.mkdir(dir, { recursive: true });
 					await fsp.writeFile(join(dir, "entry.js"), ENTRY);
-					await fsp.writeFile(join(dest, "demo-solution-0.2.0", "manifest.yaml"), new TextEncoder().encode(JSON.stringify(m)));
+					await fsp.writeFile(join(dest, "manifest.yaml"), new TextEncoder().encode(JSON.stringify(m))); // --strip-components=1 解压即扁平：staging 顶层直接 manifest.yaml + web/（无包络目录）
 					return { code: 0, stdout: "", stderr: "" };
 				}
 				return { code: 0, stdout: "", stderr: "" };
@@ -315,11 +315,11 @@ describe("runInstall 全绿路径（步骤 stub，register/smoke/audit 走真实
 				if (argv[0] === "tar" && argv[1] === "-tvzf")
 					return { code: 0, stdout: "demo-solution-0.2.0/manifest.yaml\ndemo-solution-0.2.0/web/modules/demo-solution/0.2.0/entry.js\n", stderr: "" };
 				if (argv[0] === "tar" && argv[1] === "-xzf") {
-					const dest = argv[4]!;
-					const dir = join(dest, "demo-solution-0.2.0", "web", "modules", "demo-solution", "0.2.0");
+					const dest = argv[argv.indexOf("-C") + 1]!;
+					const dir = join(dest, "web", "modules", "demo-solution", "0.2.0");
 					await fsp.mkdir(dir, { recursive: true });
 					await fsp.writeFile(join(dir, "entry.js"), ENTRY);
-					await fsp.writeFile(join(dest, "demo-solution-0.2.0", "manifest.yaml"), new TextEncoder().encode(JSON.stringify(m)));
+					await fsp.writeFile(join(dest, "manifest.yaml"), new TextEncoder().encode(JSON.stringify(m))); // --strip-components=1 解压即扁平：staging 顶层直接 manifest.yaml + web/（无包络目录）
 					return { code: 0, stdout: "", stderr: "" };
 				}
 				return { code: 0, stdout: "", stderr: "" };
@@ -469,6 +469,35 @@ describe("getTask/taskOf id 白名单（Finding B：穿越 id 不得读出 taskD
 	});
 });
 
+describe("存量站点 exec 白名单自愈（0.2.102：strip 行缺失 → 写入 config 并拒装提示重启，白名单启动冻结）", () => {
+	it("config 仅旧解压模板行 → 任务 failed（retryable，提示重启），config 已补 strip 行；重跑（行已在）不再拦截", async () => {
+		// 字面量直写 ${ 触发 no-template-curly-in-string，`${"$"}` 拼接规避
+		await fsp.writeFile(join(root, "config.yaml"), [
+			"exec:",
+			"  _platform:",
+			"    allow:",
+			`      - 'tar -tvzf ${"$"}{path:archive}'`,
+			`      - 'tar -xzf ${"$"}{path:archive} -C ${"$"}{path:dest}'`,
+			"auth:",
+			"  anonymous_paths:",
+			"    - /auth/login",
+			"",
+		].join("\n"));
+		const t = await runInstall(makeReq());
+		expect(t.status).toBe("failed");
+		expect(t.error?.retryable).toBe(true);
+		expect(t.message).toContain("白名单");
+		expect(t.message).toContain("重启");
+		// 自愈落盘：strip 行已补进 config（重启后白名单生效）
+		expect(await fsp.readFile(join(root, "config.yaml"), "utf8")).toContain("--strip-components=1");
+		// 零落锁零落位（管道未启动）
+		await expect(fsp.access(lockPath)).rejects.toThrow();
+		// 重跑：strip 行已在 → ensure no-op，安装走完管道
+		const t2 = await runInstall(makeReq());
+		expect(t2.status).toBe("done");
+	});
+});
+
 describe("失败语义①锁前清场（D11：零改锁零改库表，可重跑）", () => {
 	it("extract 失败 → status failed + extracting 指引 key；staging 清场、锁/清单/sidecar/库表零改动", async () => {
 		const exec: ExecFace = {
@@ -520,9 +549,9 @@ describe("p3-11 宿主层 rollbackGuard 预锁拦截（OJ-9）：包内迁移 ma
 				if (argv[0] === "tar" && argv[1] === "-tvzf")
 					return { code: 0, stdout: "manifest.yaml\napi/demo-solution-0.1.0/manifest.yaml\napi/demo-solution-0.1.0/routes.js\n", stderr: "" };
 				if (argv[0] === "tar" && argv[1] === "-xzf") {
-					const apiDir = join(argv[4]!, "api", "demo-solution-0.1.0");
+					const apiDir = join(argv[argv.indexOf("-C") + 1]!, "api", "demo-solution-0.1.0");
 					await fsp.mkdir(apiDir, { recursive: true });
-					await fsp.writeFile(join(argv[4]!, "manifest.yaml"), "name: demo-solution\nversion: 0.1.0\n");
+					await fsp.writeFile(join(argv[argv.indexOf("-C") + 1]!, "manifest.yaml"), "name: demo-solution\nversion: 0.1.0\n");
 					await fsp.writeFile(join(apiDir, "manifest.yaml"), JSON.stringify({ name: "demo-solution", desc: "演示方案", version: "0.1.0" }));
 					await fsp.writeFile(join(apiDir, "routes.js"), "export {};\n");
 					return { code: 0, stdout: "", stderr: "" };
@@ -1620,11 +1649,11 @@ describe("reloading 段 MCP 白名单登记（20261110-1027 T3）", () => {
 				if (argv[0] === "tar" && argv[1] === "-tvzf")
 					return { code: 0, stdout: "demo-solution-0.2.0/manifest.yaml\ndemo-solution-0.2.0/web/modules/demo-solution/0.2.0/entry.js\n", stderr: "" };
 				if (argv[0] === "tar" && argv[1] === "-xzf") {
-					const dest = argv[4]!;
-					const dir = join(dest, "demo-solution-0.2.0", "web", "modules", "demo-solution", "0.2.0");
+					const dest = argv[argv.indexOf("-C") + 1]!;
+					const dir = join(dest, "web", "modules", "demo-solution", "0.2.0");
 					await fsp.mkdir(dir, { recursive: true });
 					await fsp.writeFile(join(dir, "entry.js"), ENTRY);
-					await fsp.writeFile(join(dest, "demo-solution-0.2.0", "manifest.yaml"), new TextEncoder().encode(JSON.stringify(m)));
+					await fsp.writeFile(join(dest, "manifest.yaml"), new TextEncoder().encode(JSON.stringify(m))); // --strip-components=1 解压即扁平：staging 顶层直接 manifest.yaml + web/（无包络目录）
 					return { code: 0, stdout: "", stderr: "" };
 				}
 				return { code: 0, stdout: "", stderr: "" };

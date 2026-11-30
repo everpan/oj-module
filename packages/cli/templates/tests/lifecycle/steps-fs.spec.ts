@@ -164,11 +164,12 @@ describe("命令构造纯函数（无 exec；argv 逐字断言，exec 白名单�
 		expect(argv).not.toContain("-tzf");
 	});
 
-	it("buildExtractCmd 逐字：[tar, -xzf, file, -C, staging]（-C 限定目标目录）", () => {
+	it("buildExtractCmd 逐字：[tar, -xzf, file, --strip-components=1, -C, staging]（§2.9 单根直接剥离，-C 限定目标目录）", () => {
 		expect(buildExtractCmd("/m/.staging/x.tgz", "/m/.staging")).toEqual([
 			"tar",
 			"-xzf",
 			"/m/.staging/x.tgz",
+			"--strip-components=1",
 			"-C",
 			"/m/.staging",
 		]);
@@ -464,7 +465,7 @@ describe("verify（stage=verifying，C2-29 sha256 fail-closed + P2-3 六码验�
 });
 
 describe("extract（stage=extracting，R1 list→validate→extract 三步）", () => {
-	it("合法夹具集成（真实系统 tar）：§2.9 单根包解压后归平为扁平 staging，两次 exec argv 逐字对齐命令构造", async () => {
+	it("合法夹具集成（真实系统 tar）：§2.9 单根包经 --strip-components=1 解压即扁平 staging（不经 rename 归平），两次 exec argv 逐字对齐命令构造", async () => {
 		const pkg = join(root, "pkg", "demo-solution-0.1.0");
 		await fsp.mkdir(join(pkg, "src"), { recursive: true });
 		await fsp.writeFile(join(pkg, "manifest.yaml"), "name: demo-solution\n");
@@ -477,15 +478,16 @@ describe("extract（stage=extracting，R1 list→validate→extract 三步）", 
 		const r = await extract(exCtx({ exec }));
 		expect(r.stage).toBe("extracting");
 		expect(r.ok).toBe(true);
-		// 单根归平（附录 B-10）：包根内容上提一层，安装器全链消费扁平 staging
+		// 单根直接剥离（--strip-components=1）：包根内容上提一层，安装器全链消费扁平 staging
 		expect(await fsp.readFile(join(staging, "manifest.yaml"), "utf8")).toBe("name: demo-solution\n");
 		expect(await fsp.readFile(join(staging, "src", "entry.js"), "utf8")).toBe("export default {};\n");
+		// AC-2：staging 顶层不存在包络目录 demo-solution-0.1.0/
 		expect(await fsp.readdir(staging)).toEqual(["demo-solution-0.1.0.tgz", "manifest.yaml", "src"].sort());
 		expect(exec.calls[0]).toEqual(buildListCmd(tgz));
 		expect(exec.calls[1]).toEqual(buildExtractCmd(tgz, staging));
 	});
 
-	it("flat 布局包（manifest.yaml 在包根）：归平为空操作，layout 原样", async () => {
+	it("flat 布局包（manifest.yaml 在包根）：非 §2.9 单根布局，strip 后 staging 顶层缺 bundle manifest → 明确失败（§5 不猜包根，不再以扁平包兼容为绕过方案）", async () => {
 		const flat = join(root, "flat-pkg");
 		await fsp.mkdir(flat, { recursive: true });
 		await fsp.writeFile(join(flat, "manifest.yaml"), "name: demo-solution\n");
@@ -495,9 +497,11 @@ describe("extract（stage=extracting，R1 list→validate→extract 三步）", 
 
 		const exec = realTarExec();
 		const r = await extract(exCtx({ exec }));
-		expect(r.ok).toBe(true);
-		expect(await fsp.readFile(join(staging, "manifest.yaml"), "utf8")).toBe("name: demo-solution\n");
-		expect(await fsp.readdir(staging)).toEqual(["demo-solution-0.1.0.tgz", "manifest.yaml"].sort());
+		expect(r.ok).toBe(false);
+		expect(r.retryable).toBe(false);
+		expect(r.message).toContain("单根");
+		// --strip-components=1 剥掉唯一顶层组件：扁平包内容整体消失（tar 语义），不残留半成品
+		expect(await fsp.readdir(staging)).toEqual([FILE]);
 	});
 
 	it("恶意 listing（symlink + `..` 成员）：validate 段全拒，零解压零落盘（exec 仅 1 次列表调用）", async () => {
@@ -549,6 +553,9 @@ describe("extract（stage=extracting，R1 list→validate→extract 三步）", 
 			stdout: "-rw-r--r--  0 ever staff    7 10 17 12:00 demo-solution-0.1.0/manifest.yaml\n\n\n",
 			stderr: "",
 		}));
+		// stub exec 不真落盘，预置 §2.9 布局复核消费面（bundle manifest 直达 staging 顶层）
+		await fsp.mkdir(staging, { recursive: true });
+		await fsp.writeFile(join(staging, "manifest.yaml"), "name: demo-solution\n");
 		const r = await extract(exCtx({ exec }));
 		expect(r.ok).toBe(true);
 		expect(exec.calls.length).toBe(2);
@@ -759,8 +766,13 @@ describe("extract C2-31 安装期复核（B-11：api 段声明与包内原生清
 		await seedBundle();
 		const r = await extract(exCtx({ manifest: c2Manifest(), exec: realTarExec() }));
 		expect(r.ok).toBe(true);
-		// 单根归平后 api 模块目录在 staging 根（migrate svc 物化与 lockCommit rename 的消费面）
-		await fsp.access(join(staging, "api", "demo-solution-0.1.0", "routes.js"));
+		// FR-3 四路径断言：解压后 staging 直接为 §2.9 扁平布局（strip 剥离，非 rename 归平）
+		await fsp.access(join(staging, "manifest.yaml")); // bundle 级 manifest
+		await fsp.access(join(staging, "api", "demo-solution-0.1.0", "manifest.yaml")); // api 段原生清单
+		await fsp.access(join(staging, "api", "demo-solution-0.1.0", "routes.js")); // migrate svc 物化与 lockCommit rename 的消费面
+		await fsp.access(join(staging, "web", "modules", "demo-solution", "0.1.0", "entry.js")); // web entry
+		// staging 顶层不存在包络目录 demo-solution-0.1.0/
+		expect(await fsp.readdir(staging)).not.toContain("demo-solution-0.1.0");
 	});
 
 	it("manifest 声明 api 段而包内 api/<name>-<version>/ 缺失 → C2-31 拒（retryable=false）", async () => {

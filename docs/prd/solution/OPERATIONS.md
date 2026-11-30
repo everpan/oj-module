@@ -95,10 +95,11 @@ platform:
   trusted_paths: ["./data", "./dist"]
   exec:
     _platform:
-      # 三条白名单，逐字，argv 不得增删；0.1.78 起 timeoutMs 缺省 30s
+      # 四条白名单，逐字，argv 不得增删；0.1.78 起 timeoutMs 缺省 30s
       allow:
         - "tar -tvzf ${path:archive}"          # list（辨识 symlink/hardlink）
-        - "tar -xzf ${path:archive} -C ${path:dest}"  # extract
+        - "tar -xzf ${path:archive} --strip-components=1 -C ${path:dest}"  # extract（0.2.102 起：§2.9 单根直接剥离）
+        - "tar -xzf ${path:archive} -C ${path:dest}"  # 市场上传预解包（manifestOfUpload）
         - "oj migrate --format json"            # 迁移（生产包装须转发 opts，长命令显式传 timeoutMs）
 ```
 

@@ -5,7 +5,7 @@
 import * as fsp from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
-import { appendAnonymousPaths, ensureMcpModule, ensureReloadApi, hasAnchor, insertAnchor, removeAnonymousPaths, removeMcpModule } from "../../src/app/api/_platform/_lifecycle/text-edit";
+import { appendAnonymousPaths, ensureMcpModule, ensureReloadApi, ensureStripComponentsAllow, hasAnchor, insertAnchor, removeAnonymousPaths, removeMcpModule } from "../../src/app/api/_platform/_lifecycle/text-edit";
 
 describe("insertAnchor（R18）", () => {
 	it("带注释的 config.yaml 插入后注释/缩进/空行/键序逐字保留", () => {
@@ -102,6 +102,51 @@ describe("ensureReloadApi（P1-10，D3 一次性注入集收口：S1-1 定稿无
 
 	it("无键且锚点缺失 → 可读报错（不猜插入位置，锚点随模板发布，P1-16 接线）", () => {
 		expect(() => ensureReloadApi("server:\n  port: 1")).toThrowError(/# ojm:reload/);
+	});
+});
+
+describe("ensureStripComponentsAllow（0.2.102 存量站点白名单自愈：新解压 argv 带 --strip-components=1）", () => {
+	// 字面量直写 ${ 触发 no-template-curly-in-string，`${"$"}` 拼接规避
+	const OLD_LINE = `- 'tar -xzf ${"$"}{path:archive} -C ${"$"}{path:dest}'`;
+	const STRIP_LINE = `- 'tar -xzf ${"$"}{path:archive} --strip-components=1 -C ${"$"}{path:dest}'`;
+
+	it("仅旧解压模板行 → 紧随其后插入 strip 行（缩进继承），changed=true；二次调用幂等 no-op", () => {
+		const content = `exec:\n  _platform:\n    allow: &INSTALLER_EXEC_ALLOW\n      - 'tar -tvzf \${path:archive}'\n      ${OLD_LINE}\n      - 'oj migrate --format json -c \${path:configPath} -d \${path:dir} \${raw:module}'`;
+		const r = ensureStripComponentsAllow(content);
+		expect(r.changed).toBe(true);
+		const lines = r.content.split("\n");
+		const oldIdx = lines.findIndex(l => l.trim() === OLD_LINE);
+		expect(lines[oldIdx + 1]?.trim()).toBe(STRIP_LINE);
+		expect(lines[oldIdx + 1]?.startsWith("      - ")).toBe(true); // 缩进继承旧行
+		expect(ensureStripComponentsAllow(r.content).changed).toBe(false);
+	});
+
+	it("strip 行已在 → no-op，changed=false", () => {
+		const content = `allow:\n  ${OLD_LINE}\n  ${STRIP_LINE}`;
+		const r = ensureStripComponentsAllow(content);
+		expect(r.changed).toBe(false);
+		expect(r.content).toBe(content);
+	});
+
+	it("新旧行皆无（非安装器骨架/用户已自定义）→ no-op 不猜位置，changed=false", () => {
+		const content = "exec:\n  _platform:\n    allow: []\n";
+		const r = ensureStripComponentsAllow(content);
+		expect(r.changed).toBe(false);
+		expect(r.content).toBe(content);
+	});
+
+	it("模板 config.yaml 随发 strip 行 → ensure no-op（闭环依据：新站点骨架开箱即用）", async () => {
+		const cfg = await fsp.readFile(new URL("../../config.yaml", import.meta.url), "utf8");
+		const r = ensureStripComponentsAllow(cfg);
+		expect(r.changed).toBe(false);
+	});
+
+	it("存量站点形态（模板 config 删掉 strip 行）→ 自愈插回，与模板逐字一致", async () => {
+		const cfg = await fsp.readFile(new URL("../../config.yaml", import.meta.url), "utf8");
+		const legacy = cfg.split("\n").filter(l => !l.includes("--strip-components=1")).join("\n");
+		const r = ensureStripComponentsAllow(legacy);
+		expect(r.changed).toBe(true);
+		expect(r.content).toContain(STRIP_LINE);
 	});
 });
 

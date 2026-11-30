@@ -132,7 +132,7 @@ function bundleExec(): ExecFace {
 			}
 			if (argv[0] === "tar" && argv[1] === "-xzf") {
 				const v = /demo-solution-([\w.-]+)\.tgz$/.exec(argv[2] ?? "")?.[1] ?? "0.1.0";
-				const dest = argv[4]!;
+				const dest = argv[argv.indexOf("-C") + 1]!;
 				const apiDir = join(dest, "api", `demo-solution-${v}`, "migrations");
 				const dir = join(dest, "web", "modules", "demo-solution", v);
 				await fsp.mkdir(apiDir, { recursive: true });
@@ -780,7 +780,7 @@ describe("POST install（file：上传载荷，upload/api.ts 先例双路径）"
 					return { code: 0, stdout: "demo-solution-0.1.0/manifest.yaml\ndemo-solution-0.1.0/api/demo-solution-0.1.0/manifest.yaml\ndemo-solution-0.1.0/api/demo-solution-0.1.0/routes.js\ndemo-solution-0.1.0/web/modules/demo-solution/0.1.0/entry.js\n", stderr: "" };
 				if (argv[0] === "tar" && argv[1] === "-xzf") {
 					// §2.9 单根布局原样解包 + flattenBundleRoot 归平（由 manifestOfUpload 调用）
-					const dest = argv[4]!;
+					const dest = argv[argv.indexOf("-C") + 1]!;
 					const rootDir = join(dest, "demo-solution-0.1.0");
 					await fsp.mkdir(join(rootDir, "api", "demo-solution-0.1.0"), { recursive: true });
 					await fsp.mkdir(join(rootDir, "web", "modules", "demo-solution", "0.1.0"), { recursive: true });

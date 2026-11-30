@@ -63,9 +63,12 @@ export function buildListCmd(file: string): string[] {
 	return ["tar", "-tvzf", file];
 }
 
-/** tar 解压命令（逐字断言）：-C 限定 staging；对齐 S1-2 白名单 `tar -xzf ${path:archive} -C ${path:dest}` */
+/**
+ * tar 解压命令（逐字断言）：--strip-components=1 直接剥离 §2.9 单根目录（解压即扁平 staging，
+ * 不经 rename 归平），-C 限定 staging；对齐 S1-2 白名单 `tar -xzf ${path:archive} --strip-components=1 -C ${path:dest}`
+ */
 export function buildExtractCmd(file: string, staging: string): string[] {
-	return ["tar", "-xzf", file, "-C", staging];
+	return ["tar", "-xzf", file, "--strip-components=1", "-C", staging];
 }
 
 export async function extract(ctx: ExtractContext): Promise<StageResult> {
@@ -108,7 +111,7 @@ export async function extract(ctx: ExtractContext): Promise<StageResult> {
 				message: `解压失败：包内容超出体积上限（REG-CS8：${vol.code}，offender「${vol.offender}」）——零解压零落盘，附录 A extracting：请发布方拆分或压缩后重试`,
 			};
 		}
-		// 第三步 extract：校验通过才落盘；-C staging 就位即止，rename 由 P1-10 落锁段接管
+		// 第三步 extract：校验通过才落盘；--strip-components=1 直接剥离单根，staging 解压即扁平
 		const extracted = await ctx.exec.run(buildExtractCmd(file, ctx.staging));
 		if (extracted.code !== 0) {
 			return {
@@ -118,7 +121,19 @@ export async function extract(ctx: ExtractContext): Promise<StageResult> {
 				message: `解压失败：tar 解压失败（exit ${extracted.code}）：${(extracted.stderr || extracted.stdout).trim()}（R1 三步范式第三步；附录 A extracting）`,
 			};
 		}
-		await flattenBundleRoot(ctx.staging);
+		// §2.9 布局复核：strip 后 bundle manifest 必须直达 staging 顶层。扁平包（manifest 在包根）
+		// 会被 --strip-components=1 整体剥掉——此处明确失败，不猜包根（需求 §5：不再以扁平包兼容为绕过方案）
+		try {
+			await fsFace().readFile(`${ctx.staging}/manifest.yaml`);
+		}
+		catch {
+			return {
+				stage: "extracting",
+				ok: false,
+				retryable: false,
+				message: "解压复核失败：staging 顶层缺 manifest.yaml——非 §2.9 单根布局包（--strip-components=1 要求包内容为 <name>-<version>/ 单根），不猜包根",
+			};
+		}
 		const c31 = await checkApiSegment(ctx);
 		if (!c31.ok) {
 			return { stage: "extracting", ok: false, retryable: false, message: c31.message };
@@ -135,7 +150,7 @@ export async function extract(ctx: ExtractContext): Promise<StageResult> {
 				message: `解压失败：实际磁盘占用 ${recheck.bytes} 字节超过上限 ${MAX_UNPACKED_BYTES}（REG-CS8 解压后复核：清单尺寸瞒报，已清场）——附录 A extracting：请发布方拆分或压缩后重试`,
 			};
 		}
-		return { stage: "extracting", ok: true, message: `解压完成：${lines.length} 个成员 → ${ctx.staging}/（单根已归平，§2.9 布局消费点；C2-31 复核通过；REG-CS8 解压后复核通过；目录 rename 由 P1-10 落锁段接管）` };
+		return { stage: "extracting", ok: true, message: `解压完成：${lines.length} 个成员 → ${ctx.staging}/（--strip-components=1 单根直接剥离，§2.9 布局消费点；C2-31 复核通过；REG-CS8 解压后复核通过；目录 rename 由 P1-10 落锁段接管）` };
 	}
 	catch (e) {
 		return { stage: "extracting", ok: false, retryable: true, message: `解压失败：${String(e)}——附录 A extracting（S1-2 exec.run tar 三步范式）` };
@@ -221,13 +236,12 @@ async function checkApiSegment(ctx: ExtractContext): Promise<{ ok: true } | { ok
 }
 
 /**
- * 单根归平（契约 §2.9 布局消费点，P1-13 真机冒烟实测缺此步——附录 B-10）：`ojm build --bundle`
- * 产物是 `<name>-<version>/` 单根 tgz，`tar -xzf -C staging` 后内容嵌在一层目录里，而安装器
- * 全链消费扁平 staging（verifyTarget/deployWeb 读 `${staging}/manifest.yaml`，lockCommit 把
- * staging 整体 rename 成版本目录）。归平规则：顶层「以 manifest.yaml 为首层标记」的目录 = 包根，
- * 内容上提一层；标记不匹配（api/、web/、archive 文件）一律不动——不猜布局，宁可下游可读失败。
- * 幂等：flat 布局无匹配目录即空操作；market file 源预解包（manifestOfUpload）与本步骤同调此函数，
- * 二次解压重建的单根目录再次被归平。
+ * 单根归平（历史遗留面，0.2.102 起安装器主链路不再调用）：`ojm build --bundle` 产物是
+ * `<name>-<version>/` 单根 tgz，安装器 extracting 段已改 `tar --strip-components=1` 解压即扁平，
+ * 本函数仅剩 market file 源预解包（manifestOfUpload，旧 argv 无 strip）一个调用点，兼作历史
+ * 预解包/重装重试残留 staging 的幂等清理（附录 B-10）。归平规则：顶层「以 manifest.yaml 为首层
+ * 标记」的目录 = 包根，内容上提一层；标记不匹配（api/、web/、archive 文件）一律不动——不猜布局，
+ * 宁可下游可读失败。幂等：flat 布局无匹配目录即空操作。
  */
 export async function flattenBundleRoot(staging: string): Promise<void> {
 	const f = fsFace();

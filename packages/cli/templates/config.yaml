@@ -140,11 +140,14 @@ platform:
   # U6 加固：第三方模块的 fs 读写范围 = fs.root（= modules/ 安装子树），信任库必须在其外，
   # 否则方案包可写自己的信任锚（伪造签名来源）。部署侧还应补 platform.trusted_paths 授权
   # _platform 写库、并把第三方模块 fs.root 收窄到各自安装子树。
-  # 下面三条命令与安装器逐字对齐（含每个空格），一个 token 都不能动：
+  # 下面四条命令与安装器逐字对齐（含每个空格），一个 token 都不能动：
   exec:
     _platform:
       allow: &INSTALLER_EXEC_ALLOW
         - 'tar -tvzf ${path:archive}'
+        # 安装器 extracting 段：--strip-components=1 直接剥离 §2.9 单根目录（0.2.102 起）
+        - 'tar -xzf ${path:archive} --strip-components=1 -C ${path:dest}'
+        # 市场上传预解包（manifestOfUpload）仍旧 argv + flattenBundleRoot 归平，本行保留
         - 'tar -xzf ${path:archive} -C ${path:dest}'
         # oj migrate：argv[0] 必须裸名（exec 模板首 token 不接受路径分隔符，api-manual §6）。
         # `oj` 在 Linux/macOS 由 runtime 特判解析为服务进程自身（current_exe → bin/oj，同版本自保证，

@@ -62,6 +62,31 @@ export function ensureReloadApi(content: string): { content: string, changed: bo
 }
 
 /**
+ * 存量站点 exec 白名单自愈（0.2.102）：安装器 extracting 段解压 argv 改带 `--strip-components=1`
+ * （§2.9 单根直接剥离），而 exec 白名单逐 token 字面匹配且**启动冻结**（StableState，改后须重启），
+ * `ojm upgrade` 又不碰 config.yaml——存量站点缺新模板行时安装恒在 extracting 段模板失配。
+ * 本函数把新行插到旧解压行之后（缩进继承，注释/键序逐字保留，R18 同纪律）；
+ * 新旧行皆无 = 非安装器骨架/用户已自定义，no-op 不猜位置。
+ */
+// 字面量直写 ${ 会触发 no-template-curly-in-string，`${"$"}` 拼接规避（emit-jsonschema-zod.test.ts 同款）
+const TAR_EXTRACT_LEGACY = `- 'tar -xzf ${"$"}{path:archive} -C ${"$"}{path:dest}'`;
+const TAR_EXTRACT_STRIP = `- 'tar -xzf ${"$"}{path:archive} --strip-components=1 -C ${"$"}{path:dest}'`;
+
+export function ensureStripComponentsAllow(content: string): { content: string, changed: boolean } {
+	const lines = content.split("\n");
+	if (lines.some(l => l.trim() === TAR_EXTRACT_STRIP)) {
+		return { content, changed: false };
+	}
+	const idx = lines.findIndex(l => l.trim() === TAR_EXTRACT_LEGACY);
+	if (idx === -1) {
+		return { content, changed: false };
+	}
+	const indent = /^\s*/.exec(lines[idx]!)?.[0] ?? "";
+	lines.splice(idx + 1, 0, indent + TAR_EXTRACT_STRIP);
+	return { content: lines.join("\n"), changed: true };
+}
+
+/**
  * C2-26 anonymous 运行时接线（P2-15③ 承载，观察项 6 收口）：把方案的匿名端点追加进
  * config.yaml `auth.anonymous_paths` 列表（oj 匿名模型 config 独占；热改属
  * restart_pending——reload 段消息已明示，重启后生效）。
