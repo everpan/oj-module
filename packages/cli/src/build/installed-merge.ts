@@ -255,7 +255,13 @@ export function mergeInstalledModules(projectRoot: string, distDir: string, buil
 		}
 		const entry = readFaceSidecar(faceDir, name, e.version);
 		if (entry === null) {
-			console.warn(`[ojm] ⚠️ 已装方案「${name}@${e.version}」的 web 面/条目旁车缺失，重建清单不并入（愈合：ojm install ${name}@${e.version}）`);
+			// 分流（2026-12-04 下游反馈降噪）：台账 state.yaml 入库而 dist/ 不入库，
+			// 干净克隆/rm -rf dist 首构建 face 目录整体缺席是必然形态 → 提示级；
+			// face 目录在盘但旁车与 entry.js 均缺才是受损 → 保留告警。
+			if (fs.existsSync(faceDir))
+				console.warn(`[ojm] ⚠️ 已装方案「${name}@${e.version}」的 web 面/条目旁车缺失，重建清单不并入（愈合：ojm install ${name}@${e.version}）`);
+			else
+				console.log(`[ojm] 已装方案「${name}@${e.version}」的 web 面未在本工作副本物化（dist/ 不入库，干净克隆首构建属预期），本次清单不并入；站点启动自动收敛，或 ojm install ${name}@${e.version} 立即恢复`);
 			continue;
 		}
 		const normalized = normalizeEntryPaths(entry);

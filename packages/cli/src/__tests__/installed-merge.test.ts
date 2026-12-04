@@ -95,9 +95,33 @@ describe("mergeInstalledModules", () => {
 		expect(() => mergeInstalledModules(root, dist, BUILT)).toThrow(/双轨同名/);
 	});
 
-	it("face 缺失且无版本目录 → 跳过并告警（登记不凭空重建）", () => {
+	it("face 目录不存在（干净克隆 dist 未物化，台账入库而 dist 不入库）→ 跳过 + 提示级说明，不告警", () => {
 		const { root, dist } = tempRoot();
 		writeState(root, { "oj-market": { version: "0.2.0", enabled: true } });
+
+		const warn = console.warn;
+		const log = console.log;
+		const warnings: string[] = [];
+		const logs: string[] = [];
+		console.warn = (...args: unknown[]) => warnings.push(String(args[0]));
+		console.log = (...args: unknown[]) => logs.push(String(args[0]));
+		try {
+			const merged = mergeInstalledModules(root, dist, BUILT);
+			expect(merged).toHaveLength(1);
+			expect(warnings).toHaveLength(0); // 必然形态不告警（2026-12-04 下游反馈降噪）
+			expect(logs.join("\n")).toContain("oj-market");
+			expect(logs.join("\n")).toContain("未在本工作副本物化");
+		}
+		finally {
+			console.warn = warn;
+			console.log = log;
+		}
+	});
+
+	it("face 目录在盘但旁车与 entry.js 均缺（面目录受损）→ 跳过并保留告警", () => {
+		const { root, dist } = tempRoot();
+		writeState(root, { "oj-market": { version: "0.2.0", enabled: true } });
+		fs.mkdirSync(join(dist, "modules", "oj-market", "0.2.0"), { recursive: true }); // 空面目录
 
 		const warn = console.warn;
 		const warnings: string[] = [];

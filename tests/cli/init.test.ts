@@ -461,6 +461,29 @@ describe("initProject", () => {
 		expect(fs.readFileSync(path.join(dest, "user-file.txt"), "utf-8")).toBe("keep");
 	});
 
+	it("框架自治文件：旧版 global.d.ts（缺 bridge 声明）→ 重跑 init 覆盖刷新 + .bak 备份（2026-12-04 下游实锤）", async () => {
+		const dest = path.join(tmpRoot(), "proj");
+		await initProject(dest, initOpts);
+		const gPath = path.join(dest, "global.d.ts");
+		const stale = "// 旧版脚手架全局声明（无 bridge / StreamWriter.write(Uint8Array)）\ndeclare const vars: unknown;\n";
+		fs.writeFileSync(gPath, stale);
+
+		await initProject(dest, initOpts);
+
+		const template = fs.readFileSync(path.join(PROJECT_ROOT, "packages/cli/templates/global.d.ts"), "utf-8");
+		expect(fs.readFileSync(gPath, "utf-8")).toBe(template); // 刷新为当前模板版
+		expect(fs.readFileSync(`${gPath}.bak`, "utf-8")).toBe(stale); // 旧版备份兜底
+	});
+
+	it("框架自治文件：global.d.ts 与模板一致 → 重跑 init 零动作（不产生 .bak）", async () => {
+		const dest = path.join(tmpRoot(), "proj");
+		await initProject(dest, initOpts);
+
+		await initProject(dest, initOpts);
+
+		expect(fs.existsSync(path.join(dest, "global.d.ts.bak"))).toBe(false);
+	});
+
 	it("发布实测 bug1：已有最小 package.json → 合并补缺，既有键永不覆盖", async () => {
 		const dest = path.join(tmpRoot(), "proj");
 		fs.mkdirSync(dest, { recursive: true });

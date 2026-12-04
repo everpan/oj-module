@@ -78,7 +78,8 @@ export function ojBinName(platform: string = process.platform): string {
  * （@oj-bin/oj postinstall 落盘，与 bin/oj 同版本）→ 工程 `.claude/skills/oj-api-dev/`，
  * 全部 `.md` **覆盖**拷入——skill 文档始终与已装 oj 版本一致（vendor/init 共用出口）。
  * bin/devkit 缺失（旧版 oj/异常安装）→ ok:false，调用方记跳过、不失败。
- * global.d.ts 不在此同步：工程根那份是模板自有变体、用户可编辑（init 首装 copyIfAbsent）。
+ * global.d.ts 不在此同步：工程根那份以 cli 模板为真源，陈旧由 init 的框架自治文件
+ * 刷新步骤覆盖+备份（见 init.ts FRAMEWORK_OWNED_FILES），不在 vendor 面重复处理。
  */
 export function syncOjDevkit(projectRoot: string, binDir: string, log: (msg: string) => void = () => {}): { ok: boolean, files: string[] } {
 	const devkitDir = path.join(binDir, "devkit");
