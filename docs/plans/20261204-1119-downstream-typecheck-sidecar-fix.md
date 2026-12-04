@@ -96,3 +96,50 @@
 - `env.d.ts` / `types/` 存量漂移:同机制但未暴发,暂不修;若下游再报,按同一「覆盖+备份」模式扩展名单常量即可。
 - 用户确实魔改过 `global.d.ts` 的工程:重跑 init 会被覆盖(有 `.bak` 兜底 + warning 指引迁移到 `types/`),这是本次确认接受的取舍。
 - `ojm upgrade` 不做模板重脚手架,老工程需重跑一次 `ojm init`(文档已有此惯例)。
+
+---
+
+# 第二轮:框架声明文件漂移根治 + devkit 明确规定(2026-12-04 11:35 追加)
+
+## 背景
+
+用户指令:修复漂移,并检查 devkit 是否明确规定「应用模块不允许修改框架文件」。
+
+排查结论:
+
+1. **漂移面不止 global.d.ts**:`env.d.ts`、`types/oj-modules.d.ts`、`types/stream-probes/*` 同为模板下发的框架声明(init.include.yaml 白名单 `global.d.ts`/`env.d.ts`/`types`),同样被「已存在永不覆盖」挡在陈旧版本上——同一缺陷家族,第一轮只修了名单里的一个。
+2. **devkit 无明确规定**:`templates/src/README.md`(随脚手架下发,「动手前必读」)与 `newcomer.md`/`manual.md` 只规定 `src/app`、`src/oj-market` 两个保护根「不许改」;工程根框架声明文件(global.d.ts / env.d.ts / types/ 模板下发件)**无任何「不允许修改」表述**。且 `manual.md` 三处「已有文件永不覆盖、--yes 是唯一例外」的表述已被第一轮修复①改过时。
+
+## 方案
+
+### A. 漂移根治(代码)
+
+`refreshFrameworkOwnedFiles` 的名单从单一 `global.d.ts` 扩为:**根两件(`global.d.ts`、`env.d.ts`)+ 模板 `types/` 目录递归枚举**(动态枚举模板侧文件,模板新增声明文件自动纳入,不产生名单漂移;用户自建 `types/*.d.ts` 不在枚举内,天然不动)。刷新语义与第一轮一致:渲染比对 → 不一致则 `.bak` 备份 + 覆盖 + warning。
+
+### B. devkit 明确规定(文档)
+
+1. `templates/src/README.md`(随脚手架下发):「不许改」节扩充——工程根框架声明文件(global.d.ts / env.d.ts / types/ 模板下发件)同属框架自治,不许改;扩展类型的正确姿势是**在 types/ 下新建自己的 .d.ts**(init 永不触碰);改了会被 init 覆盖刷新(旧版备份 .bak)。
+2. `docs/devkit/manual.md`:工程树注释(33–37 行)给框架文件标注「框架自治,勿手改」;三处「永不覆盖 / --yes 唯一例外」表述补上框架自治文件例外。
+3. `docs/devkit/newcomer.md`:工程结构表补一行工程根框架声明文件「不要改」。
+
+**明确不做**:不把根框架文件纳入 scaffold-guard 保护根门禁(build fail-fast)——与「覆盖+备份」的愈合语义冲突,门禁只守 src/app、src/oj-market 现状不变。
+
+## 用例(BDD,追加)
+
+| # | Given | When | Then |
+|---|-------|------|------|
+| 4 | 已 init 工程,`env.d.ts` 被换成旧版内容 | 重跑 init | 刷新为模板版,`.bak` 为旧内容 |
+| 5 | 已 init 工程,`types/oj-modules.d.ts` 被换成旧版内容 | 重跑 init | 刷新为模板版,`.bak` 为旧内容 |
+| 6 | 已 init 工程,用户在 `types/` 下自建 `my-own.d.ts` | 重跑 init | 用户文件原样保留,无 `.bak` |
+
+## 任务(第二轮)
+
+- [ ] T10 分支 `fix/framework-files-drift-round2`
+- [ ] T11 用例 4/5/6 测试先行
+- [ ] T12 实现 A(名单扩展 + types/ 动态枚举)
+- [ ] T13 实现 B(三处文档明确规定 + 过时表述修正)
+- [ ] T14 全量验证 + 文档收尾
+
+## 第二轮总结
+
+(完成后填写)
