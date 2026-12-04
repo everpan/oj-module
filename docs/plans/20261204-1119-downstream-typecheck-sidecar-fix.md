@@ -72,13 +72,24 @@
 
 - [x] T1 排查定位两根因(子代理 + 本机复现验证)
 - [x] T2 计划文档(本文)
-- [ ] T3 分支 `fix/downstream-global-dts-sidecar`
-- [ ] T4 修复①测试先行(用例 1/2/3)
-- [ ] T5 修复①实现(`init.ts` refreshFrameworkGlobals + 注释更新)
-- [ ] T6 修复②测试先行(用例 1/2,改既有「face 缺失告警」用例)
-- [ ] T7 修复②实现(`installed-merge.ts` 分流)
-- [ ] T8 全量验证(cli 测试 + lint + typecheck)
-- [ ] T9 文档收尾:任务状态勾选 + 总结段落
+- [x] T3 分支 `fix/downstream-global-dts-sidecar`
+- [x] T4 修复①测试先行(用例 1/2/3)
+- [x] T5 修复①实现(`init.ts` refreshFrameworkOwnedFiles + 注释更新)
+- [x] T6 修复②测试先行(用例 1/2,改既有「face 缺失告警」用例)
+- [x] T7 修复②实现(`installed-merge.ts` 分流)
+- [x] T8 全量验证(cli 测试 + lint + typecheck)
+- [x] T9 文档收尾:任务状态勾选 + 总结段落
+
+## 总结
+
+2026-12-04 11:19–11:25,约 6 分钟(不含前置排查约 10 分钟)。
+
+关键过程:两路并行子代理排查定位根因 → 用户确认修复①取向(覆盖+备份)→ 严格 TDD(先红后绿)→ 全量验证。
+
+- 修复①:`init.ts` 抽出 `renderTemplate` 共用变换链,新增 `FRAMEWORK_OWNED_FILES` + `refreshFrameworkOwnedFiles`(陈旧 → `.bak` 备份 + 覆盖 + warning 指引迁移 `types/`);同步更正 init 头注、步骤 4 注释、`vendor.ts` 的「用户可编辑不覆盖」过时表述。
+- 修复②:`installed-merge.ts` 旁车缺失分支按 face 目录是否存在分流——不存在(干净克隆必然形态)降 `console.log` 提示,存在但受损保留 ⚠️。
+- 验证:cli 包 751 过、`tests/cli` 450 过、lint 0 error、typecheck 干净;新增 4 条用例全绿。
+- 偏差记录:无;唯一计划外动作是 `writeTemplateFile` 重构出 `renderTemplate`(比对与落盘必须同一变换链,属实现的必要前提)。
 
 ## 遗留与风险
 

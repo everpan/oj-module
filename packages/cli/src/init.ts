@@ -7,8 +7,10 @@
  *
  * 幂等补缺：对既有工程重跑只补缺失文件（bin/oj 已在则跳过下载，但先过 §7 能力闸门），
  * config.yaml 与用户文件永不覆盖——「重新 init 覆盖脚手架」是审阅记录二明令禁止的行为。
- * 唯一例外是 `--yes`：默认方案的显式恢复入口，仅覆盖/清理上游自治的保护根
+ * 例外一：`--yes` 是默认方案的显式恢复入口，仅覆盖/清理上游自治的保护根
  * （src/app、src/oj-market，见 scaffold-guard.ts），自定义模块与工程配置仍不动。
+ * 例外二：框架自治文件（FRAMEWORK_OWNED_FILES，如 global.d.ts）陈旧时覆盖刷新、
+ * 旧版备份 .bak——声明陈旧会让 typecheck:api 整片报错（2026-12-04 下游实锤）。
  */
 
 import { execFileSync } from "node:child_process";
@@ -135,11 +137,16 @@ export async function initProject(destDir: string, opts: InitOptions = {}): Prom
 	// init.include.yaml 登记 → 当场拒，**先于任何写盘**。漏收不会报错——模块只是
 	// 不进新工程，api 模块的端点还会被下面的 prune 剪掉（等于从来没有该功能）。
 	assertInitIncludeComplete(templatesDir, include);
-	copyTemplates(templatesDir, destDir, {
+	const placeholders = {
 		__JWT_SECRET__: jwtSecret,
 		__PROJECT_NAME__: projectName,
-	}, report, include, templatesDir, false, !!opts.yes);
+	};
+	copyTemplates(templatesDir, destDir, placeholders, report, include, templatesDir, false, !!opts.yes);
 	pruneUnincludedApiPaths(destDir, include, report);
+
+	// 1d) 框架自治文件陈旧刷新（覆盖+备份）：补缺拷入的新代码依赖后加的全局声明，
+	//     旧 global.d.ts 不刷新会让 typecheck:api 整片报错（2026-12-04 下游实锤）。
+	refreshFrameworkOwnedFiles(destDir, templatesDir, placeholders, report);
 
 	// 1a') --yes 恢复的清理面：删除保护根内模板没有的文件（留着会让 build 门禁
 	//      永久失败——extra 漂移不因 init 补缺而消失，必须显式清掉）
@@ -200,7 +207,7 @@ export async function initProject(destDir: string, opts: InitOptions = {}): Prom
 
 	// 4) devkit 分发：agent skill（与 vendor 同一同步出口 syncOjDevkit：bin/devkit 全量
 	//    .md **覆盖**进 .claude/skills/oj-api-dev——文档随 oj 版本同步，见计划 20261103-1020）
-	//    + 全局类型（模板已落则 copyIfAbsent 跳过，模板变体优先、用户可编辑）
+	//    + 全局类型（模板已落则 copyIfAbsent 跳过；陈旧刷新见步骤 1d 框架自治文件）
 	const devkitStatus = syncOjDevkit(destDir, binDir);
 	if (devkitStatus.ok)
 		report.created.push(`.claude/skills/oj-api-dev（oj devkit 文档已同步 ${devkitStatus.files.length} 个文件）`);
@@ -449,14 +456,46 @@ function copyTemplates(
 	}
 }
 
-/** 读模板 → 占位符替换 → 剥 demo-only 区间 → 落盘（创建与 --yes 恢复共用一条变换链） */
-function writeTemplateFile(src: string, dest: string, placeholders: Record<string, string>): void {
+/** 读模板 → 占位符替换 → 剥 demo-only 区间（创建/恢复/陈旧比对共用一条变换链） */
+function renderTemplate(src: string, placeholders: Record<string, string>): string {
 	let content = fs.readFileSync(src, "utf-8");
 	for (const [token, value] of Object.entries(placeholders))
 		content = content.replaceAll(token, value);
-	content = stripRegion(content, "demo-only");
+	return stripRegion(content, "demo-only");
+}
+
+/** 读模板 → 占位符替换 → 剥 demo-only 区间 → 落盘（创建与 --yes 恢复共用一条变换链） */
+function writeTemplateFile(src: string, dest: string, placeholders: Record<string, string>): void {
+	const content = renderTemplate(src, placeholders);
 	fs.mkdirSync(path.dirname(dest), { recursive: true });
 	fs.writeFileSync(dest, content);
+}
+
+/**
+ * 上游自治的框架级文件名单：内容陈旧会让 `pnpm typecheck:api` 整片报错。
+ * 2026-12-04 下游实锤：0.2.90 前首装的工程重跑 init 补缺，wecom-bot 新代码拷入
+ * 而 global.d.ts 被「已存在永不覆盖」挡下，`bridge` 等后加的全局声明缺失报 4 条
+ * tsc 错。这些文件与 tsconfig.paths.json 同属框架面，但存在用户手改的既成事实
+ * → 覆盖前备份 .bak；用户扩展请移 types/（src/tsconfig.json 已 include，init 永不触碰）。
+ */
+const FRAMEWORK_OWNED_FILES = ["global.d.ts"];
+
+/** 框架自治文件陈旧刷新：与当前模板渲染结果不一致 → 备份 .bak 后覆盖；一致/缺失 → 零动作 */
+function refreshFrameworkOwnedFiles(destDir: string, templatesDir: string, placeholders: Record<string, string>, report: InitReport): void {
+	for (const rel of FRAMEWORK_OWNED_FILES) {
+		const src = path.join(templatesDir, rel);
+		const dest = path.join(destDir, rel);
+		// 缺失由模板拷贝面补缺（白名单内），这里只管陈旧
+		if (!fs.existsSync(src) || !fs.existsSync(dest))
+			continue;
+		const rendered = renderTemplate(src, placeholders);
+		if (fs.readFileSync(dest, "utf-8") === rendered)
+			continue;
+		fs.copyFileSync(dest, `${dest}.bak`);
+		fs.writeFileSync(dest, rendered);
+		report.created.push(`${rel}（框架声明已刷新为当前模板版，旧版备份 ${rel}.bak）`);
+		report.warnings.push(`${rel} 属框架自治文件，本次已覆盖刷新；用户扩展请移到 types/ 目录（init 永不触碰），旧版见 ${rel}.bak`);
+	}
 }
 
 /** srcRel 是否为白名单里某条收录路径的祖先目录——决定清单外目录要不要穿行 */
