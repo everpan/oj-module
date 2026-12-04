@@ -48,6 +48,7 @@ pnpm dev        # 前端 5174 + 后端 9778；浏览器开 5174，登录 superad
 |---|---|
 | `src/app/` | 内置框架模块（web 六根 + api 六模块）：**不要改**，见 §4 门禁 |
 | `src/oj-market/` | 方案市场编排面（api 内置 + web 仅生成物）：同上不要改 |
+| `global.d.ts` / `env.d.ts` / `types/` 模板下发件 | 框架自治类型声明：**不要改**（陈旧会被 init 覆盖刷新 + `.bak` 备份）；扩展类型在 `types/` 下自建 `.d.ts` |
 | `config.yaml` | 站点配置（端口/mounts/租户/授权） |
 | `openapi.json` + `src/app/web/**/__client/` | 契约唯一事实源与预生成 client（`ojm api --check` 开箱即过） |
 | `cdn/` | 随站 bundle（已签名的 oj-market 方案包三件套 + `bundles.json`）——出厂即装的来源 |

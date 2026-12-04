@@ -134,12 +134,17 @@
 
 ## 任务(第二轮)
 
-- [ ] T10 分支 `fix/framework-files-drift-round2`
-- [ ] T11 用例 4/5/6 测试先行
-- [ ] T12 实现 A(名单扩展 + types/ 动态枚举)
-- [ ] T13 实现 B(三处文档明确规定 + 过时表述修正)
-- [ ] T14 全量验证 + 文档收尾
+- [x] T10 分支 `fix/framework-files-drift-round2`
+- [x] T11 用例 4/5/6 测试先行
+- [x] T12 实现 A(名单扩展 + types/ 动态枚举)
+- [x] T13 实现 B(三处文档明确规定 + 过时表述修正)
+- [x] T14 全量验证 + 文档收尾
 
 ## 第二轮总结
 
-(完成后填写)
+2026-12-04 11:25–11:28,约 3 分钟。
+
+- A:`FRAMEWORK_OWNED_FILES` 扩为 `global.d.ts` + `env.d.ts`,新增 `frameworkOwnedFiles()` 对模板 `types/` 递归枚举(模板新增声明自动纳入);用户自建 `types/*.d.ts` 不在枚举内,用例 6 钉死不动。
+- B:`templates/src/README.md` 新增「工程根的框架声明文件(也不许改)」节(随脚手架下发,用户最先读到);`manual.md` 工程树标注「框架自治,勿手改」+ 三处「永不覆盖/唯一例外」过时表述补例外;`newcomer.md` 结构表补一行。
+- 验证:cli 包 751 过、`tests/cli` 452 过(新增 2 用例先红后绿)、lint 0 error、typecheck 干净。
+- 结论性回答:devkit 此前**没有**「应用模块不允许修改框架文件」的明确规定(只有 src/app、src/oj-market 两个保护根的门禁说明),本轮已在三处补齐。

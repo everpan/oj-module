@@ -484,6 +484,34 @@ describe("initProject", () => {
 		expect(fs.existsSync(path.join(dest, "global.d.ts.bak"))).toBe(false);
 	});
 
+	it("框架自治文件：旧版 env.d.ts / types/oj-modules.d.ts → 重跑 init 覆盖刷新 + .bak 备份", async () => {
+		const dest = path.join(tmpRoot(), "proj");
+		await initProject(dest, initOpts);
+		const stale = "// 旧版声明（漂移）\n";
+		for (const rel of ["env.d.ts", "types/oj-modules.d.ts"])
+			fs.writeFileSync(path.join(dest, rel), stale);
+
+		await initProject(dest, initOpts);
+
+		for (const rel of ["env.d.ts", "types/oj-modules.d.ts"]) {
+			const template = fs.readFileSync(path.join(PROJECT_ROOT, "packages/cli/templates", rel), "utf-8");
+			expect(fs.readFileSync(path.join(dest, rel), "utf-8"), rel).toBe(template);
+			expect(fs.readFileSync(path.join(dest, `${rel}.bak`), "utf-8"), rel).toBe(stale);
+		}
+	});
+
+	it("框架自治文件：用户在 types/ 下自建声明 → 重跑 init 原样保留（不刷新不备份）", async () => {
+		const dest = path.join(tmpRoot(), "proj");
+		await initProject(dest, initOpts);
+		const own = path.join(dest, "types", "my-own.d.ts");
+		fs.writeFileSync(own, "declare const myGlobal: string;\n");
+
+		await initProject(dest, initOpts);
+
+		expect(fs.readFileSync(own, "utf-8")).toBe("declare const myGlobal: string;\n");
+		expect(fs.existsSync(`${own}.bak`)).toBe(false);
+	});
+
 	it("发布实测 bug1：已有最小 package.json → 合并补缺，既有键永不覆盖", async () => {
 		const dest = path.join(tmpRoot(), "proj");
 		fs.mkdirSync(dest, { recursive: true });
