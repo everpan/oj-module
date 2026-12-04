@@ -12,8 +12,10 @@
 
 ### 1.1 脚手架产物
 
-`ojm init <目录>` 生成（幂等补缺，重跑只补缺失文件，**已有文件永不覆盖**；`--yes` 是唯一
-例外，见 §1.9 恢复语义）。
+`ojm init <目录>` 生成（幂等补缺，重跑只补缺失文件，**已有文件永不覆盖**；例外有二：
+`--yes` 恢复语义见 §1.9；框架自治声明文件 `global.d.ts` / `env.d.ts` / `types/` 模板
+下发件陈旧时**覆盖刷新 + `.bak` 备份**——它们不许手改，扩展类型请在 `types/` 下
+新建自己的 `.d.ts`，见 §1.2 工程树标注）。
 模板拷贝按框架内置的 **`init.include.yaml` 白名单**执行——未收录的路径一律不拷
 （demo-only 演示模块、模板自运行产物都在清单外）。该清单是**框架侧文件**，`ojm init`
 从 cli 包内读取，**不在你的工程里**——你在工程里找不到它，也改不到它。
@@ -32,9 +34,9 @@
 ├── openapi.json           # 契约唯一事实源（oj openapi 产物，模板随附，ojm api --check 开箱即过）
 ├── tsconfig.json          # 前端 typecheck 工程（include src，exclude src/*/api）
 ├── tsconfig.paths.json    # `#/<模块名>/*` 的 TS paths 投影（ojm 生成，勿手改，见 §1.8）
-├── global.d.ts            # 后端 oj 全局对象（db/json/http…）类型声明
-├── env.d.ts               # ImportMeta.env 类型补丁
-├── types/oj-modules.d.ts  # `declare module "#*"` 别名兜底（非模块文件的 ambient 声明）
+├── global.d.ts            # 后端 oj 全局对象（db/json/http…）类型声明（框架自治，勿手改）
+├── env.d.ts               # ImportMeta.env 类型补丁（框架自治，勿手改）
+├── types/oj-modules.d.ts  # `declare module "#*"` 别名兜底（框架自治，勿手改；自建扩展请新增 types/*.d.ts）
 ├── .ojm-api-exempt.json
 ├── vitest.config.ts       # 后端 BDD（include tests/**/*.spec.ts）
 ├── tests/                 # 后端 BDD 测试（node:sqlite 内存库 + 真实迁移建表）
@@ -333,7 +335,8 @@ oj 的 `#` 导入与目录深度无关（后端解析规则见 `oj-api-dev` 手�
 没有绕过开关。这不是安全边界——删掉 `src/.ojm-builtin.json`（门禁开关）会整体退回旧行为，
 但没人替你兜底升级时的功能漂移；`enabled: false` 是下线某个自带能力的正确姿势（不是删目录）。
 
-**`ojm init --yes`（恢复/升级模式）**：日常重跑 init 永不覆盖；`--yes` 额外把 `src/app`、
+**`ojm init --yes`（恢复/升级模式）**：日常重跑 init 永不覆盖（框架自治声明文件除外，
+见 §1.1/§10.1）；`--yes` 额外把 `src/app`、
 `src/oj-market` 恢复成当前 CLI 携带的上游版本（覆盖白名单文件、删除目录内多出文件、重写
 `.ojm-builtin.json` 为上游名单）。**会丢弃这两个目录里的本地修改，执行前先备份**；下游自定义
 模块（`src/<你的模块>/`）与工程配置（config.yaml / web.config.ts / package.json 等）不受影响。
@@ -1797,7 +1800,10 @@ export default async (path: string, html: string) => {
 #### `ojm init [dir] [--yes]`
 
 前后端一体工程脚手架。**幂等补缺**：重跑只补缺失文件，**永不覆盖已有文件**
-（config、用户代码、`.ojm-api-exempt.json` 都不动）。
+（config、用户代码、`.ojm-api-exempt.json` 都不动）。唯一日常例外：框架自治声明
+文件（`global.d.ts` / `env.d.ts` / `types/` 模板下发件）陈旧时覆盖刷新并备份
+`.bak`——这些文件属框架、不许手改（2026-12-04 下游实锤：陈旧 global.d.ts 让
+`typecheck:api` 整片报错）。
 
 - `dir`：目标目录（缺省 = 当前目录 `cwd`）。
 - `--yes`：跳过交互确认，直接补缺。

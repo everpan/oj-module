@@ -472,17 +472,36 @@ function writeTemplateFile(src: string, dest: string, placeholders: Record<strin
 }
 
 /**
- * 上游自治的框架级文件名单：内容陈旧会让 `pnpm typecheck:api` 整片报错。
+ * 上游自治的框架级文件：内容陈旧会让 `pnpm typecheck:api` 整片报错。
  * 2026-12-04 下游实锤：0.2.90 前首装的工程重跑 init 补缺，wecom-bot 新代码拷入
  * 而 global.d.ts 被「已存在永不覆盖」挡下，`bridge` 等后加的全局声明缺失报 4 条
  * tsc 错。这些文件与 tsconfig.paths.json 同属框架面，但存在用户手改的既成事实
- * → 覆盖前备份 .bak；用户扩展请移 types/（src/tsconfig.json 已 include，init 永不触碰）。
+ * → 覆盖前备份 .bak；用户扩展请在 types/ 下自建 .d.ts（枚举只数模板侧文件，
+ * 用户新建文件天然不动，init 永不触碰）。
  */
-const FRAMEWORK_OWNED_FILES = ["global.d.ts"];
+const FRAMEWORK_OWNED_FILES = ["global.d.ts", "env.d.ts"];
+
+/** 框架自治文件全名单：根两件常量 + 模板 types/ 递归枚举（模板新增声明自动纳入，名单不漂移） */
+function frameworkOwnedFiles(templatesDir: string): string[] {
+	const files = [...FRAMEWORK_OWNED_FILES];
+	const walk = (dir: string, rel: string): void => {
+		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+			const childRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
+			if (entry.isDirectory())
+				walk(path.join(dir, entry.name), childRel);
+			else if (entry.isFile())
+				files.push(`types/${childRel}`);
+		}
+	};
+	const typesDir = path.join(templatesDir, "types");
+	if (fs.existsSync(typesDir))
+		walk(typesDir, "");
+	return files;
+}
 
 /** 框架自治文件陈旧刷新：与当前模板渲染结果不一致 → 备份 .bak 后覆盖；一致/缺失 → 零动作 */
 function refreshFrameworkOwnedFiles(destDir: string, templatesDir: string, placeholders: Record<string, string>, report: InitReport): void {
-	for (const rel of FRAMEWORK_OWNED_FILES) {
+	for (const rel of frameworkOwnedFiles(templatesDir)) {
 		const src = path.join(templatesDir, rel);
 		const dest = path.join(destDir, rel);
 		// 缺失由模板拷贝面补缺（白名单内），这里只管陈旧
