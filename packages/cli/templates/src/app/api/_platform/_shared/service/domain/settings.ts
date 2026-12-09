@@ -1,6 +1,7 @@
 // 系统设置（PRD §4.3）+ 登录方式发现（C5/D2）。
 // secret 项读取掩码（***）；market.* 安全项写操作须 superadmin 操作者（D11 边界在 service 按 actor 角色查）。
 import { recordOp } from "../infra/audit";
+import { allRows } from "../infra/query";
 
 export interface SettingItem {
 	key: string
@@ -29,7 +30,7 @@ export interface SettingGroup {
 const SUPER_ONLY_GROUPS = new Set(["security"]);
 
 export async function listSettings(): Promise<SettingGroup[]> {
-	const rows = await db.table("sys_setting").select(["key", "module", "group", "type", "value", "default_value", "label_key", "group_label_key", "options", "secret", "update_time"]).orderBy([{ field: "group" }, { field: "key" }]).all() as Array<Record<string, unknown>>;
+	const rows = await allRows(() => db.table("sys_setting").select(["key", "module", "group", "type", "value", "default_value", "label_key", "group_label_key", "options", "secret", "update_time"]).orderBy([{ field: "group" }, { field: "key" }])) as Array<Record<string, unknown>>;
 	const groups = new Map<string, SettingItem[]>();
 	for (const r of rows) {
 		const item: SettingItem = {

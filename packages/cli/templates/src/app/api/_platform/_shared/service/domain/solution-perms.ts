@@ -4,6 +4,8 @@
 // 卸载 = uninstallSolution（双维度级联清理）；除此之外不得直写 sys_role/sys_permission 两表。
 // deprecated 双向过滤红线（§5）：判权链不过滤 deprecated（本文件不做任何判权过滤），
 // 管理 UI 过滤——管理面在 roles service（listPermissions 带标记，前端标灰）。
+import { allRows } from "../infra/query";
+
 export interface SolutionRoleDecl {
 	/** 完整角色名（含 `<module>.` 前缀，AC1-11 由安装器侧前缀校验） */
 	name: string
@@ -83,14 +85,14 @@ export async function upsertSolutionPerms(m: SolutionManifest): Promise<UpsertRe
 
 	// 声明消失 → 行保留标 deprecated（AC2-3/4）：行与绑定全留，判决不突变；
 	// 重命名的旧 code 走同一条规则（视为删除+新增），deprecated 清单交给安装器告警。
-	const oldPerms = await db.table("sys_permission").select(["code"]).where({ field: "module", op: "eq", value: m.module }).where({ field: "deprecated", op: "eq", value: 0 }).all() as Array<{ code: string }>;
+	const oldPerms = await allRows(() => db.table("sys_permission").select(["code"]).where({ field: "module", op: "eq", value: m.module }).where({ field: "deprecated", op: "eq", value: 0 })) as Array<{ code: string }>;
 	for (const r of oldPerms) {
 		if (!declaredPerms.has(String(r.code))) {
 			await db.table("sys_permission").update({ deprecated: 1 }).where({ field: "code", op: "eq", value: r.code }).run();
 			deprecated.push(String(r.code));
 		}
 	}
-	const oldRoles = await db.table("sys_role").select(["name"]).where({ field: "module", op: "eq", value: m.module }).where({ field: "builtin", op: "eq", value: 0 }).where({ field: "deprecated", op: "eq", value: 0 }).all() as Array<{ name: string }>;
+	const oldRoles = await allRows(() => db.table("sys_role").select(["name"]).where({ field: "module", op: "eq", value: m.module }).where({ field: "builtin", op: "eq", value: 0 }).where({ field: "deprecated", op: "eq", value: 0 })) as Array<{ name: string }>;
 	for (const r of oldRoles) {
 		if (!declaredRoles.has(String(r.name))) {
 			await db.table("sys_role").update({ deprecated: 1 }).where({ field: "name", op: "eq", value: r.name }).run();
@@ -118,7 +120,7 @@ interface DbLike {
  * P3-3：可传入事务句柄 `d`（db.tx 的 t），使级联纳入卸载的单一 DB 事务；缺省回落全局 db（兼容既有调用面）。
  */
 export async function uninstallSolution(module: string, d: DbLike = db): Promise<void> {
-	const roles = await d.table("sys_role").select(["name"]).where({ field: "module", op: "eq", value: module }).all() as Array<{ name: string }>;
+	const roles = await allRows(() => d.table("sys_role").select(["name"]).where({ field: "module", op: "eq", value: module })) as Array<{ name: string }>;
 	for (const r of roles) {
 		await d.table("sys_role_permission").where({ field: "role_name", op: "eq", value: r.name }).delete().run();
 		await d.table("sys_user_role").where({ field: "role_name", op: "eq", value: r.name }).delete().run();

@@ -20,6 +20,7 @@ import type { ProfileProbe } from "./store";
 
 import { markSeen, reconcileHidden, upsertDepartment } from "#/_platform/_shared/service/domain/org";
 import { upsertSourceUser } from "#/_platform/_shared/service/domain/users";
+import { allRows } from "#/_platform/_shared/service/infra/query";
 import { WecomApiError } from "./client";
 import { applyMemberDetail, externalUsername } from "./login";
 
@@ -432,7 +433,7 @@ async function runSlice(
 
 	if (cursor.phase === "members") {
 		// 部门 id 映射：一次查询覆盖整片（500 部门以内一条 SQL；逐人查会把同步打成 N×M 次）
-		const rows = await db.table("sys_department").select(["id", "origin_id"]).where({ field: "origin", op: "eq", value: ORIGIN }).all() as Array<{ id: number, origin_id: string }>;
+		const rows = await allRows(() => db.table("sys_department").select(["id", "origin_id"]).where({ field: "origin", op: "eq", value: ORIGIN })) as Array<{ id: number, origin_id: string }>;
 		const deptByOrigin = new Map(rows.map(r => [String(r.origin_id), Number(r.id)]));
 		while (cursor.at < cursor.depts.length) {
 			if (deps.now() >= deadline)

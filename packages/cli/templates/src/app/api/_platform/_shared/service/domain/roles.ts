@@ -4,6 +4,7 @@
 // 判权本身不经过这里——调用 handler 先过 assertSystemAdmin（H2，管理类端点）。
 import { invalidateUser } from "../infra/access";
 import { recordOp } from "../infra/audit";
+import { allRows } from "../infra/query";
 
 export interface RoleRow {
 	name: string
@@ -62,9 +63,9 @@ async function invalidateHolders(roleName: string): Promise<void> {
 }
 
 export async function listRoles(): Promise<RoleRow[]> {
-	const roles = await db.table("sys_role").select(["name", "module", "title", "title_key", "description", "builtin", "deprecated"]).orderBy([{ field: "name" }]).all() as Array<Record<string, unknown>>;
-	const holders = await db.table("sys_user_role").select(["role_name", { fn: "count", as: "c" }]).groupBy(["role_name"]).all() as Array<{ role_name: string, c: number }>;
-	const binds = await db.table("sys_role_permission").select(["role_name", "permission_code"]).orderBy([{ field: "permission_code" }]).all() as Array<{ role_name: string, permission_code: string }>;
+	const roles = await allRows(() => db.table("sys_role").select(["name", "module", "title", "title_key", "description", "builtin", "deprecated"]).orderBy([{ field: "name" }])) as Array<Record<string, unknown>>;
+	const holders = await allRows(() => db.table("sys_user_role").select(["role_name", { fn: "count", as: "c" }]).groupBy(["role_name"])) as Array<{ role_name: string, c: number }>;
+	const binds = await allRows(() => db.table("sys_role_permission").select(["role_name", "permission_code"]).orderBy([{ field: "permission_code" }])) as Array<{ role_name: string, permission_code: string }>;
 	const holderMap = new Map(holders.map(h => [h.role_name, Number(h.c)]));
 	const bindMap = new Map<string, string[]>();
 	for (const b of binds)
