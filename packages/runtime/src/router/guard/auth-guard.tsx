@@ -3,7 +3,7 @@ import { useEffect, useMemo } from "react";
 import { matchRoutes, Navigate, useLocation, useNavigate } from "react-router";
 import { fetchAsyncRoutes } from "#src/api/user";
 import { useCurrentRoute } from "#src/hooks/use-current-route";
-import { getRoutes as getModuleRoutes } from "#src/module-loader";
+import { getRoutes as getModuleRoutes, loadMenuOverrides } from "#src/module-loader";
 import { hideLoading } from "#src/plugins/hide-loading";
 import { setupLoading } from "#src/plugins/loading";
 import { exception403Path, exception404Path, exception500Path, loginPath } from "#src/router/extra-info";
@@ -95,7 +95,15 @@ export function AuthGuard({ children }: AuthGuardProps) {
 				promises.push(fetchAsyncRoutes());
 			}
 
+			/**
+			 * UC-2：管理员菜单覆盖表与 userInfo 并行拉取（不在 promises 队列里，
+			 * 免扰动上方解构下标；内部自吞错）。await 完成后才消费 getRoutes()，
+			 * 保证首建菜单即携带覆盖后的 order/roles。
+			 */
+			const overridesPromise = loadMenuOverrides();
+
 			const results = await Promise.allSettled(promises);
+			await overridesPromise;
 			const [userInfoResult, routeResult] = results;
 			const routes = [];
 			const latestRoles = [];

@@ -450,6 +450,49 @@ function filterRoutesByRoles(routes: AppRouteRecordRaw[], roles: string[]): AppR
 	return out;
 }
 
+/**
+ * 模块根菜单覆盖表（UC-2，docs/prd/202612091640）：管理员在菜单管理页维护的
+ * { 根路径 → { order?, roles? } }，宿主启动/登录后经 fetchMenuOverrides 拉取注入。
+ * 与包声明分离存储（平台侧 sys_setting 单行 JSON），模块升级永不覆写管理员调整。
+ * roles 空数组 = 显式全员可见（移除声明限制）；未知路径在应用时静默忽略。
+ */
+let menuOverrides: Record<string, { order?: number, roles?: string[] }> = {};
+
+export function setMenuOverrides(overrides: Record<string, { order?: number, roles?: string[] }>): void {
+	menuOverrides = overrides ?? {};
+}
+
+/**
+ * 覆盖表加载器注入槽（DIP）：module-loader 不 import request（会与
+ * guard→module-loader 既有边成环），拉取实现由组合根（index.tsx）经
+ * registerMenuOverridesLoader 注入；守卫在 userInfo 同批调 loadMenuOverrides()。
+ */
+let overridesLoader: (() => Promise<void>) | undefined;
+
+export function registerMenuOverridesLoader(loader: () => Promise<void>): void {
+	overridesLoader = loader;
+}
+
+export async function loadMenuOverrides(): Promise<void> {
+	await overridesLoader?.();
+}
+
+/** 非突变合并：order/roles 覆盖 handle，roles 空数组移除限制，未覆盖键保持包声明 */
+function applyMenuOverride(route: AppRouteRecordRaw): AppRouteRecordRaw {
+	const path = route.path;
+	if (path == null)
+		return route;
+	const ov = menuOverrides[path];
+	if (!ov)
+		return route;
+	const handle: AppRouteRecordRaw["handle"] = { ...route.handle };
+	if (ov.order != null)
+		handle.order = ov.order;
+	if (ov.roles)
+		handle.roles = ov.roles.length ? [...ov.roles] : undefined;
+	return { ...route, handle };
+}
+
 export function getRoutes(): AppRouteRecordRaw[] {
 	// P5.9 / B16：模块级 requiredRoles 在路由注入前过滤——
 	// 无角色的用户拿不到路由本身（菜单同源），而非渲染后 403
@@ -473,7 +516,8 @@ export function getRoutes(): AppRouteRecordRaw[] {
 			// 注意：此处保留原始路由根（不按 routePrefix 改写）——改写是宿主建表取口
 			// getHostRoutes() 的职责（与 rewriteAdminPaths 同源），getRoutes() 只供
 			// access store 登记 / keep-alive 聚合等「无需重写」的场景。
-			routes.push(...filterRoutesByRoles(resolveRouteLayouts(tagModuleRoutes(instance.definition.routes, instance.definition.name)), roles));
+			// UC-2：先合并管理员菜单覆盖（order/roles），再进角色裁剪——裁剪消费覆盖后的 roles
+			routes.push(...filterRoutesByRoles(resolveRouteLayouts(tagModuleRoutes(instance.definition.routes.map(applyMenuOverride), instance.definition.name)), roles));
 		}
 	}
 	// 菜单选中态依赖 useMatches 的 match.id（=path）。在出口统一补 id，

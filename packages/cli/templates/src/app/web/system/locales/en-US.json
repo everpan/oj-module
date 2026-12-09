@@ -10,7 +10,8 @@
 		"wecom": "WeCom Integration",
 		"mcp": "MCP Services",
 		"bot": "Bot Access",
-		"departments": "Departments"
+		"departments": "Departments",
+		"menus": "Menus"
 	},
 	"common": {
 		"confirm": "Confirm",
@@ -71,7 +72,8 @@
 			"superadmin": "Super Admin",
 			"admin": "Administrator",
 			"editor": "Editor",
-			"viewer": "Viewer"
+			"viewer": "Viewer",
+			"publisher": "Publisher"
 		}
 	},
 	"departments": {
@@ -511,6 +513,20 @@
 			"confirmTitle": "Wipe this tenant's bot data?",
 			"confirmDesc": "Service tokens, employee bindings and OBO audit records will be deleted and cannot be restored.",
 			"cleanupOk": "Cleaned up: {{svc_tokens}} service tokens / {{bindings}} bindings / {{audit_rows}} audit rows"
+		}
+	},
+	"menusPage": {
+		"hint": "Manage display order and role visibility of installed module root menus; leave empty to use the package declaration (visible to everyone by default). Refresh the page after saving to rebuild menus.",
+		"save": "Save",
+		"useDeclared": "Use declared",
+		"everyone": "Everyone",
+		"rolesPlaceholder": "Empty = visible to everyone; pick roles to restrict",
+		"columns": {
+			"menu": "Menu",
+			"declaredOrder": "Declared order",
+			"overrideOrder": "Override order",
+			"declaredRoles": "Declared roles",
+			"overrideRoles": "Override roles"
 		}
 	}
 }

@@ -1,0 +1,67 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'row', gap: 48 }}>
+        <Box style={{ width: 300, height: 600, background: '#0E3F8C', padding: '36px 32px', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <Box style={{ gap: 18 }}>
+                <Text style={{ fontSize: 15, color: '#A8C4EE', letterSpacing: 2 }}>CONTENTS</Text>
+                <Text style={{ fontSize: 48, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.15 }}>目录</Text>
+                <Box style={{ width: 64, height: 1, background: '#3D7BD9' }} />
+                <Text style={{ fontSize: 17, color: '#D6E4F7', lineHeight: 1.6 }}>四章推进：先建立心智模型，再动手搭建，最后把方案包发出去并升级</Text>
+            </Box>
+            <Box style={{ gap: 10 }}>
+                <Text style={{ fontSize: 15, color: '#A8C4EE' }}>全篇 23 页</Text>
+                <Text style={{ fontSize: 15, color: '#A8C4EE' }}>依据 docs/devkit/newcomer.md</Text>
+            </Box>
+        </Box>
+
+        <Box style={{ flex: 1, height: 600, flexDirection: 'column' }}>
+            <Text style={{ fontSize: 17, color: '#4A5568', lineHeight: 1.5 }}>每一章只解决一件事，章内按操作顺序推进</Text>
+
+            <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 22, height: 84, marginTop: 26 }}>
+                <Box style={{ width: 68, height: 68, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 25, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>01</Text>
+                </Box>
+                <Box style={{ flex: 1, gap: 8 }}>
+                    <Text style={{ fontSize: 24, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>心智模型</Text>
+                    <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.5 }}>两个框架包、模块即目录、双进程运行态、契约单向生成</Text>
+                </Box>
+                <Text style={{ fontSize: 17, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>P05–P07</Text>
+            </Box>
+            <Box style={{ width: 812, height: 1, background: '#E5E7EB', marginTop: 18 }} />
+
+            <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 22, height: 84, marginTop: 18 }}>
+                <Box style={{ width: 68, height: 68, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 25, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>02</Text>
+                </Box>
+                <Box style={{ flex: 1, gap: 8 }}>
+                    <Text style={{ fontSize: 24, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>搭起来</Text>
+                    <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.5 }}>建工程、验收四连、建第一个模块、四步流水线、新表三件套、重启边界</Text>
+                </Box>
+                <Text style={{ fontSize: 17, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>P09–P14</Text>
+            </Box>
+            <Box style={{ width: 812, height: 1, background: '#E5E7EB', marginTop: 18 }} />
+
+            <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 22, height: 84, marginTop: 18 }}>
+                <Box style={{ width: 68, height: 68, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 25, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>03</Text>
+                </Box>
+                <Box style={{ flex: 1, gap: 8 }}>
+                    <Text style={{ fontSize: 24, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>做对</Text>
+                    <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.5 }}>自包含八条逐条过、编译四连与产物判据</Text>
+                </Box>
+                <Text style={{ fontSize: 17, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>P16–P17</Text>
+            </Box>
+            <Box style={{ width: 812, height: 1, background: '#E5E7EB', marginTop: 18 }} />
+
+            <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 22, height: 84, marginTop: 18 }}>
+                <Box style={{ width: 68, height: 68, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 25, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>04</Text>
+                </Box>
+                <Box style={{ flex: 1, gap: 8 }}>
+                    <Text style={{ fontSize: 24, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>发出去</Text>
+                    <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.5 }}>发布五步链、升级三件事、排错第一站与命令速查</Text>
+                </Box>
+                <Text style={{ fontSize: 17, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>P19–P22</Text>
+            </Box>
+        </Box>
+    </Box>
+</Slide>

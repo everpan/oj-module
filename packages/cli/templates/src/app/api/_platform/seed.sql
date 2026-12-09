@@ -18,6 +18,8 @@ INSERT OR IGNORE INTO sys_role (name, module, title, builtin) VALUES ('superadmi
 INSERT OR IGNORE INTO sys_role (name, module, title, builtin) VALUES ('admin', 'framework', '系统管理员', 1);
 INSERT OR IGNORE INTO sys_role (name, module, title, builtin) VALUES ('editor', 'framework', '编辑', 1);
 INSERT OR IGNORE INTO sys_role (name, module, title, builtin) VALUES ('viewer', 'framework', '访客', 1);
+-- publisher（UC-3）：方案市场发布者（oj-market 根路由 roles 同源门禁；超管经用户管理挂角色）
+INSERT OR IGNORE INTO sys_role (name, module, title, builtin) VALUES ('publisher', 'framework', '发布者', 1);
 -- 角色绑定（sys_user_role 唯一权威源，D10）：账号名=角色名一一对应
 INSERT OR IGNORE INTO sys_user_role (user_id, role_name) SELECT id, 'superadmin' FROM users WHERE username = 'superadmin';
 INSERT OR IGNORE INTO sys_user_role (user_id, role_name) SELECT id, 'admin' FROM users WHERE username = 'admin';

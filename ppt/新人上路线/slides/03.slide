@@ -1,0 +1,60 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>开篇 · 学习目标</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>学完这一课，你能独立走通六步</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Box style={{ flexDirection: 'row', gap: 20, marginTop: 28 }}>
+            {[
+                { n: '目标 1', t: '建起一个工程', d: '钉住精确版本 init，跑通验收四连，每条都看产物而不只看退出码' },
+                { n: '目标 2', t: '建出第一个模块', d: 'pnpm new 之后按四步流水线把第一个接口真正跑通' },
+                { n: '目标 3', t: '过自包含门禁', d: '八条逐条过一遍，这个目录拔出来装进同版本宿主就能跑' },
+                { n: '目标 4', t: '发出并装上方案包', d: '拿发布身份、签名、进市场、验包、装上站点并完成信任审核' },
+            ].map((c) => (
+                <Box style={{ flex: 1, background: '#F0F5FC', padding: '20px 20px', gap: 10 }}>
+                    <Text style={{ fontSize: 15, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', letterSpacing: 1 }}>{c.n}</Text>
+                    <Text style={{ fontSize: 20, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.3 }}>{c.t}</Text>
+                    <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.55 }}>{c.d}</Text>
+                </Box>
+            ))}
+        </Box>
+
+        <Text style={{ fontSize: 17, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', marginTop: 36 }}>主路径六步 · 每一步对应的页码</Text>
+
+        <Box style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 16 }}>
+            {[
+                { t: '搭建脚手架', p: 'P09' },
+                { t: '创建模块', p: 'P11' },
+                { t: '模块自包含', p: 'P16' },
+                { t: '编译', p: 'P17' },
+                { t: '发布', p: 'P19' },
+                { t: '升级', p: 'P20' },
+            ].map((s, i) => (
+                <>
+                    <Box style={{ flex: 1, gap: 10 }}>
+                        <Box style={{ height: 60, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 18, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>{s.t}</Text>
+                        </Box>
+                        <Text style={{ fontSize: 15, color: '#4A5568', textAlign: 'center' }}>{s.p}</Text>
+                    </Box>
+                    {i < 5 ? (
+                        <Box style={{ height: 60, justifyContent: 'center', alignItems: 'center' }}>
+                            <FAIcon name='chevron-right' style={{ fill: '#3D7BD9', width: 18, height: 18 }} />
+                        </Box>
+                    ) : null}
+                </>
+            ))}
+        </Box>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P03</Text>
+    </Box>
+</Slide>

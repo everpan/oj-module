@@ -19,6 +19,7 @@ const Settings = lazy(() => import("./pages/settings"));
 const WecomAdmin = lazy(() => import("./pages/wecom"));
 const Mcp = lazy(() => import("./pages/mcp"));
 const Bot = lazy(() => import("./pages/bot"));
+const Menus = lazy(() => import("./pages/menus"));
 
 /**
  * `/system` 根的角色门禁（对齐后端 assertSystemAdmin，access.ts:87）——
@@ -99,6 +100,12 @@ export const routes: AppRouteRecordRaw[] = [
 						path: "/system/framework/mcp",
 						Component: Mcp,
 						handle: { title: "system:menu.mcp", roles: ["superadmin"] },
+					},
+					{
+						// 菜单管理（UC-2，202612091640）：已装模块根菜单排序 overload + 角色可见性
+						path: "/system/framework/menus",
+						Component: Menus,
+						handle: { title: "system:menu.menus" },
 					},
 					{
 						// 机器人接入管理端（mcp-bot-guide 线路 B）：svc 凭据 / 员工绑定 / 换签审计 / 接入指引

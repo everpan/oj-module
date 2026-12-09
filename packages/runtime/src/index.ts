@@ -151,6 +151,12 @@ export { getAppInfo } from "./utils/get-app-info";
 // redirect 解析出口（P3，login 模块化：模块登录页成功后调它跳转）
 export { getRedirectPath } from "./utils/get-redirect-path";
 
+// 登录失败人话文案（UC-1：按 fetchLogin 抛错的 status 类别映射，宿主/登录页共用）
+export { loginErrorText } from "./utils/login-error";
+
+// 菜单覆盖表拉取（UC-2：宿主可在保存覆盖后重拉；auth-guard 在 userInfo 同批自动调用）
+export { fetchMenuOverrides } from "./utils/menu-overrides";
+
 // ky 实例出口（R29 第一方专用）：方案市场等第一方模块消费 /api/_platform/* 编排面时
 // 直接复用宿主 request（自带鉴权头/信封解包/刷新链）。第三方方案模块不得仿照——
 // 第三方一律走 defineModule ctx 的 scoped request（D11 前缀收敛）。

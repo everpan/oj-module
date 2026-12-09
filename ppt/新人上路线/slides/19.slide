@@ -1,0 +1,52 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>04 发出去</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>发布五步链：拿身份 → 签 → 进市场 → 验 → 装</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Box style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, height: 290, marginTop: 24 }}>
+            {[
+                { n: '01', t: '拿发布身份', c: 'ojm keygen --credential <token>', d: '兑换即作废，key_id = 产品名.账号；私钥只在 ~/.ojm/keys/<id>/' },
+                { n: '02', t: '每次发布签名', c: 'ojm sign <tgz> --id <kid> --check', d: '签名与包必须对得上，--check 当场验' },
+                { n: '03', t: '进市场', c: 'ojm market publish --real', d: '单方案工程一条命令；多方案工程被拒，走显式四步' },
+                { n: '04', t: '验包', c: 'ojm market verify --rebuild-index', d: '离线执行，七项全部通过才算过' },
+                { n: '05', t: '装上站点', c: 'ojm install <name>@<ver>', d: '首装必停 needs_trust，超管信任审核后重试到 done' },
+            ].map((s, i) => (
+                <>
+                    <Box style={{ flex: 1, height: 290, background: '#F0F5FC', padding: '18px 18px', gap: 8 }}>
+                        <Text style={{ fontSize: 15, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', letterSpacing: 1 }}>{s.n}</Text>
+                        <Text style={{ fontSize: 19, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.3 }}>{s.t}</Text>
+                        <Box style={{ background: '#1E4FA8', padding: '8px 10px' }}>
+                            <Text style={{ fontSize: 14, color: '#FFFFFF', lineHeight: 1.4 }}>{s.c}</Text>
+                        </Box>
+                        <Text style={{ fontSize: 14, color: '#4A5568', lineHeight: 1.5 }}>{s.d}</Text>
+                    </Box>
+                    {i < 4 ? (
+                        <Box style={{ height: 290, justifyContent: 'center', alignItems: 'center' }}>
+                            <FAIcon name='chevron-right' style={{ fill: '#3D7BD9', width: 18, height: 18 }} />
+                        </Box>
+                    ) : null}
+                </>
+            ))}
+        </Box>
+
+        <Box style={{ flexDirection: 'row', marginTop: 26, height: 110 }}>
+            <Box style={{ width: 8, height: 110, background: '#D9534F' }} />
+            <Box style={{ flex: 1, height: 110, background: '#FBF1F3', padding: '16px 24px', justifyContent: 'center', gap: 6 }}>
+                <Text style={{ fontSize: 18, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>产品名 = 方案应用名，必须一致</Text>
+                <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.5 }}>key_id 的产品名段、签名 --id、市场目录里的 publisher 归属全链按它对齐。填错不会当场报错，但信任核对、安装归属、多方案排查时全链对不上号；改名 = 重新申请凭证。</Text>
+            </Box>
+        </Box>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md §5</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P19</Text>
+    </Box>
+</Slide>

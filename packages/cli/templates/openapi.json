@@ -5890,6 +5890,146 @@
 				}
 			}
 		},
+		"/api/system/menus": {
+			"get": {
+				"operationId": "system_menus_get",
+				"summary": "GET api/system/menus",
+				"description": "模块根菜单覆盖表（数组行）。roles 非空数组=仅这些角色可见，空数组=全员可见，null=用包声明。登录用户可读（运行时启动拉取）。",
+				"x-oj-file": "app/api/system/menus/api.ts",
+				"tags": [
+					"system"
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"required": [
+													"path"
+												],
+												"properties": {
+													"path": {
+														"type": "string",
+														"description": "模块根路径（如 /oj-market）。"
+													},
+													"order": {
+														"type": [
+															"number",
+															"null"
+														],
+														"description": "显示顺序覆盖；null=用包声明。"
+													},
+													"roles": {
+														"type": [
+															"array",
+															"null"
+														],
+														"items": {
+															"type": "string"
+														},
+														"description": "可见角色名数组；[]=全员可见；null=用包声明。"
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"operationId": "system_menus_put",
+				"summary": "PUT api/system/menus",
+				"description": "全量替换菜单覆盖表（body = Record<根路径, { order?, roles? }>）。仅系统管理员。未知角色名 400；条目形状非法 400；空条目自动丢弃。",
+				"x-oj-file": "app/api/system/menus/api.ts",
+				"tags": [
+					"system"
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"description": "覆盖表整表（Record<根路径, 条目>）。",
+								"additionalProperties": {
+									"type": "object",
+									"properties": {
+										"order": {
+											"type": [
+												"number",
+												"null"
+											],
+											"description": "显示顺序覆盖；null=用包声明。"
+										},
+										"roles": {
+											"type": [
+												"array",
+												"null"
+											],
+											"items": {
+												"type": "string"
+											},
+											"description": "可见角色名数组；[]=全员可见；null=用包声明。"
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "null"
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/system/obo-audit": {
 			"get": {
 				"operationId": "system_obo_audit_get",

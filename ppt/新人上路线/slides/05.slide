@@ -1,0 +1,55 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>01 心智模型</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>两个框架包，版本必须严格相等</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Box style={{ flexDirection: 'row', gap: 32, height: 330, marginTop: 28 }}>
+            <Box style={{ flex: 1, background: '#F0F5FC', padding: '24px 28px', gap: 12 }}>
+                <Text style={{ fontSize: 15, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', letterSpacing: 1 }}>框架包 A · 工具链</Text>
+                <Text style={{ fontSize: 26, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2 }}>@oj-module/cli</Text>
+                <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.5 }}>Node 侧命令行，工程从建到发全靠它</Text>
+                <Text style={{ fontSize: 16, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', marginTop: 6 }}>七个子命令</Text>
+                <Box style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {['init', 'dev', 'build', 'api', 'bundle', 'new', 'publish'].map((c) => (
+                        <Box style={{ background: '#1E4FA8', padding: '6px 12px' }}>
+                            <Text style={{ fontSize: 15, color: '#FFFFFF' }}>{c}</Text>
+                        </Box>
+                    ))}
+                </Box>
+                <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.5, marginTop: 4 }}>对应本课：建工程 P09、建模块 P11、编译 P17、发布 P19</Text>
+            </Box>
+
+            <Box style={{ flex: 1, background: '#F0F5FC', padding: '24px 28px', gap: 12 }}>
+                <Text style={{ fontSize: 15, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', letterSpacing: 1 }}>框架包 B · 运行时</Text>
+                <Text style={{ fontSize: 26, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2 }}>@oj-module/runtime</Text>
+                <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.5 }}>浏览器侧运行时，模块前端只从这里取能力</Text>
+                <Text style={{ fontSize: 16, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', marginTop: 6 }}>四类能力</Text>
+                <Box style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {['路由', '布局', 'store', '请求'].map((c) => (
+                        <Box style={{ background: '#1E4FA8', padding: '6px 12px' }}>
+                            <Text style={{ fontSize: 15, color: '#FFFFFF' }}>{c}</Text>
+                        </Box>
+                    ))}
+                </Box>
+                <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.5, marginTop: 4 }}>读用户与角色走 useUserStore / useAuthStore / AccessControl</Text>
+            </Box>
+        </Box>
+
+        <Box style={{ background: '#1E4FA8', padding: '18px 24px', marginTop: 32, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <FAIcon name='exclamation-circle' style={{ fill: '#FFFFFF', width: 24, height: 24 }} />
+            <Text style={{ fontSize: 18, color: '#FFFFFF', lineHeight: 1.5 }}>版本必须严格相等：ojm info 的版本矩阵第一件事就是核对它，两者不同号直接被门禁拒。</Text>
+        </Box>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md §0</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P05</Text>
+    </Box>
+</Slide>

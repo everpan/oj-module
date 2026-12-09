@@ -175,6 +175,22 @@ export const schemas = {
 	"site_title": z.string()
 }),
 	},
+	"systemMenusGet": {
+		data: z.array(z.object({
+	"path": z.string(),
+	"order": z.number().nullable().optional(),
+	"roles": z.array(z.string()).nullable().optional()
+})),
+	},
+	"systemMenusPut": {
+		body: z.object({
+
+}).catchall(z.object({
+	"order": z.number().nullable().optional(),
+	"roles": z.array(z.string()).nullable().optional()
+})),
+		data: z.null(),
+	},
 	"systemOboAuditGet": {
 		query: z.object({
 	"svc": z.string().optional(),

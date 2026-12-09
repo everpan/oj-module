@@ -1,0 +1,62 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>02 搭起来</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>新表是三件套，缺一不可</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Box style={{ flexDirection: 'row', gap: 32, height: 330, marginTop: 26 }}>
+            <Box style={{ width: 620, height: 330, flexDirection: 'column', gap: 12 }}>
+                {[
+                    { n: '01', t: 'api/migrations/0001__*.sql', d: 'DDL 真身，建表语句写在这里' },
+                    { n: '02', t: 'api/schema.yaml', d: '声明，与 DDL 逐字段一致' },
+                    { n: '03', t: 'api/manifest.yaml 的 tables:', d: '把表登记进模块清单，漏了会被点名' },
+                ].map((b) => (
+                    <Box style={{ flex: 1, flexDirection: 'row', gap: 16, background: '#F0F5FC', padding: '14px 20px', alignItems: 'center' }}>
+                        <Box style={{ width: 44, height: 44, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 18, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>{b.n}</Text>
+                        </Box>
+                        <Box style={{ flex: 1, gap: 6 }}>
+                            <Text style={{ fontSize: 19, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.3 }}>{b.t}</Text>
+                            <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.5 }}>{b.d}</Text>
+                        </Box>
+                    </Box>
+                ))}
+            </Box>
+
+            <Box style={{ flex: 1, height: 330, flexDirection: 'row' }}>
+                <Box style={{ width: 8, height: 330, background: '#D9534F' }} />
+                <Box style={{ flex: 1, height: 330, background: '#FBF1F3', padding: '22px 26px', gap: 12 }}>
+                    <Text style={{ fontSize: 15, color: '#D9534F', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', letterSpacing: 1 }}>模板默认开启</Text>
+                    <Text style={{ fontSize: 22, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.3 }}>tenant.sql_guard: deny</Text>
+                    <Text style={{ fontSize: 16, color: '#4A5568', lineHeight: 1.55 }}>这个模式下，业务表必须自己带租户列：</Text>
+                    {[
+                        '必须有 tenant_id: { type: text, null: false } 列',
+                        'seed 行要带 \'default\' 租户值',
+                        '构造器 insert 自动注入当前租户，handler 不用手写',
+                    ].map((t) => (
+                        <Box style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+                            <Box style={{ width: 8, height: 8, background: '#D9534F', marginTop: 8 }} />
+                            <Text style={{ flex: 1, fontSize: 15, color: '#4A5568', lineHeight: 1.5 }}>{t}</Text>
+                        </Box>
+                    ))}
+                </Box>
+            </Box>
+        </Box>
+
+        <Box style={{ background: '#1E4FA8', padding: '20px 24px', marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 16, height: 80 }}>
+            <FAIcon name='exclamation-circle' style={{ fill: '#FFFFFF', width: 24, height: 24 }} />
+            <Text style={{ fontSize: 18, color: '#FFFFFF', lineHeight: 1.5 }}>三者必须一致：DDL、声明、清单对不上，账本校验会在启动或安装时直接拒。</Text>
+        </Box>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md §2 · manual.md §1.5</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P13</Text>
+    </Box>
+</Slide>

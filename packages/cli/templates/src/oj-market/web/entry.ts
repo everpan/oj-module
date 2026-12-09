@@ -35,6 +35,8 @@ export default defineModule({
 				order: 200,
 				title: "oj-market:menu.main",
 				icon: createElement(OutsidePageIcon),
+				// UC-3：发布者/超管可见（seed 内置 publisher 角色；管理员可经菜单管理页再调整）
+				roles: ["publisher", "superadmin"],
 			},
 			children: [
 				{

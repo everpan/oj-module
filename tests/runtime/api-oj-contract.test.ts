@@ -15,21 +15,26 @@ import { REFRESH_TOKEN_PATH } from "#src/utils/request/constants";
  */
 
 const h = vi.hoisted(() => {
-	const calls: Array<{ method: string, url: string, json?: unknown }> = [];
+	const calls: Array<{ method: string, url: string, json?: unknown, options?: Record<string, unknown> }> = [];
 	const next = { current: undefined as unknown };
 	return { calls, next };
 });
 
 vi.mock("#src/utils/request", () => {
-	const respond = () => ({ json: async () => h.next.current });
+	// UC-1 起两类链并存：fetchLogin 用 .then(res => res.json())，其余 .json() 直取——
+	// mock 返回「Response 形状 + thenable」混合对象，两种链都成立
+	const respond = () => {
+		const res = { ok: true, status: 200, json: async () => h.next.current };
+		return { ...res, then: (onF: (r: unknown) => unknown) => Promise.resolve(res).then(onF) };
+	};
 	return {
 		request: {
 			get: (url: string) => {
 				h.calls.push({ method: "get", url });
 				return respond();
 			},
-			post: (url: string, options?: { json?: unknown }) => {
-				h.calls.push({ method: "post", url, json: options?.json });
+			post: (url: string, options?: { json?: unknown, throwHttpErrors?: boolean, silentError?: boolean }) => {
+				h.calls.push({ method: "post", url, json: options?.json, options });
 				return respond();
 			},
 		},
@@ -45,13 +50,16 @@ beforeEach(() => {
 });
 
 describe("ac-d16 端点映射", () => {
-	it("fetchLogin → POST auth/login；直返 { token, refreshToken }（access_token→token）", async () => {
+	it("fetchLogin → POST auth/login；直返 { token, refreshToken }（access_token→token）；UC-1 自管错误（silent+throwHttpErrors:false）", async () => {
 		h.next.current = ojOk({ access_token: "at-1", refresh_token: "rt-1", expires_in: 3600 });
 		const res = await fetchLogin({ username: "admin", password: "x" });
 		expect(h.calls[0]).toMatchObject({ method: "post", url: "auth/login" });
 		expect(h.calls[0]!.json).toEqual({ username: "admin", password: "x", tenant: DEFAULT_TENANT });
 		expect(res).toEqual({ token: "at-1", refreshToken: "rt-1" });
 		expect(res).not.toHaveProperty("result");
+		const opts = (h.calls[0] as { options?: Record<string, unknown> }).options ?? {};
+		expect(opts.throwHttpErrors).toBe(false);
+		expect(opts.silentError).toBe(true);
 	});
 
 	it("fetchRefreshToken → POST auth/refresh，同上映射，请求体 snake_case refresh_token", async () => {

@@ -34,7 +34,7 @@ function fail(status: number, message: string, extra?: Record<string, unknown>):
 /** custom 角色机器名：custom.<slug>，slug 小写字母数字连字符（AC1-17 命名空间强制）。 */
 const CUSTOM_NAME = /^custom\.[a-z0-9][a-z0-9-]*$/;
 /** 框架保留名（solutions 命名空间 <name>.* 天然被 custom. 前缀排除） */
-const RESERVED = new Set(["superadmin", "admin", "editor", "viewer"]);
+const RESERVED = new Set(["superadmin", "admin", "editor", "viewer", "publisher"]);
 
 async function assertNotBuiltin(roleName: string): Promise<void> {
 	const rows = await db.table("sys_role").select(["builtin"]).where({ field: "name", op: "eq", value: roleName }).all();

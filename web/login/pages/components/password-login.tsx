@@ -1,6 +1,6 @@
 import type { LoginInfo } from "@oj-module/runtime";
 
-import { BasicButton, fetchLdapLogin, fetchUserInfo, getRedirectPath, useAuthStore } from "@oj-module/runtime";
+import { BasicButton, fetchLogin, fetchUserInfo, getRedirectPath, loginErrorText, useAuthStore } from "@oj-module/runtime";
 
 import {
 	Button,
@@ -38,7 +38,7 @@ export function PasswordLogin({ ldap = false }: { ldap?: boolean }) {
 		messageLoadingApi?.loading(t("authority.loginInProgress"), 0);
 
 		const attempt = ldap
-			? fetchLdapLogin(values).then(p => useAuthStore.setState({ token: p.access_token, refreshToken: p.refresh_token }))
+			? fetchLogin({ ...values, method: "ldap" })
 			: login(values);
 		attempt.then(async () => {
 			messageLoadingApi?.destroy();
@@ -50,9 +50,9 @@ export function PasswordLogin({ ldap = false }: { ldap?: boolean }) {
 			}
 			window.$message?.success(t("authority.loginSuccess"));
 			navigate(getRedirectPath(searchParams));
-		}).catch(() => {
-			// 失败提示已由更内层给出（HTTP 错误走 request 层 toast；
-			// oj 信封级失败走 auth store toast，F12）——这里只吞 rejection
+		}).catch((e) => {
+			// UC-1：fetchLogin 已自管错误（silentError，无全局 toast）——这里映射人话文案
+			window.$message?.error(loginErrorText(e));
 		}).finally(() => {
 			messageLoadingApi?.destroy();
 			// Prevent multiple requests from being made by clicking the login button

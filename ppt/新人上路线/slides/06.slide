@@ -1,0 +1,67 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>01 心智模型</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>模块就是一个目录，entry.ts 是元数据唯一来源</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Box style={{ flexDirection: 'row', gap: 32, height: 430, marginTop: 28 }}>
+            <Box style={{ width: 520, height: 430, background: '#F7F9FC', padding: '20px 24px', gap: 4 }}>
+                <Text style={{ fontSize: 15, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', letterSpacing: 1 }}>宿主工程内的业务模块</Text>
+                <Text style={{ fontSize: 20, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', marginBottom: 4 }}>src/books/ 目录结构</Text>
+
+                {[
+                    { d: 0, t: 'src/', b: true },
+                    { d: 1, t: 'books/', b: true, n: '业务模块，跟宿主一起构建发布' },
+                    { d: 2, t: 'web/', b: true },
+                    { d: 3, t: 'entry.ts', h: true, n: '元数据唯一来源' },
+                    { d: 3, t: 'pages/', b: false },
+                    { d: 3, t: 'locales/', b: false },
+                    { d: 2, t: 'api/', b: true },
+                    { d: 3, t: 'manifest.yaml', b: false },
+                    { d: 3, t: 'api.ts', b: false },
+                ].map((r) => (
+                    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: r.d * 30, height: 30 }}>
+                        <Box style={{ width: 8, height: 8, background: r.h ? '#1E4FA8' : '#8B97A8' }} />
+                        {r.h ? (
+                            <Box style={{ background: '#1E4FA8', padding: '3px 10px' }}>
+                                <Text style={{ fontSize: 17, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>{r.t}</Text>
+                            </Box>
+                        ) : (
+                            <Text style={{ fontSize: 17, color: '#1A2230', eaFontFamily: r.b ? '腾讯体 W7' : '腾讯体 W3', fontWeight: r.b ? 'bold' : 'normal' }}>{r.t}</Text>
+                        )}
+                        {r.n ? <Text style={{ fontSize: 15, color: '#4A5568' }}>{r.n}</Text> : null}
+                    </Box>
+                ))}
+            </Box>
+
+            <Box style={{ flex: 1, height: 430, flexDirection: 'column', gap: 20 }}>
+                {[
+                    { n: '01', t: '前端后端可只存在一侧', d: '前端侧 src/<name>/web/（entry.ts 必备），后端侧 src/<name>/api/，只有一侧也合法。' },
+                    { n: '02', t: '没有 package.json，也没有 meta.json', d: 'name / version / routes / i18n / lifecycle 都写在 entry.ts；name 与目录名、后端 manifest.yaml 同值。' },
+                    { n: '03', t: '两个内置模块不要改', d: 'src/app 与 src/oj-market 上游自治，本地改动会让 ojm build fail-fast 零产物。' },
+                ].map((b) => (
+                    <Box style={{ flex: 1, flexDirection: 'row', gap: 18, background: '#F0F5FC', padding: '16px 20px', alignItems: 'flex-start' }}>
+                        <Box style={{ width: 44, height: 44, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 18, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>{b.n}</Text>
+                        </Box>
+                        <Box style={{ flex: 1, gap: 6 }}>
+                            <Text style={{ fontSize: 19, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.3 }}>{b.t}</Text>
+                            <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.5 }}>{b.d}</Text>
+                        </Box>
+                    </Box>
+                ))}
+            </Box>
+        </Box>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md §0</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P06</Text>
+    </Box>
+</Slide>
