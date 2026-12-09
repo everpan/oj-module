@@ -527,6 +527,7 @@
 			"overrideOrder": "覆盖顺序",
 			"declaredRoles": "声明角色",
 			"overrideRoles": "覆盖角色"
-		}
+		},
+		"bottomPinned": "底部固定"
 	}
 }

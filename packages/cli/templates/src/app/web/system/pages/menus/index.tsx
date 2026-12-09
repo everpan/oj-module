@@ -89,16 +89,23 @@ export default function MenusPage() {
 			});
 	}, [overridesQuery.data, i18n]);
 
-	// 行的排列顺序即菜单的排序：初始按生效顺序（覆盖 ?? 声明，缺省排最后）展示；
-	// 拖拽过的会话以拖出的视觉序为准（拖拽落定已把视觉序写成显式覆盖草稿）。
+	// 行的排列顺序即菜单的排序：双段序轴（20261020 契约）——order ≥ 0 主区升序在前，
+	// order < 0 底部固定区升序在后（系统管理 pin 底部）；未声明 = 主区（下标兜底 ≥0）。
+	// 拖拽过的会话以拖出的视觉序为准（落定已把视觉序写成显式覆盖草稿）。
+	const effectiveOrder = (r: MenuRow) =>
+		("order" in (drafts[r.path] ?? {}) ? drafts[r.path]?.order : r.ovOrder) ?? r.declaredOrder ?? 0;
 	const displayRows = useMemo(() => {
 		const byPath = new Map(rows.map(r => [r.path, r]));
 		const base = dragOrder
 			? dragOrder.map(p => byPath.get(p)).filter((r): r is MenuRow => Boolean(r))
 			: rows;
-		const effective = (r: MenuRow) =>
-			("order" in (drafts[r.path] ?? {}) ? drafts[r.path]?.order : r.ovOrder) ?? r.declaredOrder ?? Number.MAX_SAFE_INTEGER;
-		return [...base].sort((a, b) => effective(a) - effective(b));
+		return [...base].sort((a, b) => {
+			const ea = effectiveOrder(a);
+			const eb = effectiveOrder(b);
+			if ((ea < 0) !== (eb < 0))
+				return ea < 0 ? 1 : -1; // 负数段整体垫底
+			return ea - eb;
+		});
 	}, [rows, dragOrder, drafts]);
 
 	const save = useMutation({
@@ -127,7 +134,8 @@ export default function MenusPage() {
 		const { active, over } = e;
 		if (!over)
 			return;
-		const seq = dragSequence(displayRows, String(active.id), String(over.id));
+		// 生效顺序（草稿 ?? 覆盖 ?? 声明；未声明 = 主区 0）——符号决定正负分组归属
+		const seq = dragSequence(displayRows.map(r => ({ path: r.path, order: effectiveOrder(r) })), String(active.id), String(over.id));
 		if (!seq)
 			return;
 		setDragOrder(seq.order);
@@ -149,7 +157,10 @@ export default function MenusPage() {
 			dataIndex: "title",
 			render: (_, r) => (
 				<Space direction="vertical" size={0}>
-					<span>{r.title}</span>
+					<span>
+						{r.title}
+						{effectiveOrder(r) < 0 ? <Tag style={{ marginLeft: 8 }}>{t("system:menusPage.bottomPinned")}</Tag> : null}
+					</span>
 					<span style={{ color: "var(--ant-color-text-tertiary, #999)", fontSize: 12 }}>{r.path}</span>
 				</Space>
 			),

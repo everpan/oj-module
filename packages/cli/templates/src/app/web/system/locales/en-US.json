@@ -527,6 +527,7 @@
 			"overrideOrder": "Override order",
 			"declaredRoles": "Declared roles",
 			"overrideRoles": "Override roles"
-		}
+		},
+		"bottomPinned": "Pinned bottom"
 	}
 }
