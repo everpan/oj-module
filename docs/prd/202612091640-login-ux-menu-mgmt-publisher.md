@@ -187,3 +187,5 @@
 ## 10. 总结
 
 本阶段交付三个独立可交付（INVEST）的需求：① 登录失败人话文案（fetchLogin 自管错误 + 状态码映射 + 双登录页接入，平台/demo 双侧生效）；② 菜单管理（sys_setting 单行 JSON 覆盖表 + GET/PUT 端点 + runtime `getRoutes()` 合并 + `/system/framework/menus` 管理页，升级永不覆写管理员调整）；③ publisher 内置角色（seed 三方言 + RESERVED + oj-market 根路由 `["publisher","superadmin"]`）。架构遵循 SOLID：覆盖表存储（平台 domain）与应用（runtime）分离、runtime 经 DIP 注入槽消费加载器、合并后复用既有 `filterRoutesByRoles` 零新增过滤通道。全程 TDD：UC-1/UC-2 数据表用例先红后绿；契约漂移门禁、i18n 完整性守卫、runtime 出口守卫三道闸全绿。中途按用户指示完成 oj vendor 0.1.137→0.1.158 升级（devkit 文档随装同步）。
+
+用户侧文档已同步：[用户手册](../guides/user-manual.md)（§1 登录提示对照表 / §2 角色与 publisher / §3 菜单管理操作），2026-12-09 随本轮功能创建。
