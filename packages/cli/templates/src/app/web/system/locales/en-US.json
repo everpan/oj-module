@@ -516,7 +516,7 @@
 		}
 	},
 	"menusPage": {
-		"hint": "Manage display order and role visibility of installed module root menus; leave empty to use the package declaration (visible to everyone by default). Refresh the page after saving to rebuild menus.",
+		"hint": "Manage display order and role visibility of installed module root menus; leave empty to use the package declaration (visible to everyone by default). Refresh the page after saving to rebuild menus.; drag rows to reorder (takes effect after save). Framework-internal routes (login/password change/notification center) are excluded",
 		"save": "Save",
 		"useDeclared": "Use declared",
 		"everyone": "Everyone",
