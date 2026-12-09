@@ -56,7 +56,21 @@ function nowSeconds(): number {
 
 export async function readOverlayRows(): Promise<OverlayRow[]> {
 	try {
-		return await db().table("sys_module_overlay").select(["id", "name", "version", "enabled", "source", "face_ref", "seq", "actor", "changed_at", "old_state"]).all() as OverlayRow[];
+		// 引擎顶层隐式 LIMIT 默认 100（uninstall.ts 同口径注释）：裸 .all() 在历史行
+		// 超过 100 后截断——新版本登记行（id 最大）不在首批，换版/启停误判「无 overlay
+		// 记录」，且 nextSeq 从截断集取 max 会 seq 回退（fail-stale 仲裁被破坏）。
+		// 显式分页读全量：页大小 1000 = 引擎显式 clamp 上限；orderBy id 保证分页稳定。
+		const PAGE = 1000;
+		const cols = ["id", "name", "version", "enabled", "source", "face_ref", "seq", "actor", "changed_at", "old_state"];
+		const out: OverlayRow[] = [];
+		let offset = 0;
+		for (;;) {
+			const batch = await db().table("sys_module_overlay").select(cols).orderBy([{ field: "id", dir: "asc" }]).limit(PAGE).offset(offset).all() as OverlayRow[];
+			out.push(...batch);
+			if (batch.length < PAGE)
+				return out;
+			offset += PAGE;
+		}
 	}
 	catch {
 		// 表不存在（平台未升级）：按空 overlay 处理——基线默认全启用（fail-open 降级，
