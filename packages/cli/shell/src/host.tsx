@@ -25,6 +25,7 @@ import {
 	ANT_DESIGN_LOCALE,
 	AntdApp,
 	ErrorBoundary,
+	fetchMenuOverrides,
 	getHostRoutes,
 	getRoutes,
 	LayoutEffects,
@@ -148,7 +149,12 @@ async function hydrateUser(): Promise<void> {
  */
 useAuthStore.subscribe((state, prev) => {
 	if (state.token !== prev.token) {
-		void hydrateUser().then(() => {
+		void hydrateUser().then(async () => {
+			// UC-2：菜单覆盖表与角色同批就位——getRoutes() 的 applyMenuOverride 消费
+			// module-loader 的覆盖表，宿主链无 AuthGuard（那里的 loadMenuOverrides
+			// 时序覆盖不到这里），登录/登出重登记前不拉取会沿用 Boot 期快照，
+			// 菜单管理页保存的新顺序/可见性要硬刷新才生效（2026-12-09 实测回归）。
+			await fetchMenuOverrides();
 			// 角色就位后按新角色重登记路由/菜单（B16）：Boot 期登记用的是当时的
 			// 角色（无 token = 演示 admin / user-info 失败 = 空），SPA 登录后不重登
 			// 记会沿用旧表——admin 看不到 /system、viewer 反而看得到，硬刷新才纠正。
@@ -391,6 +397,12 @@ function Boot() {
 				// 角色受限模块并登记菜单（B16），晚了就按演示角色登记，admin 自己
 				// 反而看不到 /system。
 				await hydrateUser();
+
+				// UC-2：菜单覆盖表必须在 loadAll 之前就位——loadAll 尾部 setAccessStore
+				// 消费 getRoutes()（applyMenuOverride 读 module-loader 覆盖表）。宿主链
+				// 无 AuthGuard，覆盖加载只有此处与 token 变化重登记两处（2026-12-09
+				// 实测回归：菜单管理页保存的顺序/可见性，刷新后不生效）。
+				await fetchMenuOverrides();
 
 				// 并发加载、拓扑排序、生命周期、i18n 合并（见 runtime module-loader）
 				await loadAll(manifest);
