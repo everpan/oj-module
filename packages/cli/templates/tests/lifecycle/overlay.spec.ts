@@ -37,12 +37,29 @@ function memDb(initial: OverlayRow[] = []) {
 					},
 				}),
 			}),
-			select: (fields: string[]) => ({
-				all: async () => rows.map(r => Object.fromEntries(fields.map(f => [f, (r as any)[f]]))),
-				where: (w: { field: string, op: string, value: unknown }) => ({
-					all: async () => rows.filter(match(w)).map(r => Object.fromEntries(fields.map(f => [f, (r as any)[f]]))),
-				}),
-			}),
+			select: (fields: string[]) => {
+				const q: any = {
+					orderBy: (_o: unknown) => q,
+					limit: (n: number) => {
+						q.__limit = n;
+						return q;
+					},
+					offset: (n: number) => {
+						q.__offset = n;
+						return q;
+					},
+					all: async () => {
+						// 引擎语义：无显式 limit 时顶层隐式 LIMIT 默认 100（uninstall.ts 同口径）
+						const lim = q.__limit ?? 100;
+						const off = q.__offset ?? 0;
+						return rows.slice(off, off + lim).map(r => Object.fromEntries(fields.map(f => [f, (r as any)[f]])));
+					},
+					where: (w: { field: string, op: string, value: unknown }) => ({
+						all: async () => rows.filter(match(w)).map(r => Object.fromEntries(fields.map(f => [f, (r as any)[f]]))),
+					}),
+				};
+				return q;
+			},
 		}),
 		__rows: rows,
 	};
@@ -208,5 +225,31 @@ describe("三路 backfill（漏第三路 = 停用 builtin 升级当晚复活）"
 		const second = await backfillOverlay(input);
 		expect(second.inserted).toBe(0);
 		expect(second.skipped).toBe(1);
+	});
+});
+
+describe("overlay 全量读取（>100 行截断防线，20261209 上游事故）", () => {
+	// 引擎顶层隐式 LIMIT 默认 100：历史行超过 100 后，新版本登记行（id 最大）不在首批，
+	// readOverlayRows 截断 → 换版/启停误判「无 overlay 记录」→ 所有方案升级被卡。
+	it("101 行历史后登记的新版本仍可换版（分页读全量）", async () => {
+		await upsertOverlayRow(row("wiki", "0.1.0", 1));
+		// 灌满隐式 LIMIT 窗口：pad 行 id 全部小于后续登记的新版本行
+		for (let i = 0; i < 101; i++)
+			await upsertOverlayRow(row(`pad-${i}`, "0.1.0", 1));
+		await upsertOverlayRow(row("wiki", "0.2.0", 0));
+		expect((await readOverlayRows()).length).toBe(103);
+		const res = await swapEnabledVersion({ name: "wiki", version: "0.2.0", actor: "tester" });
+		expect(res.ok, res.message).toBe(true);
+	});
+
+	it("seq 在 >100 行时仍单调（nextSeq 不从截断集取 max）", async () => {
+		await upsertOverlayRow(row("wiki", "0.1.0", 1));
+		for (let i = 0; i < 120; i++)
+			await upsertOverlayRow(row(`pad-${i}`, "0.1.0", 1));
+		await upsertOverlayRow(row("wiki", "0.2.0", 0));
+		const rows = await readOverlayRows();
+		const seqs = rows.map(r => Number(r.seq));
+		const last = rows.find(r => r.name === "wiki" && r.version === "0.2.0")!;
+		expect(Number(last.seq)).toBe(Math.max(...seqs));
 	});
 });

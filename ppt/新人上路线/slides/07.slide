@@ -1,0 +1,64 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>01 心智模型</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>运行态是双进程，契约只朝一个方向生成</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Text style={{ fontSize: 17, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', marginTop: 24 }}>pnpm dev 拉起两个进程</Text>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 20, height: 132, marginTop: 14 }}>
+            <Box style={{ flex: 1, height: 132, background: '#F0F5FC', padding: '18px 24px', justifyContent: 'center', gap: 6 }}>
+                <Text style={{ fontSize: 16, color: '#4A5568' }}>前端 devServer</Text>
+                <Text style={{ fontSize: 44, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.1 }}>5174</Text>
+                <Text style={{ fontSize: 15, color: '#4A5568' }}>浏览器开这个端口</Text>
+            </Box>
+            <Box style={{ width: 132, height: 132, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center', gap: 6 }}>
+                <Text style={{ fontSize: 15, color: '#A8C4EE' }}>一条命令</Text>
+                <Text style={{ fontSize: 20, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>pnpm dev</Text>
+            </Box>
+            <Box style={{ flex: 1, height: 132, background: '#F0F5FC', padding: '18px 24px', justifyContent: 'center', gap: 6 }}>
+                <Text style={{ fontSize: 16, color: '#4A5568' }}>oj 后端</Text>
+                <Text style={{ fontSize: 44, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.1 }}>9778</Text>
+                <Text style={{ fontSize: 15, color: '#4A5568' }}>端口以工程根 config.yaml 为准</Text>
+            </Box>
+        </Box>
+        <Text style={{ fontSize: 16, color: '#4A5568', marginTop: 12 }}>默认登录账号 superadmin / aA123456</Text>
+
+        <Text style={{ fontSize: 17, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', marginTop: 24 }}>契约单向生成：后端声明 → 前端生成物</Text>
+        <Box style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 14 }}>
+            {[
+                { n: '①', t: 'handler 动词挂契约', d: '入参 .schema，平级 .response（出参，可省略）' },
+                { n: '②', t: 'oj openapi 汇总', d: './bin/oj openapi -c config.yaml 产出 openapi.json' },
+                { n: '③', t: 'ojm api 生成 client', d: '生成 src/<name>/web/__client/' },
+                { n: '④', t: '页面 import 裸函数', d: 'onInit 里 createXxxClient(ctx) 一次' },
+            ].map((s, i) => (
+                <>
+                    <Box style={{ flex: 1, height: 108, background: '#E6EFF8', padding: '14px 16px', gap: 6 }}>
+                        <Text style={{ fontSize: 17, color: '#1E4FA8', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>{s.n} {s.t}</Text>
+                        <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.5 }}>{s.d}</Text>
+                    </Box>
+                    {i < 3 ? (
+                        <Box style={{ height: 108, justifyContent: 'center', alignItems: 'center' }}>
+                            <FAIcon name='arrow-right' style={{ fill: '#3D7BD9', width: 18, height: 18 }} />
+                        </Box>
+                    ) : null}
+                </>
+            ))}
+        </Box>
+
+        <Box style={{ background: '#1E4FA8', padding: '14px 24px', marginTop: 20, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <FAIcon name='exclamation-circle' style={{ fill: '#FFFFFF', width: 22, height: 22 }} />
+            <Text style={{ fontSize: 17, color: '#FFFFFF', lineHeight: 1.5 }}>不手写 client、不改生成物：生成物由契约决定，手改会在下一次 ojm api 被覆盖。</Text>
+        </Box>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md §0</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P07</Text>
+    </Box>
+</Slide>

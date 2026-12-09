@@ -1,0 +1,51 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>04 发出去</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>命令速查</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Table
+            style={{ width: 1160, height: 430, marginTop: 20 }}
+            defaultTextStyle={{ fontSize: 13, color: '#1A2230' }}
+            defaultParagraphStyle={{ textAlign: 'left', lineHeight: 1.25 }}
+            defaultCellStyle={{
+                border: {
+                    left: { width: 1, color: '#E5E7EB' },
+                    right: { width: 1, color: '#E5E7EB' },
+                    top: { width: 1, color: '#E5E7EB' },
+                    bottom: { width: 1, color: '#E5E7EB' },
+                },
+            }}
+            cells={[
+                [
+                    { text: '要做什么', textStyle: { bold: true, color: '#FFFFFF', fontSize: 14 }, cellStyle: { background: { color: '#1E4FA8' } } },
+                    { text: '命令', textStyle: { bold: true, color: '#FFFFFF', fontSize: 14 }, cellStyle: { background: { color: '#1E4FA8' } } },
+                ],
+                [{ text: '建新工程', textStyle: { bold: true } }, { text: 'V=$(npm view @oj-module/cli version) && pnpm dlx @oj-module/cli@$V init <名> --yes（勿用 @latest）', cellStyle: { background: { color: '#F7F9FC' } } }],
+                [{ text: '起开发（双进程）', textStyle: { bold: true } }, { text: 'pnpm dev（前端 5174 / 后端 9778）' }],
+                [{ text: '建新模块', textStyle: { bold: true } }, { text: 'pnpm new <名> --layout container --api', cellStyle: { background: { color: '#F7F9FC' } } }],
+                [{ text: '契约再生成', textStyle: { bold: true } }, { text: './bin/oj openapi -c config.yaml --module-root src -b /api -o openapi.json && pnpm exec ojm api' }],
+                [{ text: '编译', textStyle: { bold: true } }, { text: 'pnpm build；方案包 pnpm exec ojm build --bundle [name]', cellStyle: { background: { color: '#F7F9FC' } } }],
+                [{ text: '类型检查', textStyle: { bold: true } }, { text: 'pnpm typecheck / pnpm typecheck:api' }],
+                [{ text: '预览 release 形态', textStyle: { bold: true } }, { text: 'pnpm preview（9778 单服务）', cellStyle: { background: { color: '#F7F9FC' } } }],
+                [{ text: '恢复内置模块', textStyle: { bold: true } }, { text: 'pnpm exec ojm init . --yes（覆盖 src/app、src/oj-market，先备份）' }],
+                [{ text: '发布身份', textStyle: { bold: true } }, { text: 'ojm keygen --credential <token>（站点凭证）/ --id <publisher>（离线旁路）', cellStyle: { background: { color: '#F7F9FC' } } }],
+                [{ text: '发布方案', textStyle: { bold: true } }, { text: 'ojm sign … --check → ojm market publish --real … → ojm market verify --rebuild-index' }],
+                [{ text: '安装方案', textStyle: { bold: true } }, { text: 'ojm install <name>@<ver> --site-url … --user … --pass …', cellStyle: { background: { color: '#F7F9FC' } } }],
+                [{ text: '升级 oj 二进制', textStyle: { bold: true } }, { text: 'pnpm exec ojm vendor' }],
+                [{ text: '版本矩阵 / 报障', textStyle: { bold: true } }, { text: 'pnpm exec ojm info', cellStyle: { background: { color: '#F7F9FC' } } }],
+            ]}
+        />
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md 命令速查</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P22</Text>
+    </Box>
+</Slide>

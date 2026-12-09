@@ -2,6 +2,7 @@ import {
 	DEFAULT_TENANT,
 	fetchLoginMethods,
 	getRedirectPath,
+	loginErrorText,
 	resolveApiBase,
 	useAuthStore,
 	useTenantStore,
@@ -161,7 +162,8 @@ export default function LoginPage() {
 			navigate(getRedirectPath(search));
 		}
 		catch (e) {
-			setError(e instanceof Error ? e.message : String(e));
+			// UC-1：按失败类别映射人话文案，不透传 ky HTTPError 原文
+			setError(loginErrorText(e));
 		}
 		finally {
 			setLoading(false);

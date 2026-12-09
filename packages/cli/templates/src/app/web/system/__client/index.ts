@@ -36,7 +36,7 @@ export function createSystemClient(ctx: ModuleContext) {
 	}
 	ctx.register.apiPrefix(API_PREFIX);
 	bindRequest(ctx.utils.request);
-	return { systemBotBindingDelete, systemBotBindingGet, systemBotBindingPost, systemBotBindingExportGet, systemBotBindingImportPost, systemBotCleanupPost, systemDepartmentsDelete, systemDepartmentsGet, systemDepartmentsPost, systemDepartmentsPut, systemDepartmentsDetachPost, systemDepartmentsMembersDelete, systemDepartmentsMembersGet, systemDepartmentsMembersPost, systemDepartmentsMembersPut, systemDepartmentsMovePut, systemLoginMethodsGet, systemOboAuditGet, systemOboAuditExportGet, systemOplogGet, systemOplogPost, systemPermissionsGet, systemRolesDelete, systemRolesGet, systemRolesPost, systemRolesBindingsPut, systemServiceTokenDelete, systemServiceTokenGet, systemServiceTokenPost, systemSettingsGet, systemSettingsPut, systemUsersDelete, systemUsersGet, systemUsersPost, systemUsersForbiddenPut, systemUsersPasswordPut, systemUsersProfilePut, systemUsersRolesPut };
+	return { systemBotBindingDelete, systemBotBindingGet, systemBotBindingPost, systemBotBindingExportGet, systemBotBindingImportPost, systemBotCleanupPost, systemDepartmentsDelete, systemDepartmentsGet, systemDepartmentsPost, systemDepartmentsPut, systemDepartmentsDetachPost, systemDepartmentsMembersDelete, systemDepartmentsMembersGet, systemDepartmentsMembersPost, systemDepartmentsMembersPut, systemDepartmentsMovePut, systemLoginMethodsGet, systemMenusGet, systemMenusPut, systemOboAuditGet, systemOboAuditExportGet, systemOplogGet, systemOplogPost, systemPermissionsGet, systemRolesDelete, systemRolesGet, systemRolesPost, systemRolesBindingsPut, systemServiceTokenDelete, systemServiceTokenGet, systemServiceTokenPost, systemSettingsGet, systemSettingsPut, systemUsersDelete, systemUsersGet, systemUsersPost, systemUsersForbiddenPut, systemUsersPasswordPut, systemUsersProfilePut, systemUsersRolesPut };
 }
 
 /**
@@ -459,6 +459,53 @@ export async function systemLoginMethodsGet(): Promise<SystemLoginMethodsGetData
 			const r = schemas["systemLoginMethodsGet"].data.safeParse(data);
 			if (!r.success)
 				throw new ContractApiError(-1, `[契约违例] systemLoginMethodsGet 响应与契约不符：${r.error.issues.map(i => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
+		}
+		return data;
+	}
+	catch (e) {
+		throw await toApiError(e);
+	}
+}
+
+export type SystemMenusGetData = z.infer<(typeof schemas)["systemMenusGet"]["data"]>;
+
+export async function systemMenusGet(): Promise<SystemMenusGetData> {
+	const client = ensureReq();
+	try {
+		const env = await client.get(`system/menus`).json<OjEnvelope<SystemMenusGetData>>();
+		// 2xx + code!==0 也是业务错误（§6.2 通道 a）：oj 不会这么发，但契约机制的价值恰是防漂移
+		if (typeof env.code === "number" && env.code !== 0)
+			throw new ContractApiError(env.code, env.msg ?? "业务错误（信封 code 非 0）");
+		const data = env.data as SystemMenusGetData;
+		if (import.meta.env.DEV) {
+			const { schemas } = await import("./api.schemas");
+			const r = schemas["systemMenusGet"].data.safeParse(data);
+			if (!r.success)
+				throw new ContractApiError(-1, `[契约违例] systemMenusGet 响应与契约不符：${r.error.issues.map(i => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
+		}
+		return data;
+	}
+	catch (e) {
+		throw await toApiError(e);
+	}
+}
+
+export type SystemMenusPutBody = z.input<(typeof schemas)["systemMenusPut"]["body"]>;
+export type SystemMenusPutData = z.infer<(typeof schemas)["systemMenusPut"]["data"]>;
+
+export async function systemMenusPut(body: SystemMenusPutBody): Promise<SystemMenusPutData> {
+	const client = ensureReq();
+	try {
+		const env = await client.put(`system/menus`, { json: body }).json<OjEnvelope<SystemMenusPutData>>();
+		// 2xx + code!==0 也是业务错误（§6.2 通道 a）：oj 不会这么发，但契约机制的价值恰是防漂移
+		if (typeof env.code === "number" && env.code !== 0)
+			throw new ContractApiError(env.code, env.msg ?? "业务错误（信封 code 非 0）");
+		const data = env.data as SystemMenusPutData;
+		if (import.meta.env.DEV) {
+			const { schemas } = await import("./api.schemas");
+			const r = schemas["systemMenusPut"].data.safeParse(data);
+			if (!r.success)
+				throw new ContractApiError(-1, `[契约违例] systemMenusPut 响应与契约不符：${r.error.issues.map(i => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
 		}
 		return data;
 	}

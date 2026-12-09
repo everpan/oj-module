@@ -11,6 +11,7 @@
 import type { SolutionManifest } from "../../_shared/service/domain/solution-perms";
 import { upsertSolutionPerms } from "../../_shared/service/domain/solution-perms";
 import { auditOp } from "../../_shared/service/infra/audit";
+import { allRows } from "../../_shared/service/infra/query";
 
 export interface RouteDecl {
 	path: string
@@ -129,14 +130,14 @@ function firstSeg(path: string): string {
  * 让位须走卸载），自占排除（module ≠ 自己）。
  */
 export async function checkOccupancy(module: string, routePaths: string[]): Promise<string[]> {
-	const rows = await db.table("sys_solution_route").select(["path"]).where({ field: "module", op: "ne", value: module }).all() as Array<{ path: string }>;
+	const rows = await allRows(() => db.table("sys_solution_route").select(["path"]).where({ field: "module", op: "ne", value: module })) as Array<{ path: string }>;
 	const taken = new Set(rows.map(r => firstSeg(String(r.path))));
 	return routePaths.filter(p => taken.has(firstSeg(p)));
 }
 
 /** 声明消失 → 行保留标 deprecated=1（镜像 solution-perms AC2-3/4），返回被标 key/path 清单 */
 async function deprecateGone(table: "sys_setting" | "sys_solution_route", col: "key" | "path", module: string, declared: Set<string>): Promise<string[]> {
-	const old = await db.table(table).select([col]).where({ field: "module", op: "eq", value: module }).where({ field: "deprecated", op: "eq", value: 0 }).all() as Array<Record<string, unknown>>;
+	const old = await allRows(() => db.table(table).select([col]).where({ field: "module", op: "eq", value: module }).where({ field: "deprecated", op: "eq", value: 0 })) as Array<Record<string, unknown>>;
 	const gone: string[] = [];
 	for (const r of old) {
 		const k = String(r[col]);
@@ -259,7 +260,7 @@ export async function registerSolution(decl: SolutionDecl): Promise<RegisterResu
 }
 
 export async function queryRegistered(name: string): Promise<SolutionSnapshot | null> {
-	const routes = (await db.table("sys_solution_route").select(["path"]).where({ field: "module", op: "eq", value: name }).where({ field: "deprecated", op: "eq", value: 0 }).all() as Array<{ path: string }>).map(r => String(r.path)).sort();
+	const routes = (await allRows(() => db.table("sys_solution_route").select(["path"]).where({ field: "module", op: "eq", value: name }).where({ field: "deprecated", op: "eq", value: 0 })) as Array<{ path: string }>).map(r => String(r.path)).sort();
 	const settings = (await db.table("sys_setting").select(["key"]).where({ field: "module", op: "eq", value: name }).where({ field: "deprecated", op: "eq", value: 0 }).all() as Array<{ key: string }>).map(r => String(r.key)).sort();
 	const roles = (await db.table("sys_role").select(["name"]).where({ field: "module", op: "eq", value: name }).where({ field: "deprecated", op: "eq", value: 0 }).all() as Array<{ name: string }>).map(r => String(r.name)).sort();
 	const permissions = (await db.table("sys_permission").select(["code"]).where({ field: "module", op: "eq", value: name }).where({ field: "deprecated", op: "eq", value: 0 }).all() as Array<{ code: string }>).map(r => String(r.code)).sort();

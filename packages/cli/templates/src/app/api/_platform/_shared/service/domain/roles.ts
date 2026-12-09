@@ -4,6 +4,7 @@
 // 判权本身不经过这里——调用 handler 先过 assertSystemAdmin（H2，管理类端点）。
 import { invalidateUser } from "../infra/access";
 import { recordOp } from "../infra/audit";
+import { allRows } from "../infra/query";
 
 export interface RoleRow {
 	name: string
@@ -34,7 +35,7 @@ function fail(status: number, message: string, extra?: Record<string, unknown>):
 /** custom 角色机器名：custom.<slug>，slug 小写字母数字连字符（AC1-17 命名空间强制）。 */
 const CUSTOM_NAME = /^custom\.[a-z0-9][a-z0-9-]*$/;
 /** 框架保留名（solutions 命名空间 <name>.* 天然被 custom. 前缀排除） */
-const RESERVED = new Set(["superadmin", "admin", "editor", "viewer"]);
+const RESERVED = new Set(["superadmin", "admin", "editor", "viewer", "publisher"]);
 
 async function assertNotBuiltin(roleName: string): Promise<void> {
 	const rows = await db.table("sys_role").select(["builtin"]).where({ field: "name", op: "eq", value: roleName }).all();
@@ -62,9 +63,9 @@ async function invalidateHolders(roleName: string): Promise<void> {
 }
 
 export async function listRoles(): Promise<RoleRow[]> {
-	const roles = await db.table("sys_role").select(["name", "module", "title", "title_key", "description", "builtin", "deprecated"]).orderBy([{ field: "name" }]).all() as Array<Record<string, unknown>>;
-	const holders = await db.table("sys_user_role").select(["role_name", { fn: "count", as: "c" }]).groupBy(["role_name"]).all() as Array<{ role_name: string, c: number }>;
-	const binds = await db.table("sys_role_permission").select(["role_name", "permission_code"]).orderBy([{ field: "permission_code" }]).all() as Array<{ role_name: string, permission_code: string }>;
+	const roles = await allRows(() => db.table("sys_role").select(["name", "module", "title", "title_key", "description", "builtin", "deprecated"]).orderBy([{ field: "name" }])) as Array<Record<string, unknown>>;
+	const holders = await allRows(() => db.table("sys_user_role").select(["role_name", { fn: "count", as: "c" }]).groupBy(["role_name"])) as Array<{ role_name: string, c: number }>;
+	const binds = await allRows(() => db.table("sys_role_permission").select(["role_name", "permission_code"]).orderBy([{ field: "permission_code" }])) as Array<{ role_name: string, permission_code: string }>;
 	const holderMap = new Map(holders.map(h => [h.role_name, Number(h.c)]));
 	const bindMap = new Map<string, string[]>();
 	for (const b of binds)

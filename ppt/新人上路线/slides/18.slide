@@ -1,0 +1,20 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#0E3F8C', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 0, left: 0, width: 1280, height: 720, padding: 60, flexDirection: 'row', alignItems: 'center', gap: 56 }}>
+        <Box style={{ width: 220, height: 220, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+            <Text style={{ fontSize: 96, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1 }}>04</Text>
+        </Box>
+        <Box style={{ flex: 1, gap: 18 }}>
+            <Text style={{ fontSize: 16, color: '#A8C4EE', letterSpacing: 2 }}>第四章</Text>
+            <Text style={{ fontSize: 56, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.15 }}>发出去</Text>
+            <Box style={{ width: 520, height: 1, background: '#3D7BD9' }} />
+            <Text style={{ fontSize: 20, color: '#D6E4F7', lineHeight: 1.6 }}>方案包签名进市场、装上站点，再谈升级与排错</Text>
+            <Box style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
+                {['发布身份', '签名', '进市场', '验包', '安装信任', '升级', '排错'].map((t) => (
+                    <Box style={{ background: '#1E4FA8', padding: '10px 16px' }}>
+                        <Text style={{ fontSize: 16, color: '#FFFFFF' }}>{t}</Text>
+                    </Box>
+                ))}
+            </Box>
+        </Box>
+    </Box>
+</Slide>

@@ -37,11 +37,24 @@ function mapAuthPayload(data?: { access_token?: string, refresh_token?: string }
 export function fetchLogin(data: LoginInfo): Promise<AuthType> {
 	// 按登录方式路由：ldap → auth/ldap-login（匿名，载荷同本地），其余 → auth/login。
 	// 强绑定下登录类请求不注 X-TENANT-ID 头，改由请求体自报 tenant（handler 内 db.asTenant 补身份）。
+	// UC-1：throwHttpErrors:false + silentError——登录错误自管（拒绝值带 status，供
+	// 登录页 loginErrorText 映射人话文案），不再抛 ky 原文/叠全局 toast。
 	const path = data.method === "ldap" ? "auth/ldap-login" : "auth/login";
+	const fail = (status: number, msg?: string): never => {
+		throw Object.assign(new Error(msg || `HTTP ${status}`), { status });
+	};
 	return request
-		.post(path, { json: { ...data, tenant: currentTenant() } })
-		.json<OjEnvelope<{ access_token?: string, refresh_token?: string }>>()
-		.then(env => mapAuthPayload(env.data));
+		.post(path, { json: { ...data, tenant: currentTenant() }, throwHttpErrors: false, silentError: true })
+		.then(async (res) => {
+			// 非 JSON 错误体（网关 502 HTML 是常态）json() 会抛——status 取自 response 而非信封
+			const env = await res.json<OjEnvelope<{ access_token?: string, refresh_token?: string }>>().catch(() => undefined);
+			const data = env?.data;
+			if (!res.ok)
+				fail(res.status, env?.msg);
+			if (!data)
+				fail(res.status);
+			return mapAuthPayload(data);
+		});
 }
 
 export function fetchLogout(data?: { readonly refreshToken?: string }): Promise<void> {

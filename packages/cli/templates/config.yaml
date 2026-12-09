@@ -37,6 +37,11 @@ server:
   js_heap_limit_bytes: 268435456 # 单 isolate 堆限额（默认 256MiB，下限 32MiB）
   route_timeouts: [] # 路由级超时；pattern 按声明序首个命中，写含 base 的全路径
   response_headers: {} # 统一响应头
+  # CSP meta 服务期改写（oj ≥ 0.1.148，REQ-G）：对已构建 HTML 就地摘除
+  # upgrade-insecure-requests——内网 HTTP 部署不被强制升级 HTTPS（20261209 事故兜底；
+  # 新 shell-dist 构建产物已默认不含 uir，本项是旧产物的 serve 期兜底 + 显式声明）。
+  content_security_policy:
+    upgrade_insecure_requests: false
   # 热更端点 /ojm:reload：安装器的 reloading 段要用，关掉安装会失败。
   # 下面这行是**安装器的文本锚点**（ensureReloadApi 在锚点行下插回 reload_api: true）：
   # 整行必须逐字等于 `# ojm:reload`，不要删、不要加尾注。

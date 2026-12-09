@@ -3,12 +3,13 @@ import type { Manifest } from "#src/module-loader/types";
 import { createRoot } from "react-dom/client";
 import { TanstackQuery } from "#src/components/tanstack-query";
 import { setupI18n } from "#src/locales";
-import { getRoutes, loadAll } from "#src/module-loader";
-
+import { getRoutes, loadAll, registerMenuOverridesLoader } from "#src/module-loader";
 import { setupLoading } from "#src/plugins/loading";
+
 import { rootRoute, router } from "#src/router";
 import { baseRoutes } from "#src/router/routes";
 import { resolveLoginRoute } from "#src/router/utils/resolve-login-route";
+import { fetchMenuOverrides } from "#src/utils/menu-overrides";
 import { resolveSiteBase } from "#src/utils/site-base";
 
 import App from "./app";
@@ -65,6 +66,9 @@ async function setupApp() {
 
 	// App Loading
 	setupLoading();
+
+	// UC-2：菜单覆盖表加载器在此组合（module-loader 不反向依赖 request，防环）
+	registerMenuOverridesLoader(fetchMenuOverrides);
 
 	try {
 		/**

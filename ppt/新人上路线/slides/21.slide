@@ -1,0 +1,69 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 60, left: 60, width: 1160, height: 600, flexDirection: 'column' }}>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 }}>
+            <Box style={{ background: '#1E4FA8', padding: '6px 14px' }}>
+                <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>04 发出去</Text>
+            </Box>
+            <Text style={{ fontSize: 15, color: '#4A5568' }}>新人上路线</Text>
+        </Box>
+
+        <Text style={{ fontSize: 40, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.2, marginTop: 24 }}>排错第一站，以及按序阅读路径</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 16 }} />
+
+        <Box style={{ flexDirection: 'row', gap: 32, height: 420, marginTop: 24 }}>
+            <Box style={{ width: 500, height: 420, flexDirection: 'column', gap: 12 }}>
+                <Text style={{ fontSize: 17, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>遇到问题先按这三站查</Text>
+                {[
+                    { n: '01', t: 'SKILL.md「常见陷阱速查」', d: '按症状查表：模块不加载、请求未绑定、405、401 几乎都在里面' },
+                    { n: '02', t: 'manual.md §8 排查五步', d: 'ojm info 的输出完整粘贴报障，它就是干这个的' },
+                    { n: '03', t: '.claude/skills/oj-api-dev/', d: '后端行为的权威文档：全局对象、鉴权、配置、测试' },
+                ].map((b) => (
+                    <Box style={{ flex: 1, flexDirection: 'row', gap: 16, background: '#F0F5FC', padding: '14px 20px', alignItems: 'center' }}>
+                        <Box style={{ width: 44, height: 44, background: '#1E4FA8', justifyContent: 'center', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 18, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>{b.n}</Text>
+                        </Box>
+                        <Box style={{ flex: 1, gap: 6 }}>
+                            <Text style={{ fontSize: 18, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.3 }}>{b.t}</Text>
+                            <Text style={{ fontSize: 15, color: '#4A5568', lineHeight: 1.5 }}>{b.d}</Text>
+                        </Box>
+                    </Box>
+                ))}
+            </Box>
+
+            <Box style={{ flex: 1, height: 420, flexDirection: 'column', gap: 10 }}>
+                <Text style={{ fontSize: 17, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>学习路径 · 按序读，按需跳读</Text>
+                <Table
+                    style={{ width: 628, height: 388 }}
+                    defaultTextStyle={{ fontSize: 13, color: '#1A2230' }}
+                    defaultParagraphStyle={{ textAlign: 'left', lineHeight: 1.25 }}
+                    defaultCellStyle={{
+                        border: {
+                            left: { width: 1, color: '#E5E7EB' },
+                            right: { width: 1, color: '#E5E7EB' },
+                            top: { width: 1, color: '#E5E7EB' },
+                            bottom: { width: 1, color: '#E5E7EB' },
+                        },
+                    }}
+                    cells={[
+                        [
+                            { text: '阶段', textStyle: { bold: true, color: '#FFFFFF', fontSize: 14 }, cellStyle: { background: { color: '#1E4FA8' } } },
+                            { text: '读什么', textStyle: { bold: true, color: '#FFFFFF', fontSize: 14 }, cellStyle: { background: { color: '#1E4FA8' } } },
+                        ],
+                        [{ text: '现在', textStyle: { bold: true } }, { text: '本文（主路径）', cellStyle: { background: { color: '#F7F9FC' } } }],
+                        [{ text: '第一次建模块前', textStyle: { bold: true } }, { text: 'SKILL.md → manual.md §1 工程结构、§2 写模块、§3 契约' }],
+                        [{ text: '第一次发包前', textStyle: { bold: true } }, { text: 'publish-walkthrough.md + SKILL.md「发布身份」', cellStyle: { background: { color: '#F7F9FC' } } }],
+                        [{ text: '接管通知 / 上传 / 菜单', textStyle: { bold: true } }, { text: 'manual.md §4 provider' }],
+                        [{ text: '换布局、i18n、构建细节', textStyle: { bold: true } }, { text: 'manual.md §5 / §6 / §7', cellStyle: { background: { color: '#F7F9FC' } } }],
+                        [{ text: '方案包契约与签名信任', textStyle: { bold: true } }, { text: 'manual.md §11 / §12 / §13' }],
+                        [{ text: '接企业微信', textStyle: { bold: true } }, { text: 'wecom-daikaifa.md 或 wecom-internal-app.md', cellStyle: { background: { color: '#F7F9FC' } } }],
+                    ]}
+                />
+            </Box>
+        </Box>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 670, left: 60, width: 1160, height: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>docs/devkit/newcomer.md §7 §8</Text>
+        <Text style={{ fontSize: 14, color: '#4A5568' }}>P21</Text>
+    </Box>
+</Slide>

@@ -16,6 +16,7 @@
 // （照 store.ts::saveProfile 的先例）。另一条：三方言 affected-rows 不一致，
 // 「删/改了几行」**不可**用来判成败（SKILL.md），只能靠唯一约束与事务保证幂等。
 import { recordOp } from "../infra/audit";
+import { allRows } from "../infra/query";
 
 /** 本站自建的来源标识：管理员全权、适配器不碰 */
 export const ORIGIN_LOCAL = "local";
@@ -106,7 +107,7 @@ export async function listDepartments(opts: { includeDeleted?: boolean, includeH
 	if (!opts.includeHidden)
 		q = q.where({ field: "sync_visible", op: "eq", value: 1 });
 	// order_no「值大靠前」，同值按 id 稳定排序（避免同层顺序在刷新间跳动）
-	const rows = await q.orderBy([{ field: "order_no", dir: "desc" }, { field: "id", dir: "asc" }]).all() as DeptRow[];
+	const rows = await allRows(() => q.orderBy([{ field: "order_no", dir: "desc" }, { field: "id", dir: "asc" }])) as DeptRow[];
 	return rows.map(toDepartment);
 }
 
@@ -179,7 +180,7 @@ export async function buildTree(): Promise<{ roots: DeptNode[], orphans: number,
 
 /** 每部门的成员数（一次聚合，避免 N+1 查询） */
 export async function memberCounts(): Promise<Map<number, number>> {
-	const rows = await db.table("sys_dept_member").select([{ fn: "count", as: "c" }, "dept_id"]).groupBy(["dept_id"]).all() as Array<{ c: number, dept_id: number }>;
+	const rows = await allRows(() => db.table("sys_dept_member").select([{ fn: "count", as: "c" }, "dept_id"]).groupBy(["dept_id"])) as Array<{ c: number, dept_id: number }>;
 	return new Map(rows.map(r => [Number(r.dept_id), Number(r.c)]));
 }
 
@@ -309,11 +310,11 @@ export async function detachToLocal(id: number, deps: OrgDeps): Promise<void> {
  * 分两次查而不是 join：构造器的 `join ... ON` 带值条件有已知缺口，而 in 查询足够快。
  */
 export async function listMembers(deptId: number): Promise<DeptMember[]> {
-	const links = await db.table("sys_dept_member").select(["user_id", "dept_id", "order_no", "is_leader", "is_main"]).where({ field: "dept_id", op: "eq", value: deptId }).orderBy([{ field: "order_no", dir: "desc" }, { field: "user_id", dir: "asc" }]).all() as Array<Record<string, unknown>>;
+	const links = await allRows(() => db.table("sys_dept_member").select(["user_id", "dept_id", "order_no", "is_leader", "is_main"]).where({ field: "dept_id", op: "eq", value: deptId }).orderBy([{ field: "order_no", dir: "desc" }, { field: "user_id", dir: "asc" }])) as Array<Record<string, unknown>>;
 	if (!links.length)
 		return [];
 	const ids = links.map(r => Number(r.user_id));
-	const users = await db.table("users").select(["id", "username", "display_name"]).where({ field: "id", op: "in", value: ids }).all() as Array<{ id: number, username: string, display_name: string | null }>;
+	const users = await allRows(() => db.table("users").select(["id", "username", "display_name"]).where({ field: "id", op: "in", value: ids })) as Array<{ id: number, username: string, display_name: string | null }>;
 	const byId = new Map(users.map(u => [Number(u.id), u]));
 	return links.map((r) => {
 		const u = byId.get(Number(r.user_id));

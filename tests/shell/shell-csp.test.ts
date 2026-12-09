@@ -29,6 +29,19 @@ describe("shell CSP（P6.2）", () => {
 		expect(generateCsp([], NONCE)).not.toContain("strict-dynamic");
 	});
 
+	it("默认不含 upgrade-insecure-requests（内网 HTTP 部署不被强制升级 HTTPS——20261209 局域网访问白屏事故）", () => {
+		expect(generateCsp([], NONCE)).not.toContain("upgrade-insecure-requests");
+	});
+
+	it("init 链路默认关闭 uir：脚手架 config.yaml 显式声明 + shell-dist 构建产物无 uir", () => {
+		// init 的 config.yaml 整体 copy 自 templates/config.yaml——钉住模板源
+		const scaffoldConfig = fs.readFileSync(path.join(PROJECT_ROOT, "packages/cli/templates/config.yaml"), "utf-8");
+		expect(scaffoldConfig).toMatch(/content_security_policy:[\t\v\f\r \xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*\n\s*upgrade_insecure_requests: false/);
+		// init/dev/preview 实际服务的宿主 HTML——钉住已构建产物（陈旧未重建则此断言红，逼重建）
+		const shellDistHtml = fs.readFileSync(path.join(PROJECT_ROOT, "packages/cli/shell-dist/index.html"), "utf-8");
+		expect(shellDistHtml).not.toContain("upgrade-insecure-requests");
+	});
+
 	it("放行 WASM 编译与内联 wasm 取数（模块可带 WASM 依赖，如 react-pdf 的 yoga），但不放 eval", () => {
 		const csp = generateCsp(["https://modules.cdn.example.com"], NONCE);
 		expect(csp).toMatch(/script-src [^;]*'wasm-unsafe-eval'/);

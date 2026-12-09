@@ -44,7 +44,10 @@ export function generateCsp(trustedOrigins: string[], nonce: string): string {
 		"form-action 'none'",
 		"base-uri 'none'",
 		"object-src 'none'",
-		"upgrade-insecure-requests",
+		// upgrade-insecure-requests 默认**不启用**：它会把局域网 HTTP 部署的全部子资源
+		// 强制升级 HTTPS（无 TLS 监听即全挂，页面停在骨架「加载中…」——20261209 事故）。
+		// HTTPS 应由部署侧（反代/证书）决定；确需 uir 的站点用 oj ≥0.1.148 的
+		// content_security_policy: { upgrade_insecure_requests: true } 在服务端加回。
 	];
 	return directives.join(";\n");
 }

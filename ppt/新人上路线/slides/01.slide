@@ -1,0 +1,34 @@
+<Slide style={{ width: '1280px', height: '720px', padding: 0, position: 'relative', background: '#FFFFFF', fontFamily: '腾讯体 W3', eaFontFamily: '腾讯体 W3' }}>
+    <Box style={{ position: 'absolute', top: 0, left: 0, width: 1280, height: 440, padding: '64px 60px 0 60px', flexDirection: 'column' }}>
+        <Box style={{ alignSelf: 'flex-start', background: '#1E4FA8', padding: '7px 16px' }}>
+            <Text style={{ fontSize: 15, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', letterSpacing: 1 }}>oj-module · devkit</Text>
+        </Box>
+        <Text style={{ fontSize: 60, color: '#1A2230', eaFontFamily: '腾讯体 W7', fontWeight: 'bold', lineHeight: 1.15, marginTop: 36 }}>新人上路线</Text>
+        <Text style={{ fontSize: 26, color: '#4A5568', lineHeight: 1.4, marginTop: 18 }}>从空目录到第一个方案包</Text>
+        <Box style={{ width: 1160, height: 1, background: '#D6DCE5', marginTop: 32 }} />
+        <Text style={{ fontSize: 15, color: '#4A5568', marginTop: 20 }}>内部新人培训课件 · 依据 docs/devkit/newcomer.md · 全篇自包含，不依赖仓库外文档</Text>
+    </Box>
+
+    <Box style={{ position: 'absolute', top: 440, left: 0, width: 1280, height: 280, background: '#0E3F8C', padding: '44px 60px 0 60px', flexDirection: 'column' }}>
+        <Text style={{ fontSize: 16, color: '#A8C4EE', letterSpacing: 2 }}>主路径六步</Text>
+        <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 24 }}>
+            {[
+                { n: '01', t: '搭建脚手架' },
+                { n: '02', t: '创建模块' },
+                { n: '03', t: '模块自包含' },
+                { n: '04', t: '编译' },
+                { n: '05', t: '发布' },
+                { n: '06', t: '升级' },
+            ].map((s, i) => (
+                <>
+                    <Box style={{ flex: 1, height: 84, background: '#1E4FA8', padding: '14px 14px', justifyContent: 'center', alignItems: 'center', gap: 6 }}>
+                        <Text style={{ fontSize: 15, color: '#FFC107', fontWeight: 'bold', letterSpacing: 1 }}>{s.n}</Text>
+                        <Text style={{ fontSize: 19, color: '#FFFFFF', eaFontFamily: '腾讯体 W7', fontWeight: 'bold' }}>{s.t}</Text>
+                    </Box>
+                    {i < 5 ? <FAIcon name='chevron-right' style={{ fill: '#3D7BD9', width: 18, height: 18 }} /> : null}
+                </>
+            ))}
+        </Box>
+        <Text style={{ fontSize: 15, color: '#A8C4EE', marginTop: 28 }}>本文只讲做什么、按什么顺序、在哪一步会踩什么；细节按章号去同目录手册查</Text>
+    </Box>
+</Slide>
