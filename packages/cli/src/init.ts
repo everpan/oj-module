@@ -168,7 +168,7 @@ export async function initProject(destDir: string, opts: InitOptions = {}): Prom
 	//     意图标记，站点经 oj-market converge 端点对账收敛（上拉不下拉，方案 §5）。
 	//     交互式与 --yes 都落位（市场 UI 不进脚手架源码，缺 bundle 则永远出厂未装）；
 	//     bundle 由发布流水线 built+signed 后收进 shell-dist/bundles（scripts/sync-bundles.mjs）。
-	placeBundledSolutions(destDir, opts, report, cliRoot);
+	placeBundledSolutionsForInit(destDir, opts, report, cliRoot);
 
 	// 1b) tsconfig.paths.json：把 oj 别名 `#/<模块名>/…` 投影成 TS 的 paths。
 	//     必须**现场生成**而不是随模板拷贝——模板兼作 demo 工程（多出 demo/home 两个
@@ -303,45 +303,61 @@ export async function initProject(destDir: string, opts: InitOptions = {}): Prom
 	console.log("[ojm] 下一步：pnpm install && pnpm dev（登录 superadmin / aA123456，角色账号见 devkit 手册 §1.1）");
 }
 
-/** 默认密封器：bin/oj secret keygen + seal（失败返回 null，不抛） */
+/** 随站 bundle 落位结果：拷入 cdn/ 的 tgz 文件名清单 */
+export interface PlacedBundles {
+	files: string[]
+}
+
 /**
- * 随站第一方 bundle 落位（Phase B T3b）：把发布流水线收进 shell-dist/bundles 的
- * <name>-<version>.tgz(+sig) 拷入工程 cdn/，并写 bundles.json 意图标记（站点启动后
- * 经 oj-market converge 端点对账收敛——上拉不下拉）。
+ * 随站第一方 bundle 落位核心（init 与 `ojm upgrade` S5 共用，计划 20261210-0922）：
+ * 把 bundlesDir 的 <name>-<version>.tgz(+sig) 拷入 <destDir>/cdn/，并重写 bundles.json
+ * 意图标记（站点启动后经 oj-market converge 端点对账收敛——上拉不下拉）。
  *
- * 默认落位（交互式与 --yes 都执行）：市场 UI 是随站第一方方案包，不进脚手架源码，
- * 缺 bundle 则 converge 无包可装、市场永远「出厂未装」——这是默认 init 漏装 oj-market
- * 的根因。故不再用 --yes 门控：交互式新建工程也要落位，保证脚手架出厂即装。
- * bundle 源缺失是「发布未内置 bundle」的合法态（如源码仓直跑）——warning 不失败。
+ * 返回 null = bundle 源缺失或为空：「发布未内置 bundle」的合法态（如源码仓直跑），
+ * 调用方决定呈现（init 记 warning；upgrade 记跳过行）。
  */
-function placeBundledSolutions(destDir: string, opts: InitOptions, report: InitReport, cliRoot: string): void {
-	const srcDir = opts.bundlesDir ?? path.join(cliRoot, "shell-dist", "bundles");
-	if (!fs.existsSync(srcDir)) {
-		report.warnings.push("随站方案包缺失（shell-dist/bundles 不在——发布流水线未内置 bundle）：市场保持出厂未装，可经市场页或 `ojm install` 手动安装");
-		return;
-	}
-	const files = fs.readdirSync(srcDir).filter(f => f.endsWith(".tgz")).sort();
-	if (files.length === 0) {
-		report.warnings.push("随站方案包目录为空（shell-dist/bundles 无 tgz）：市场保持出厂未装");
-		return;
-	}
+export function placeBundledSolutions(destDir: string, bundlesDir: string): PlacedBundles | null {
+	if (!fs.existsSync(bundlesDir))
+		return null;
+	const files = fs.readdirSync(bundlesDir).filter(f => f.endsWith(".tgz")).sort();
+	if (files.length === 0)
+		return null;
 	const cdnDir = path.join(destDir, "cdn");
 	fs.mkdirSync(cdnDir, { recursive: true });
 	const entries: { name: string, version: string, file: string }[] = [];
 	for (const file of files) {
-		fs.copyFileSync(path.join(srcDir, file), path.join(cdnDir, file));
+		fs.copyFileSync(path.join(bundlesDir, file), path.join(cdnDir, file));
 		const sig = `${file}.sig`;
-		if (fs.existsSync(path.join(srcDir, sig)))
-			fs.copyFileSync(path.join(srcDir, sig), path.join(cdnDir, sig));
+		if (fs.existsSync(path.join(bundlesDir, sig)))
+			fs.copyFileSync(path.join(bundlesDir, sig), path.join(cdnDir, sig));
 		// name/version 自文件名解析（bundle 命名纪律 <name>-<version>.tgz，同 download 段正名口径）；
 		// version 以数字开头取最后一个连字符切分（name 本身可含连字符，如 oj-market）
 		const m = file.match(/^(.+)-(\d[0-9A-Za-z.+-]*)\.tgz$/);
 		entries.push({ name: m?.[1] ?? file.replace(/\.tgz$/, ""), version: m?.[2] ?? "", file });
 	}
 	fs.writeFileSync(path.join(cdnDir, "bundles.json"), `${JSON.stringify({ solutions: entries }, null, "\t")}\n`);
-	report.created.push(`cdn/ 随站方案包 ${files.length} 个 + 意图标记 bundles.json`);
+	return { files };
 }
 
+/**
+ * init 侧包装（Phase B T3b）：市场 UI 是随站第一方方案包，不进脚手架源码，缺 bundle 则
+ * converge 无包可装、市场永远「出厂未装」（默认 init 漏装 oj-market 的根因）——
+ * 交互式与 --yes 都落位，保证脚手架出厂即装。
+ */
+function placeBundledSolutionsForInit(destDir: string, opts: InitOptions, report: InitReport, cliRoot: string): void {
+	const bundlesDir = opts.bundlesDir ?? path.join(cliRoot, "shell-dist", "bundles");
+	const placed = placeBundledSolutions(destDir, bundlesDir);
+	if (placed) {
+		report.created.push(`cdn/ 随站方案包 ${placed.files.length} 个 + 意图标记 bundles.json`);
+		return;
+	}
+	if (!fs.existsSync(bundlesDir))
+		report.warnings.push("随站方案包缺失（shell-dist/bundles 不在——发布流水线未内置 bundle）：市场保持出厂未装，可经市场页或 `ojm install` 手动安装");
+	else
+		report.warnings.push("随站方案包目录为空（shell-dist/bundles 无 tgz）：市场保持出厂未装");
+}
+
+/** 默认密封器：bin/oj secret keygen + seal（失败返回 null，不抛） */
 const defaultSealer: Sealer = async (destDir, plainSecret) => {
 	const ojBin = resolveOjBin(destDir);
 	if (!fs.existsSync(ojBin))

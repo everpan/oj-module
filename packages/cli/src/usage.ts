@@ -87,16 +87,16 @@ export const HELP_GROUPS: HelpGroup[] = [
 			{
 				key: "upgrade",
 				name: "upgrade",
-				zh: "框架升级（评估 → 备份 → 换版 → 新 CLI 重跑 init --yes，失败自动回滚）",
-				en: "Framework upgrade (assess → backup → switch versions → re-init via new CLI, auto-rollback on failure)",
+				zh: "框架升级/空目录直接部署（评估 → 备份 → 换版 → vendor 覆盖 bin/ → cdn bundle 刷新，失败自动回滚；不做源码同步）",
+				en: "Framework upgrade / fresh deploy (assess → backup → switch versions → vendor overwrites bin/ → cdn bundle refresh, auto-rollback on failure; no source sync)",
 				options: [
 					{ raw: "--yes", zh: "非交互：评估后直接执行（无则只打印评估，零写入）", en: "Non-interactive: execute after assessment (without it, assessment only, zero writes)" },
 					{ raw: "--to <version>", zh: "钉目标版本（缺省 registry dist-tags.latest）", en: "Pin target version (default: registry dist-tags.latest)" },
-					{ raw: "--registry <url>", zh: "registry 地址（缺省 https://registry.npmjs.org）", en: "Registry URL (default https://registry.npmjs.org)" },
+					{ raw: "--registry <url>", zh: "registry 地址（缺省 https://registry.npmjs.org；贯穿 pnpm add 与 vendor 子进程）", en: "Registry URL (default https://registry.npmjs.org; forwarded to pnpm add and the vendor subprocess)" },
 				],
 				detail: {
-					zh: "ojm upgrade [--yes] [--to <version>] [--registry <url>]\n  以已发布最新版本为准（用户侧不需要源码）。改动面只有 package.json 两个\n  devDep + node_modules + 保护根（src/app、src/oj-market，由新 CLI 的 init --yes 恢复）；\n  config.yaml、自定义模块、站点 DB（已装方案及 enabled 状态）不受影响。\n  执行前备份到 .ojm-upgrade/backup-<ts>/（sha256 清单，保留最近 3 份）；\n  任一阶段失败自动回滚并报告失败阶段 + 原始错误 + 备份路径。",
-					en: "ojm upgrade [--yes] [--to <version>] [--registry <url>]\n  Upgrades to the latest published version (no source needed on user side). Touches only\n  two devDeps in package.json + node_modules + protected roots (src/app, src/oj-market,\n  restored by the new CLI's init --yes); config.yaml, custom modules and the site DB\n  (installed solutions and enabled states) are unaffected.\n  Backs up to .ojm-upgrade/backup-<ts>/ (sha256 manifest, keeps last 3) before executing;\n  any failure rolls back and reports stage + original error + backup path.",
+					zh: "ojm upgrade [--yes] [--to <version>] [--registry <url>]\n  只升部署产物，不做源码同步：package.json 两个 devDep + node_modules + bin/（新 CLI\n  跑 ojm vendor 覆盖 oj 二进制——旧链路 init 跳过已有 bin/oj 且新 CLI 能力闸门拒旧\n  二进制，部署实例会卡死在旧二进制上）+ cdn/ 随站 bundle；src/（含保护根与自定义\n  模块）、config.yaml、dist/、站点 DB 不碰——内置模块源码同步（ojm init --yes）与\n  部署产物重建（ojm build）是升级后的显式手动步骤。\n  空目录（不存在或严格为空）= 直接部署：pnpm add 钉版 → 新 CLI init --yes 全量脚手架\n  （bin/ 与随站 bundle 由 init 落位）；失败清空回空目录。\n  执行前备份到 .ojm-upgrade/backup-<ts>/（sha256 清单，保留最近 3 份）；S3（pnpm\n  add）/ S4（vendor）失败自动回滚并报告阶段 + 原始错误 + 备份路径；S5（bundle 刷新）\n  是派生数据，失败仅警告；bin/ 前进-only 不回滚（新旧可共存）。",
+					en: "ojm upgrade [--yes] [--to <version>] [--registry <url>]\n  Upgrades deployment artifacts only, never syncs source: two devDeps in package.json +\n  node_modules + bin/ (the new CLI runs ojm vendor to overwrite the oj binary — the old\n  chain skipped an existing bin/oj while the new CLI's capability gate rejects stale\n  binaries, deadlocking deployed instances on old binaries) + cdn/ first-party bundles.\n  src/ (protected roots and custom modules), config.yaml, dist/ and the site DB are\n  untouched — builtin source sync (ojm init --yes) and artifact rebuild (ojm build) are\n  explicit manual follow-ups.\n  An empty target dir (missing or strictly empty) = fresh deploy: pnpm add pins the\n  version, then the new CLI runs init --yes for the full scaffold (bin/ and bundles\n  placed by init); on failure the dir is cleaned back to empty.\n  Backs up to .ojm-upgrade/backup-<ts>/ (sha256 manifest, keeps last 3) before executing;\n  S3 (pnpm add) / S4 (vendor) failures roll back and report stage + original error +\n  backup path; S5 (bundle refresh) is derived data — failure warns without rollback;\n  bin/ is forward-only, never rolled back (old and new coexist).",
 				},
 			},
 			{
