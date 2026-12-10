@@ -80,6 +80,15 @@ node_modules 解析型间接依赖不在其列。
   若未来被摘除，守卫测试会同时红（值为 "*" 即不满足「具体版本」断言）。
 - runtime 包无实际代码变更，仅 lockstep 版本对齐（既有发版纪律）。
 
-## 总结
+## 总结（2026-12-10 回填）
 
-（回填于 T7 完成后）
+- **关键过程**：全量线 §5 实锤第二个框架缺陷——模板 menus 页（2026-12-09 菜单管理）
+  import @dnd-kit 三件套而 init 生成器 devDependencies 漏配，全新工程根 gate
+  `pnpm typecheck` exit=2 TS2307 ×5；模板仓 workspace 内恒绿（依赖由根仓提供），
+  故为「真机首发」型缺陷。定性：模板内容与生成器依赖清单双写漂移，scripts 已有
+  `init-packagejson.test.ts` 守卫而 devDependencies 没有。TDD：2 红 → init.ts 补三行
+  pin()（host-versions.json 有号）→ 4/4 绿 + 全量 758 绿 + eslint 零问题；
+  版本 0.2.107，host-versions.json 同步产物随提交，--no-ff 合回 feat/ojm。
+  教训入库：新增模板 import 必须同步生成器 devDependencies（守卫测试已钉）。
+- **耗时**：定位+定性 ≈10min（§5 门禁输出直给）；计划+TDD 修复+bump+合并 ≈15min；
+  合计 ≈25min。
