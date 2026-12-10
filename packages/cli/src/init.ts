@@ -779,6 +779,10 @@ export function generatePackageJson(cliRoot: string, projectName: string) {
 		// 经 openapi.json 进 client，不再经过 runtime/contract 的 Node 侧求值）。
 		"@oj-module/runtime": pin("@oj-module/runtime"),
 		"@ant-design/icons": pin("@ant-design/icons"),
+		// system 模块 menus 页拖拽排序用到——仅取**类型**（运行时由宿主提供单体）
+		"@dnd-kit/core": pin("@dnd-kit/core"),
+		"@dnd-kit/sortable": pin("@dnd-kit/sortable"),
+		"@dnd-kit/utilities": pin("@dnd-kit/utilities"),
 		// personal-center 的 ProForm 用到——仅取**类型**（运行时由宿主 importmap 提供单例）
 		"@ant-design/pro-components": pin("@ant-design/pro-components"),
 		// system 模块页面数据层 + i18n 类型（TFunction）用到——仅取**类型**（运行时由宿主提供单例）
