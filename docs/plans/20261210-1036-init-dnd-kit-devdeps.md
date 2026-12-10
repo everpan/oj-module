@@ -65,12 +65,13 @@ node_modules 解析型间接依赖不在其列。
 
 ## 任务（INVEST）
 
-- [ ] T1 本计划文档（本文档）
-- [ ] T2 分支 `fix/init-dnd-kit-devdeps`
-- [ ] T3 红测：`init-packagejson.test.ts` 追加 devDependencies 两场景
-- [ ] T4 修复 `packages/cli/src/init.ts`：devDeps 补三行 `pin("@dnd-kit/…")`
-- [ ] T5 绿测 + 全量 cli 单测（根仓 `pnpm test:cli`）+ eslint
-- [ ] T6 版本推进 0.2.106 → 0.2.107（cli + runtime 两包），host-versions.json 同步产物一并提交
+- [x] T1 本计划文档（本文档）
+- [x] T2 分支 `fix/init-dnd-kit-devdeps`
+- [x] T3 红测：`init-packagejson.test.ts` 追加 devDependencies 两场景（2 红，签名 =
+      `devDependencies 缺 @dnd-kit/*` / `双写漂移`）
+- [x] T4 修复 `packages/cli/src/init.ts`：devDeps 补三行 `pin("@dnd-kit/…")`
+- [x] T5 绿测 + 全量 cli 单测（根仓 `pnpm test:cli`）+ eslint——4/4 绿；全量 758 全绿；eslint 零问题
+- [x] T6 版本推进 0.2.106 → 0.2.107（cli + runtime 两包），host-versions.json 同步产物一并提交
 - [ ] T7 合回 feat/ojm（--no-ff）；演练续跑（重 pack 0.2.107）
 
 ## 风险与备注
