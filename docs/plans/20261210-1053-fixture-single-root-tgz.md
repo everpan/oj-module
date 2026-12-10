@@ -62,13 +62,16 @@
 
 ## 任务（INVEST）
 
-- [ ] T1 本计划文档（本文档）
-- [ ] T2 分支 `fix/fixture-single-root-tgz`
-- [ ] T3 红测：`market/__tests__/publish.test.ts` 追加布局两场景
-- [ ] T4 修复 `packages/cli/src/market/publish.ts` buildFixture：打包父目录
-- [ ] T5 绿测 + 全量 cli 单测（根仓 `pnpm test:cli`）+ eslint
-- [ ] T6 版本推进 0.2.107 → 0.2.108（cli + runtime），host-versions.json 同步产物随提交
-- [ ] T7 合回 feat/ojm（--no-ff）；重 pack 续跑演练（walkthrough 13/13 收口）
+- [x] T1 本计划文档（本文档）
+- [x] T2 分支 `fix/fixture-single-root-tgz`
+- [x] T3 红测：`market/__tests__/publish.test.ts` 追加布局两场景（2 红，签名 = 成员缺
+      `<name>-<version>/` 根前缀）
+- [x] T4 修复 `packages/cli/src/market/publish.ts` buildFixture：打包父目录
+- [x] T5 绿测 + 全量 cli 单测 + eslint——15/15 绿；全量 760 绿（期间 verify.test.ts
+      同形状解包测试的平面假设暴露并同步修订）；eslint 零问题
+- [x] T6 版本推进 0.2.107 → 0.2.108（cli + runtime），host-versions.json 同步产物随提交
+- [x] T7 合回 feat/ojm（--no-ff）；重 pack 0.2.108 续跑演练——walkthrough **13/13 PASS**
+      （exit 0），`--only neg-evil` 单跑 PASS，报告脱敏 grep 恒空
 
 ## 风险与备注
 
@@ -78,6 +81,16 @@
 - walkthrough 的 upgrade/rollback 断言依赖 fixture 0001 逐字节一致——布局变更
   不影响成员内容字节，预期不受影响（绿测验证）。
 
-## 总结
+## 总结（2026-12-10 回填）
 
-（回填于 T7 完成后）
+- **关键过程**：§7.4 walkthrough 8 项连锁失败（5/13 PASS），根因定位 ≈20min——
+  8 个失败全带「前置安装失败」噪声，剥到 stage=extracting 的同一文案后才对齐到
+  3f365f5d（2026-11-30，晚于上次 walkthrough 基线 2026-11-12）的 §2.9 单侧硬化：
+  安装器要单根，fixture 生产端（phase0 老代码）产扁平包。修复一行（打包父目录），
+  但 T5 全量单测把 verify.test.ts 里同形状的平面假设也炸了出来——测试与实现同错
+  是「单侧硬化」的典型伴生伤，一并修订。TDD：2 红 → 1 行修复 → 15/15 → 全量 760 绿
+  → bump 0.2.108 → 合回 → 重 pack 真机复跑 walkthrough **13/13 PASS**（exit 0），
+  `--only` 原子性与报告脱敏检查同绿。教训入库：硬化校验时审计所有合成/测试载荷
+  生产端；walkthrough 这类自演练不能跨版本断档 10 天。
+- **耗时**：根因定位 ≈20min（8 项噪声里剥根因）；计划+TDD 修复+bump+合并+复跑
+  ≈25min；合计 ≈45min。
