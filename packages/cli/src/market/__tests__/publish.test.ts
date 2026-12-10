@@ -3,6 +3,7 @@
 // 钉死 D-1 的职责边界：publish **不碰索引**（不得生成 bundles.yaml / manifests.yaml），
 // 也不得把私钥写进任何目录（私钥是否入盘由隔离场景纪律兜，这里断言 cdn 与暂存区无 PEM）。
 import { Buffer } from "node:buffer";
+import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -69,6 +70,38 @@ describe("given cdn/ 为空 When 发布 fixture", () => {
 
 		const pemInCdn = readdirSync(join(root, "cdn")).filter(f => f.endsWith(".pem"));
 		expect(pemInCdn).toEqual([]);
+	});
+});
+
+// BDD：docs/plans/20261210-1053-fixture-single-root-tgz.md（2026-12-10 全量线 walkthrough
+// 8 FAIL 实锤）——安装器 3f365f5d 起 §2.9 单根为硬要求（--strip-components=1 + staging
+// 布局复核），fixture 生产端却产出扁平包（成员 manifest.yaml/api/... 无 <name>-<version>/
+// 根）。布局守卫：成员根前缀必须钉住，否则安装器 8 项连锁失败把根因藏进噪声。
+describe("given 发布 fixture 方案 When 检查 tgz 成员布局", () => {
+	it("then 成员全部以 <name>-<version>/ 为根（§2.9 单根；含根 manifest 路径）", async () => {
+		const root = newProject();
+		const identity = testIdentity();
+
+		const result = await publishPackage({ projectRoot: root, fixture: "demo-solution@0.1.0", id: KEY_ID, privateKeyPem: identity.privateKeyPem, registryId: REGISTRY_ID });
+		const members = execFileSync("tar", ["-tzf", result.tgzPath], { encoding: "utf-8" })
+			.trim()
+			.split("\n");
+
+		expect(members.length).toBeGreaterThan(0);
+		for (const m of members)
+			expect(m, `成员「${m}」缺 <name>-<version>/ 根前缀（安装器 §2.9 单根布局复核会拒装）`).toMatch(/^demo-solution-0\.1\.0\//);
+		expect(members).toContain("demo-solution-0.1.0/manifest.yaml");
+	});
+
+	it("then 根 manifest 经单根路径可解出且 name/version 正确（db-seed 抽取口径）", async () => {
+		const root = newProject();
+		const identity = testIdentity();
+
+		const result = await publishPackage({ projectRoot: root, fixture: "demo-solution@0.2.0", id: KEY_ID, privateKeyPem: identity.privateKeyPem, registryId: REGISTRY_ID });
+		const yaml = execFileSync("tar", ["-xzf", result.tgzPath, "-O", "demo-solution-0.2.0/manifest.yaml"], { encoding: "utf-8" });
+
+		expect(yaml).toContain("name: demo-solution");
+		expect(yaml).toContain("version: 0.2.0");
 	});
 });
 
