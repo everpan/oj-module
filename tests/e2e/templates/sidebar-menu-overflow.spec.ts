@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { enterTemplateApp } from "../fixtures/enter-template-app";
@@ -9,13 +10,50 @@ import { enterTemplateApp } from "../fixtures/enter-template-app";
 test.describe("侧边栏双菜单滚动", () => {
 	test("小视口同时展开后主菜单仍有滚动视口，底部菜单独立滚动", async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 300 });
-		await enterTemplateApp(page);
+		// superadmin：主区有「方案市场」子菜单（2026-12-09 publisher 角色门禁后 admin 不可见），
+		// 底部固定区有「系统管理」子菜单（2026-11-08 三级菜单收敛后子页扁平挂在它下面）。
+		await enterTemplateApp(page, { username: "superadmin" });
 
-		for (const text of ["方案市场", "系统管理", "基础管理"])
-			await page.locator("aside .ant-menu-submenu-title", { hasText: text }).click();
+		// 菜单结构两次演进（6d909188 三级菜单 / 3e6a2194 publisher 门禁）后不再有三个主区子菜单，
+		// 硬编码名称必过期——点开当前用户可见的全部子菜单（含嵌套），语义不变：全展开后主/底区互不挤压。
+		// 两个结构性事实（2026-12-10 探针脚本实锤）：
+		// 1. 主菜单是 accordion（layout-menu openChange 收一开会，preferences.accordion 默认开）——
+		//    「全部同时展开」不可达，主区恒只留最后点开的一个；底部固定区是独立 Menu，与主区互斥共存；
+		// 2. 子菜单标题是切换开关，嵌套标题要父级展开后才入 DOM，且 motion 期间连点会被吞——
+		//    每点一次等 300ms 再枚举剩余闭合标题（无等待连点的三次实测：open 数 1/2/1 漂移）。
+		const titles = page.locator("aside .ant-menu-submenu-title");
+		const titleCount = await titles.count();
+		expect(titleCount).toBeGreaterThanOrEqual(2); // 主区 + 底部固定区各至少一个
+		const closedTitle = page.locator("aside .ant-menu-submenu:not(.ant-menu-submenu-open) > .ant-menu-submenu-title");
+		// accordion 会把先点开的同级再合上——若每轮都点 DOM 序第一个闭合标题，会在
+		// 主区两个标题间乒乓、永远轮不到底部（2026-12-10 探针实锤：iter 序列 个人中心→
+		// 方案市场→个人中心→…）。按「每个标题最多点一次」推进，底部与嵌套标题才轮得到。
+		const clicked = new Set<string>();
+		for (let guard = 0; guard < titleCount * 3; guard++) {
+			const closedCount = await closedTitle.count();
+			if (closedCount === 0)
+				break;
+			let target: Locator | null = null;
+			for (let i = 0; i < closedCount; i++) {
+				const candidate = closedTitle.nth(i);
+				const text = ((await candidate.textContent()) ?? "").trim();
+				if (!clicked.has(text)) {
+					clicked.add(text);
+					target = candidate;
+					break;
+				}
+			}
+			if (target === null)
+				break; // 剩余闭合标题全都点过（accordion 合上）——均已尝试，终止
+			// HTMLElement.click() 直发事件，绕过 actionability 对 300px 视口内遮挡区域的等待
+			await target.evaluate(el => (el as HTMLElement).click());
+			await page.waitForTimeout(300);
+		}
 
 		const openSubmenus = page.locator("aside .ant-menu-submenu-open");
-		await expect(openSubmenus).toHaveCount(3);
+		// accordion 下主区只保留 1 个展开，底部可挂多个——断言下界而非恒等 titleCount：
+		// 菜单再演进（增删子菜单）时，下面的几何/滚动断言才是本用例主角。
+		expect(await openSubmenus.count()).toBeGreaterThanOrEqual(2);
 		await expect(openSubmenus.last().locator(":scope > ul")).toBeVisible();
 		await expect.poll(() => page.locator("aside").evaluate(aside =>
 			aside.getAnimations({ subtree: true }).length,

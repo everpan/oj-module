@@ -29,6 +29,35 @@
 > 3.x 预发版 CJS-in-ESM 工具链坑（与 oj 无关，功能已由 e2e + 逻辑单测覆盖）。`ojm vendor`/`ojm init` 走 npm latest
 > 即可装到 0.1.137（无需再预置 `bin/oj`）。`config.yaml` 的 `vars.canonical_origin` 已恢复为模板默认注释态（本地验证时再填）。
 
+> **上次演练结论（2026-12-10 全量线，cli/runtime 0.2.108 打包态 / oj 0.1.158）**：**通过**——
+> §0.5 `pnpm pack`（cli+runtime 双包）→ 解包 + `pnpm-workspace.yaml` `allowBuilds:`（pnpm ≥11 只认它，
+> 不认 `onlyBuiltDependencies`）+ `overrides:` 把 cli/runtime 钉本地 tgz（registry 镜像滞后在 0.2.104，
+> 同 §9 既有处置）→ §1 fresh init → §1.5 双 typecheck gate exit=0 → §2 依赖 → §3 oj 探针
+> → §4 契约（openapi 119 个操作全带 tool description，`ojm api --check` 0/0）→ §5 build + tsc 0 error
+> → §6 dev（登录 0.2.84+ 口径：无 token 链路**禁注** `X-TENANT-ID`，body 自报 `"tenant":"default"`；
+> 带 token 请求照常注头）→ §7 preview → §7.5 A–E 全绿（**F 负向 `market publish --real` 多方案拒绝**
+> 本轮被权限分类器拦下未实跑， refusal 逻辑源码核验于 `market/publish.ts::buildRealPackage`——
+> 「一次只发布一份方案…请改用显式链路」，记为源码核验而非机器核验）→ §7.4 walkthrough **13/13 PASS**
+> （exit 0、`--only` 原子性、报告脱敏 grep 恒空）→ §6.5 仓库回归：`pnpm test:cli` **760 绿**、根 `pnpm test`
+> **1121 passed**（仅 2 个环境性存量失败：no-fake-in-dist 需先有 `build/`、wiki-no-nested-container 需外部
+> `oj-wiki-solution` 目录）、`pnpm test:e2e` **30 passed + 4 failed**（恰为既有 wecom W1/W6/W4/W5）。
+> 轮内实锤并修 **3 类缺陷**（均为「真机首发」型——模板仓 workspace 恒绿，只有 fresh-init/演练通道踩雷；
+> §9 各增一行，反常识教训入计划文档）：① **0.2.106 jsx-stub**——用户模块 `routes.tsx` 顶层 JSX 必炸
+> `(0, import_jsx_runtime2.jsx) is not a function`：esbuild `jsx:"automatic"` **注入**的
+> `import { jsx, jsxs, Fragment } from "react/jsx-runtime"` 对源码扫描不可见 → 桩导出面为空；改桩
+> onLoad 对 `react/jsx-runtime` 并集内置导出面（`docs/plans/20261210-1026-module-def-jsx-stub.md`）。
+> ② **0.2.107 dnd-kit devDeps 双写漂移**——模板 menus 页 import @dnd-kit 三件套，init.ts 硬编码 devDeps
+> 漏配 → fresh 工程 typecheck TS2307 ×5；补三行 `pin()` + devDependencies 双写守卫测试
+> （`docs/plans/20261210-1036-init-dnd-kit-devdeps.md`）。③ **0.2.108 fixture 扁平包**——安装器
+> 3f365f5d（2026-11-30）§2.9 单根硬化后，walkthrough 合成 fixture 仍产扁平包 → 8/13 连锁失败；
+> `buildFixture` 改打包父目录 + 布局守卫测试，修后 13/13
+> （`docs/plans/20261210-1053-fixture-single-root-tgz.md`）。e2e 侧修 2 条腐化规格：mcp-service 数量锚点
+> 114→119（模板 openapi 操作数），sidebar-menu-overflow 重写（2026-12-09 publisher 角色门禁后须 superadmin；
+> 主菜单 accordion + 底部独立 Menu，「全展开」断言改 accordion 感知）。C4/D12 版本矩阵门禁按设计拦下
+> 过期 runtime（演练中 overrides 钉 0.2.108 后通过，属预期门禁行为非缺陷）。环境侧两个坑入 §6.5 备注：
+> playwright 浏览器走 `PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright` 装；
+> `pnpm test:e2e` 必须整体跑（裸 `playwright test` 缺 baseURL）。
+>
 > **上次演练结论（2026-11-12 全量线，cli/runtime 0.2.84 打包态 / oj 0.1.130）**：**通过（唯一红项：oj 0.1.131 未发版）**——
 > §0.5 `pnpm pack`（prepack 收编已签名 oj-market-0.2.7 **纯 web 包**）→ 解包 + runtime 依赖改指本地 tgz +
 > `rsync -a --delete -I`（tarball 内 mtime 是 1985-10-26，不加 `-I` 不覆盖）→ §1 `init --yes` 353 项
@@ -484,9 +513,10 @@ pnpm exec tsc --noEmit -p tsconfig.json     # typecheck
 ```bash
 pnpm exec ojm dev        # 默认 5174；oj 9778
 # 另一个终端：
+# 0.2.84+ 起：无 token 链路**禁注** X-TENANT-ID（强绑定下头无 claim 可复核即 403，§9 有案），body 自报 tenant
 TOKEN=$(curl -s -X POST http://127.0.0.1:9778/api/auth/login \
-  -H 'content-type: application/json' -H 'X-TENANT-ID: default' \
-  -d '{"username":"superadmin","password":"aA123456"}' \
+  -H 'content-type: application/json' \
+  -d '{"username":"superadmin","password":"aA123456","tenant":"default"}' \
   | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).data.access_token))")
 curl -s "http://127.0.0.1:9778/api/books/list?keyword=设计" -H "authorization: Bearer $TOKEN"
 curl -s -X POST http://127.0.0.1:9778/api/books/create -H "authorization: Bearer $TOKEN" \
@@ -745,7 +775,7 @@ node "$CLI_PKG/bin/ojm.mjs" info
 node "$CLI_PKG/bin/ojm.mjs" info --all
 ```
 
-- [ ] 默认输出：自带模块折叠为一行「框架自带：N 个（ojm info --all 展开）」，不逐条平铺（0.2.55 实测 N=2：`app` + `oj-market`——内置后端模块在 `src/app/api/<name>`，不单独成 web 模块）
+- [ ] 默认输出：自带模块折叠为一行「框架自带：N 个（ojm info --all 展开）」，不逐条平铺（0.2.55 实测 N=2：`app` + `oj-market`；**0.2.106 实测 N=1 仅 `app`**——oj-market 已收敛为 api-only（`src/oj-market/web/` 无 entry.ts），内置后端模块在 `src/app/api/<name>` 不单独成 web 模块）
 - [ ] `--all`：自带模块平铺可见
 - [ ] module-root 下未登记 `web.config.ts` 的模块也在清单（扫描并集数据源）
 
@@ -1265,6 +1295,9 @@ curl -X POST .../api/oj-market/trust -d '{"task_id":"<task_id>"}'               
 | 连跑 `oj test`：第一轮全绿，同一命令紧接着再跑就从某条用例起成片 `Error: login failed: 429` | 登录/凭据节流是按**开发库**累计的：多次 `oj test` 共享 `packages/cli/templates/db.sqlite`，前一跑签发的 svc token 与登录次数把窗口打满（用例文件顶部「共享一张 svc token」注释即为此） | 断言前把状态归一：备份后删 `db.sqlite*`（gitignored，`oj test` 会重建 + seed），或等节流窗。**别把 429 读成版本回归**——本轮曾把 0.1.133 上的 429 误判成 0.1.133 缺陷，重置库后同一二进制 11/11 |
 | `oj serve` 在 oj **0.1.134** 上拒启：`oj serve: MCP tool name oj_market_install_post (operationId oj_market_install_post, post /api/oj-market/install) uses reserved prefix oj_ (oj_search_tools / oj_list_groups) — rename the route` | 0.1.134 新增**保留前缀**：任何暴露工具的净化名以 `oj_` 开头即启动 fail-fast。校验**不看实际暴露集**（`modules: [home]` 白名单下 `oj-market` 的工具根本不进 `tools/list`，仍被拒），`expose` 三态（flat/grouped/routed）一视同仁，二进制内无 env/配置开关（devkit 两份手册均无 escape hatch）。本站内建 `oj-market` 的 **24 个** `oj_market_*` 工具全部撞线，模板默认 `mcp.enabled: true` → **零改动拒启** | **已解除（oj 0.1.135，2026-11-13）**：上游按方案 A+B 落地——保留名精确匹配、**call 面同步收窄**（原实现对 `oj_*` 全短路进元工具：扫描放行后直呼 `oj_market_*` 仍会 -32601，属第二条隐性拦截）、扫描先经 `server.mcp.modules` 裁剪。本仓实测（0.1.135 二进制）：默认配置正常起站，`tools/list` **114 个工具含 24 个 `oj_market_*`**；`tools/call oj_market_catalog_get` 正常分发（因探针未带租户 claim 回 403，**不是 -32601**）；`expose: routed` 下 `oj_list_groups` 报出 `oj-market` 组、`oj_search_tools({query:"oj-market",group:"oj-market",limit:50})` 命中 **24 个**。`MIN_OJ_VERSION` 已抬 **0.1.135**（门禁显式拒 0.1.134，回归 `tests/cli/vendor.test.ts` 新增「0.1.134 是死版本」例）。本仓**未改名**（24 个工具 + 2078 处引用 + 存量站点 URL/lock 迁移，见 §11 U10），**别把「给 oj-market 改名」当默认处置**。过渡期：0.1.135 未打 npm tag 前，新机 `ojm vendor`/`ojm init` 会停在门禁（latest 仍是 0.1.134），须先预置 `bin/oj` + `.oj-version`；`tests/integration/uni-dev-smoke.test.ts` 真起 `ojm dev`，同因此暂不可跑，跑根 `vitest` 用 `--exclude 'tests/integration/**'` 分离 |
 | **唯一 superadmin 改不了自己的密码**：用户管理里自己那行「重置密码」是灰的，别处也找不到「修改密码」 | 两条机制叠加：① 管理面重置口令会置 `must_change=1` 并吊销全部 refresh，等于把自己踢下线，所以 `changePasswordByAdmin` 开头就 `assertNotSelf`（`domain/users.ts:63`，`400 cannot operate on yourself`），前端同一条红线把 `row.id === me` 置灰；② 自助改密只有 `PUT /api/auth/password` + `/change-password` 页（要旧口令），而该页只从 must_change 拦截与 403 页进入、`hideInMenu`，个人中心原本只有资料表单。admin 还能找 superadmin 重置，**唯一 superadmin 就此死锁**（残留出路只有手输 URL） | 已修（0.2.90+ 模板）：个人中心「我的资料」下新增「修改密码」卡片（`personal-center/pages/my-profile/change-password-card.tsx`，复用 runtime `fetchChangePassword`），成功后 `logout()` + 回 `/login`（后端已吊销 refresh，本地必须同收尾）；回归 `change-password-card.test.tsx` 4 例（不一致/过短不提交、成功回调、后端拒绝如实显示）。**别改成「放开 assertNotSelf」**——那等于拿到会话就能静默改密锁死账号 |
+| 用户模块 `routes.tsx` 写顶层 JSX（`element: <Comp />`）时 `ojm build` 挂死：`(0 , import_jsx_runtime2.jsx) is not a function`，无人话指引（2026-12-10 全量线实锤） | `readModuleDefinition` 的裸导入桩具名导出面来自**源码级** import 扫描；esbuild `jsx:"automatic"` 给 `.tsx` **注入**的 `import { jsx, jsxs, Fragment } from "react/jsx-runtime"` 在源码里不存在 → 桩 `names=[]` → `__toESM` 零拷贝 → 顶层 JSX 求值即炸。教程形态（`lazy(() => import(...))` + `createElement`）永不触发，故历史演练与模板自带模块全绿；**用户最常见 routes 写法恰恰必炸** | 已修（0.2.106）：桩 onLoad 对 `react/jsx-runtime` 并集内置导出面（编译器注入通道的导出面是内置知识，源码扫描看不见——反常识点）。回归 `module-def-jsx-stub.test.ts` 3 例；计划 `docs/plans/20261210-1026-module-def-jsx-stub.md` |
+| 全新 `ojm init` 工程 `pnpm typecheck`（根 gate）exit=2：模板 menus 页 `Cannot find module '@dnd-kit/{core,sortable,utilities}'` TS2307 ×5（2026-12-10 全量线真机首发） | 模板 `src/app/web/system/pages/menus/`（菜单管理拖拽排序）import @dnd-kit 三件套，而 `init.ts` 硬编码 devDependencies 漏配——模板内容与生成器清单**双写漂移**（scripts 类已有守卫测试，devDependencies 没有）。模板仓 workspace 内恒绿（依赖由根仓提供），故为「真机首发」型缺陷 | 已修（0.2.107）：`init.ts` devDeps 补三行 `pin()`（host-versions.json 有号 6.3.1/10.0.0/3.2.2）+ **devDependencies 双写守卫**（模板 web/system 直接 import 的 @dnd-kit 包必须出现在生成 devDependencies 且值为具体版本）；计划 `docs/plans/20261210-1036-init-dnd-kit-devdeps.md`。教训：新增模板 import 必须同步生成器 devDependencies |
+| `ojm market walkthrough` 13 项 8 FAIL（install/reinstall/enable/verify/upgrade/rollback/uninstall/neg-stranger 全同因：`解压复核失败：staging 顶层缺 manifest.yaml——非 §2.9 单根布局包`；2026-12-10 全量线实锤） | 安装器 3f365f5d（2026-11-30）起 `--strip-components=1` + staging 布局复核要求 `<name>-<version>/` 单根为硬要求；而合成 fixture 生产端 `market/publish.ts::buildFixture` 自 phase0 起把 `createDeterministicTgz` 传入 `pkg.dir`——该原语成员路径**相对传入目录**，产出**扁平包**。3f365f5d 晚于上次 walkthrough 基线（2026-11-12），10 天断档无演练覆盖。用户真实链路 `bundle.ts` 组包本就单根（打包父目录），故只有 walkthrough / `market publish --fixture` 通道踩雷 | 已修（0.2.108）：`buildFixture` 改打包父目录 `path.dirname(pkg.dir)`（注释钉「tgzPath 在被打目录内但 walk 先于 write + staging 专用 mkdtemp」不变量）+ `publish.test.ts` 布局守卫（成员全带 `<name>-<version>/` 前缀、根 manifest 可经单根路径解出）；修后 walkthrough **13/13**。计划 `docs/plans/20261210-1053-fixture-single-root-tgz.md`。教训：**硬化校验（含安全复核）时必须同步审计所有合成/测试载荷生产端**，单侧硬化先红的是自演练；8 项连锁失败全带「前置安装失败」噪声，根因定位成本高 |
 
 ### 9.1 构造器迁移后的 L1/L2 边界与 vitest 190 红基线（2026-10-20）
 
@@ -1359,6 +1392,20 @@ node "$CLI_PKG/bin/ojm.mjs" build && npx tsc --noEmit -p tsconfig.json && node "
 
 > 基线的价值是「某版本当时到底验了什么、踩了什么」，属于事实档案，不参与日常执行；
 > 新基线追加在本节最前面，最近一次的结果同时摘到文首「上次演练结论」。
+
+### 全量线基线（2026-12-10，oj 0.1.158 / cli+runtime 0.2.108 **打包态**；§0.5 → §1–§7.5 → §7.4 → §6.5）
+
+| 项 | 值 |
+| --- | --- |
+| 日期 | 2026-12-10（feat/ojm；演练目录 /tmp/ojm-verify，站点工程 my-books + fresh-init 工程 init-check） |
+| 框架包版本 | §0.5 打包态 cli/runtime **0.2.108**（轮内 0.2.106→0.2.107→0.2.108 三连修，每修重 pack 续跑）；本地 tgz + `pnpm-workspace.yaml` `overrides:` 双钉（registry 镜像滞留在 0.2.104） |
+| oj | **0.1.158**（`ojm vendor` 进工程 bin/oj）；MIN_OJ_VERSION 0.1.137 未动 |
+| 工程 | `/tmp/ojm-verify/my-books`（§1–§7.4 主战场，dev 9778）+ `init-check`（§1.5 全新 init 双 typecheck gate） |
+| 范围 | §0.5 pack/解包 → §1 init/info → §1.5 双 typecheck → §2 依赖 → §3 oj 探针 → §4 契约（openapi + 生成物 + `api --check`）→ §5 build + tsc → §6 dev（登录/业务接口/租户头口径）→ §7 preview → §7.5 A–E + F（源码核验）→ §7.4 walkthrough → §6.5 仓库回归 + e2e |
+| 结果 | **通过**。① §1.5 fresh init `pnpm typecheck` + `pnpm typecheck:api` 双双 exit=0（0.2.107 修复后口径）。② §4 openapi **119** 个操作全带 tool description，`ojm api --check` **0/0**。③ §5 build 全绿、tsc 0 error；C4/D12 版本矩阵门禁拦下过期 runtime（overrides 钉 0.2.108 后过——**预期门禁行为**，非缺陷）。④ §6 dev 登录链路 0.2.84+ 口径复核：无 token **禁注** `X-TENANT-ID`（body 自报 `"tenant":"default"`），带 token 请求照常注头；业务增删查走通（books 3→4→5）。⑤ §7 preview API 全绿（教训：改 handler 后必须重 `ojm build`，dist 是冷产物）。⑥ §7.5 A–E 全绿；**F 负向多方案拒绝**被会话权限分类器拦下未实跑，refusal 逻辑源码核验于 `market/publish.ts::buildRealPackage`（builtList≠1 即抛「一次只发布一份方案…请改用显式链路」）——记**源码核验而非机器核验**。⑦ §7.4 walkthrough **13/13 PASS**（exit 0；`--only neg-evil` 原子性 PASS；报告脱敏 `grep -E "Bearer \|BEGIN .*PRIVATE"` 恒空）。⑧ §6.5：`pnpm test:cli` **760 绿**；根 `pnpm test` **1121 passed**（仅 2 环境性存量失败：no-fake-in-dist 需先有 `build/`、wiki-no-nested-container 需外部 oj-wiki-solution 目录）；`pnpm test:e2e` **30 passed + 4 failed**（恰为既有 wecom W1/W6/W4/W5）。 |
+| 本次发现并处置 | 三类缺陷就地修（§9 各增一行，反常识教训入计划文档）：① **0.2.106 jsx-stub**——用户 `routes.tsx` 顶层 JSX（`element: <Comp/>`）必炸：esbuild `jsx:"automatic"` 注入 `react/jsx-runtime` 导入对**源码扫描**不可见 → 裸导入桩 `names=[]` → 顶层 JSX 求值即炸；教程形态（lazy + createElement）永不触发故历史全绿。改桩 onLoad 并集内置导出面 + 3 例回归（`docs/plans/20261210-1026-module-def-jsx-stub.md`）。② **0.2.107 dnd-kit devDeps 双写漂移**——模板 menus 页 import @dnd-kit 三件套、init.ts 硬编码 devDeps 漏配 → fresh 工程 typecheck TS2307 ×5（模板仓 workspace 恒绿，真机首发）；补三行 `pin()`（6.3.1/10.0.0/3.2.2）+ **devDependencies 双写守卫**（扫描模板 web/system import 断言入清单）（`docs/plans/20261210-1036-init-dnd-kit-devdeps.md`）。③ **0.2.108 fixture 扁平包**——安装器 3f365f5d（2026-11-30）§2.9 单根硬化（`--strip-components=1` + staging 布局复核），合成 fixture 生产端 `buildFixture` 仍 `createDeterministicTgz(pkg.dir)` 产扁平包 → walkthrough **8/13**（8 项全带「前置安装失败」噪声）；改打包父目录 + tgz 成员布局守卫（`docs/plans/20261210-1053-fixture-single-root-tgz.md`）；verify.test.ts 同形状平面假设伴生伤同步修。**e2e 修 2 条腐化规格**（CI 不跑 e2e → 静默腐化）：mcp-service 数量锚点 114→**119**（= 模板 openapi.json 操作数，附同步注释）；sidebar-menu-overflow 重写——publisher 角色门禁（3e6a2194）后须 `superadmin`，且主菜单 **accordion**（preferences 默认开）+ 底部独立 Menu，「全部同时展开」不可达，改「每标题点一次 + open 数 ≥2 下界断言」，几何/滚动断言（本用例真意图）不动。 |
+| 手册同步 | 文首结论换本轮；§6 登录判据/snippet 改 0.2.84+ body-tenant 口径；§7.5 B 折叠注记 0.2.106 实测 N=1；§9 增 3 行（jsx-stub / dnd-kit 双写 / fixture 单根）；附录 A 增本条 |
+| 遗留 | ① §7.5 F 机器核验缺席（权限分类器拦 `--real` 就地发布）——下轮在专用演练目录用**单方案**工程复跑；② e2e wecom 4 项（W1/W6/W4/W5）为跨轮存量失败，非本轮引入；③ 根 `pnpm test` 2 项环境性失败为存量（见结果⑧），非本轮引入。环境备注（下轮直接复用）：playwright 浏览器二进制用 `PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright` 装；`pnpm test:e2e` 必须整体跑（裸 `playwright test` 缺 baseURL/webServer）。 |
 
 ### 全量线基线（2026-11-12，oj 0.1.130 / cli+runtime 0.2.84 **打包态**；§0.5 → §1–§5 + §7.5 + §7.4 + §6.5）
 
