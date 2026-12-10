@@ -74,7 +74,7 @@ describe("given 真实工程包（manifest 按 C2-29 整体省略 archive 占位
 			mkdirSync(dirname(abs), { recursive: true });
 			writeFileSync(abs, e.content);
 		}
-		const rootManifestPath = join(staging, "manifest.yaml");
+		const rootManifestPath = join(staging, "demo-solution-0.1.0", "manifest.yaml");
 		const manifest = parse(readFileSync(rootManifestPath, "utf-8")) as Record<string, unknown>;
 		delete manifest.archive;
 		writeFileSync(rootManifestPath, stringify(manifest));

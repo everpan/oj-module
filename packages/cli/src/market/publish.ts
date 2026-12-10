@@ -199,7 +199,12 @@ async function buildFixture(args: { fixture?: string, staging: string }): Promis
 	const spec = parseFixtureSpec(args.fixture);
 	const pkg = buildFixturePackage({ stagingDir: args.staging, name: spec.name, version: spec.version });
 	const tgzPath = path.join(args.staging, `${spec.name}-${spec.version}.tgz`);
-	const sha256 = await createDeterministicTgz(pkg.dir, tgzPath);
+	// §2.9 单根布局：安装器（3f365f5d 起）--strip-components=1 直接剥离 <name>-<version>/
+	// 单根并复核 staging 顶层 manifest——成员必须带根前缀。createDeterministicTgz 成员
+	// 相对传入目录：传 pkg.dir 得扁平包（实锤 2026-12-10 walkthrough 8 FAIL），故打包父目录。
+	// 不变量：tgzPath 虽在被打目录内，但 walk 先于 write 且 staging 为专用 mkdtemp，
+	// 成员不含自身——复用者勿在有存量文件的目录内输出 tgz。
+	const sha256 = await createDeterministicTgz(path.dirname(pkg.dir), tgzPath);
 	return { name: spec.name, version: spec.version, tgzPath, sha256 };
 }
 
