@@ -160,6 +160,7 @@ Tailwind CSS 4 with `@tailwindcss/vite` plugin. Ant Design theme customization v
 - 开发方法采用 `TDD` `BDD` 开发方法，先写用例，再写实现。文档格式优先采用 BDD markdown 格式，多条件测试可编制数据表格。
 - 编码过程中发现了问题，及时记录追加到文档。并进行分类 如反常规，反常识，与业界不符的等问题
 - 每次实现/重构一个逻辑之前，先建立新分支
+- 提交署名，禁用 Co-Authored-By
 
 ## docs
 
