@@ -320,7 +320,17 @@ function makeBareImportStubPlugin(namesBySpec: Map<string, string[]>): EsbuildPl
 				return { path: args.path, namespace: "ojm-bare-stub" };
 			});
 			b.onLoad({ filter: /.*/, namespace: "ojm-bare-stub" }, (args) => {
-				const names = namesBySpec.get(args.path) ?? [];
+				// 编译器注入通道的导出面是内置知识，源码扫描看不见：
+				// esbuild jsx:"automatic" 给 .tsx 注入 `import { jsx, jsxs, Fragment }
+				// from "react/jsx-runtime"`——源码里没有这句 import，
+				// collectBareImportedNames 推不出 names → __toESM 拷贝零具名导出 →
+				// entry 图含顶层 JSX（routes.tsx 的 element: <Comp />）时元数据读取即抛
+				// `(0, import_jsx_runtime.jsx) is not a function`（2026-12-10 全量线演练实锤；
+				// 教程形态 lazy+createElement 无顶层 JSX 故历史全绿）。
+				const scanned = namesBySpec.get(args.path) ?? [];
+				const names = args.path === "react/jsx-runtime"
+					? [...new Set([...scanned, "jsx", "jsxs", "Fragment"])]
+					: scanned;
 				return {
 					contents: [
 						// `apply` 返回 value（自身）而非 undefined：桩必须**可无限链式调用**。

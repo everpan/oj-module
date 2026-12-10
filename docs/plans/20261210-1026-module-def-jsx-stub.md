@@ -70,12 +70,13 @@ TypeError: (0 , import_jsx_runtime2.jsx) is not a function
 
 ## 任务（INVEST）
 
-- [ ] T1 本计划文档（本文档）
-- [ ] T2 红测：`packages/cli/src/__tests__/module-def-jsx-stub.test.ts`（3 场景，临时工程夹具）
-- [ ] T3 修复 `packages/cli/src/build/module-def.ts`：`makeBareImportStubPlugin` 对
+- [x] T1 本计划文档（本文档）
+- [x] T2 红测：`packages/cli/src/__tests__/module-def-jsx-stub.test.ts`（3 场景，临时工程夹具）——2 红 1 绿（顶层 JSX 两场景复现缺陷签名）
+- [x] T3 修复 `packages/cli/src/build/module-def.ts`：`makeBareImportStubPlugin` 对
       `react/jsx-runtime` 并集内置导出面
-- [ ] T4 绿测 + 全量 cli 单测（根仓 `pnpm test:cli`）+ eslint
-- [ ] T5 版本推进 0.2.105 → 0.2.106（cli + runtime 两包 package.json version 字段）
+- [x] T4 绿测 + 全量 cli 单测（根仓 `pnpm test:cli`）+ eslint——758 全绿（含 2 例既有
+      vendor-devkit 失败随 prepack devkit 同步产物落盘而愈合）；eslint 零问题
+- [x] T5 版本推进 0.2.105 → 0.2.106（cli + runtime 两包 package.json version 字段）
 - [ ] T6 合回 feat/ojm（--no-ff）；演练继续（重 pack 0.2.106 续跑全量线）
 
 ## 风险与备注
@@ -83,3 +84,14 @@ TypeError: (0 , import_jsx_runtime2.jsx) is not a function
 - 内置导出面只对 `react/jsx-runtime` 这一个「编译器注入通道」特判——未来若 esbuild 支持
   其它自动注入裸导入（如 `jsxImportSource` 自定义），同模式追加。
 - 修复后 `pnpm dev` 同路径受益（dev 也走 `readModuleDefinition`）。
+
+## 总结（2026-12-10 回填）
+
+- **关键过程**：全量线 §5 实锤用户模块 routes.tsx 顶层 JSX 必炸；隔离复现到
+  `readModuleDefinition` 的 esbuild 桩 bundle——`react/jsx-runtime` 桩 `names=[]` →
+  `__toESM` 零拷贝 → `jsx` undefined。根因定性为「编译器注入导入对源码扫描不可见」
+  （反常识，已记文首）。TDD：3 场景红测（2 红）→ 桩 onLoad 对 jsx-runtime 并集内置
+  导出面 → 全绿。cli 单测 758 全绿（既有 2 例 vendor-devkit 失败随 prepack devkit
+  同步产物落盘愈合）；eslint 零问题；版本 0.2.106。
+- **耗时**：定位根因 ≈25min（含打包副本 OJM_DEBUG 堆栈与 bundle 解剖）；计划+TDD
+  修复+bump ≈15min；合计 ≈40min。
