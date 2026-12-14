@@ -14,20 +14,36 @@
 | **市场 Phase B 线** | §7.6：出厂即装态核对（dev/preview 就绪自动收敛）→ 降级守护 → 卸载墓碑（动安装器/编排面/模板 config 时必跑——单测注入面绕不过平台授权与装配层，见文首） | ~10 min | 动安装器/`oj-market` 编排面/模板 config 时 | §7.6 |
 | **市场闭环线** | §7.7：`ojm new` 造方案 → 签名发布进目录 → 按名从市场安装 → 两段式终态（复用 §7.6 装好市场的站点） | ~10 min | 动发布链路/安装器/市场目录时 | §7.7 |
 | **离线上传线** | §7.8：发布管理页「离线包上传」浏览器真上传（tgz+.sig）→ 目录可见 → TOFU 按名安装 → 幂等/篡改负向（复用 §7.7 站点与已签包） | ~5 min | 动 upload 端点/信任库/安装器/发布管理页时 | §7.8 |
+| **配置表线** | §7.9：`db.default` → `oj config init` 导入 `_oj_config` → DSN 直起（supervisor/worker）→ `_system/config` CRUD/热换代/回滚/负向/导出 | ~5 min | 动配置导入/`_system/config` 面/安装器 DSN 适配、或 oj ≥0.2.0 升级后首验时 | §7.9 |
 
 判据只有一条：**每节的检查点逐条打勾**——退出码 0 只是入场券，产物与响应体才算数。
 历史演练记录集中在文末 [附录 A](#附录-a-历史基线从新到旧逐条可追溯)，日常执行不用读。
 
 > **版本红线（2026-11-13 更新）**：oj **0.1.134 是死版本**——MCP tool 名以 `oj_` 开头即启动 fail-fast，
 > 模板内建 `oj-market` 的 **24 个** `oj_market_*` 工具全撞线、默认配置（`mcp.enabled: true`）零改动拒启，
-> 且无逃生口。上游 **0.1.135** 按方案 A+B 解除（§11 **U10** 已闭环），当前 **`MIN_OJ_VERSION = 0.1.137`**
-> （= 上游最新发布版，按「门禁钉最新发布版」策略同步抬高）→ 演练一律用 **≥ 0.1.137**，
+> 且无逃生口。上游 **0.1.135** 按方案 A+B 解除（§11 **U10** 已闭环），当前 **`MIN_OJ_VERSION = 0.2.2`**
+> （= 上游最新发布版，按「门禁钉最新发布版」策略同步抬高；0.2.1 经 `ojm vendor` 实测探针通过、
+> `build --check` 与 openapi 零漂移，见 `docs/plans/20261214-1012-oj-0.2.1-upgrade.md`；**0.2.2 修 supervisor
+> 空闲自退（U11）并把 POST 触发收紧进 superadmin 门禁——0.2.1 有普通用户可触发 superadmin 暂存包的
+> 安全缺口，不回升**）→ 演练一律用 **≥ 0.2.2**，
 > 0.1.134~0.1.136 会被 vendor 门禁直接挡下（不能回落到死版本，也不低于当前发布底线）。
 > 本轮三个新特性（MCP 服务页 expose 三态 / 个人中心改密卡 / 0.1.135 门禁）已在 **oj 0.1.136** 下复验全绿、
 > 现随 **0.1.137** 发布整体抬版：e2e 4/4（mcp-service 3 + change-password 1）、`oj test` wecom-bot 11/11、单测
 > mcp-catalog 19/19 + change-password-card 4/4 + cli vendor 3/3；唯一未过 `mcp/index.test.tsx` 是 antd6/pro-components
 > 3.x 预发版 CJS-in-ESM 工具链坑（与 oj 无关，功能已由 e2e + 逻辑单测覆盖）。`ojm vendor`/`ojm init` 走 npm latest
 > 即可装到 0.1.137（无需再预置 `bin/oj`）。`config.yaml` 的 `vars.canonical_origin` 已恢复为模板默认注释态（本地验证时再填）。
+
+> **上次演练结论（2026-12-14 配置表线首轮，cli/runtime 0.2.201 打包态 / oj 0.2.1）**：**CRUD 主链全过，实锤 2 项跨仓缺陷**——
+> §0.5 pack 0.2.201 双包 → fresh init（`global.d.ts` 单一真源真机复验 ✓）→ build + `ojm api --check` 0/0 →
+> `oj config init --dsn <db.default> --from config.yaml`（5 段导入 / mounts·platform·fs·secrets 跳过）→
+> DSN 直起 supervisor/worker → 登录/业务/市场目录三烟囱 200 → `_system/config` 脱敏 GET →
+> PUT `?wait=0` **202+rollout_id** → POST 触发 **gen+1** → rollback **doc 还原** → 脱敏回写 `unchanged` →
+> 负向 400×2/200 删段 → `config export` 段集一致。实锤：① **supervisor 空闲 2s 静默自退**（上游缺陷，
+> §11 新增 U11：tick `try_recv().ok()` → `None => break`，源码定位；演练须单段连续执行）；② **superadmin
+> 登录 token 写门禁恒 403**（oj v0.2.x 门禁要 JWT 带 `roles`，模板旧口径 roles 不进 claims——§9 新增行；
+> **模板 `signAccess` 补 roles 已修并真机复验**（payload 带 roles 后 PUT 直通 202）；**两项缺陷已随上游
+> oj 0.2.2（`aa8485de`）同日闭环并复验**——supervisor 空闲保活 + 403 自诊文案 + POST 触发收紧，
+> `MIN_OJ_VERSION` 抬 0.2.2；首轮演练用回环自举绕过，§7.9 有手术脚本）。详见 §7.9 与附录 A。
 
 > **上次演练结论（2026-12-10 全量线，cli/runtime 0.2.108 打包态 / oj 0.1.158）**：**通过**——
 > §0.5 `pnpm pack`（cli+runtime 双包）→ 解包 + `pnpm-workspace.yaml` `allowBuilds:`（pnpm ≥11 只认它，
@@ -1171,6 +1187,129 @@ curl -X POST .../api/oj-market/trust -d '{"task_id":"<task_id>"}'               
 - 随站 bundle 包（init 落位的出厂三件套）**不写 DB 目录行**：不经 upload/publish 直按名装会报
   「市场目录中无方案」——先 `POST /api/oj-market/backfill` 补录再装（§9 表）。
 
+## 7.9 配置表（DSN）演练（oj ≥0.2.0；动配置导入/`_system/config` 面/安装器 DSN 适配时必跑）
+
+> oj 0.2.0 起 `-c` 可指向 DB DSN（`sqlite://` / `mysql://` / `postgres://`）：配置存该库 `_oj_config` 表，
+> `oj serve` 转 supervisor/worker 形态，`{base}/_system/config` 升级为完整 CRUD（superadmin 写门禁）。
+> YAML 文件形态的演练在 §6/§7.6；本节专验**配置表形态**。参考：devkit `oj-api-dev/api-manual.md`
+> 「v0.2.0：DSN 表配置 + CRUD」、`scenarios.md` 场景 95。**首轮实证 2026-12-14（oj 0.2.1 / cli+runtime 0.2.201，
+> §0.5 打包态）**，实锤 4 项坑位见本节末「已知坑」，其中两项为上游缺陷（§11 U11 / §9 模板待修项）。
+
+```bash
+# 0) 前置：§0.5 发布形态双包 + §1 fresh init 工程（本节以 my-books 为例），并已 pnpm build。
+#    oj ≥0.2.1 已 vendored（bin/oj）。
+
+# 1) 读 config.yaml 的 db.default 作为目标库，离线导入配置表（yaml 不再被 serve 读取）
+grep 'default:' config.yaml          # 模板默认 sqlite://db.sqlite
+./bin/oj config init --dsn "sqlite://db.sqlite" --from config.yaml
+# 期望：{"inserted":5,"sections":["server","db","vars","auth","tenant"],
+#        "skipped":["mounts","platform","fs","secrets"]}
+#   —— mounts 由 CLI 旗标（--module-root 等）供给；platform/fs/secrets 不做表内托管（反自授权冻结）。
+# 干跑预览：--dry-run。幂等：重跑即覆盖式再导入。
+
+# 2) DSN 直起（supervisor/worker；日志核对三件：supervisor pid / _oj_config 装配 / migrate+routes）
+OJ_PLUGINS_DIR="$PWD/bin/plugins" ./bin/oj serve -c "sqlite://db.sqlite" --module-root src -b /api --console-log
+# 期望：`oj serve listening on http://127.0.0.1:9778 (workers=1, supervisor pid=…)`；
+#       migrate 各模块 applied（首次）/route tables/routes N 行；GET /api/_system/health →
+#       {"status":"OK","generation":0,"config_path":"sqlite://db.sqlite","cfg_sha256":"",…}
+#       （首代 sha 为空是既有口径：首次热换代后才有值）
+
+# 3) 业务与市场烟囱（token 口径与 §6 相同：登录串不带 X-TENANT-ID，body 自报 tenant）
+curl -s -X POST http://127.0.0.1:9778/api/auth/login -H 'content-type: application/json' \
+  -d '{"username":"superadmin","password":"aA123456","tenant":"default"}'
+curl -s http://127.0.0.1:9778/api/notification/notifications?page=1&size=5 -H "authorization: Bearer $T"   # 200
+curl -s http://127.0.0.1:9778/api/oj-market/index?page=1&size=5 -H "authorization: Bearer $T"              # 200（目录空列表正常）
+curl -s http://127.0.0.1:9778/api/_system/config -H "authorization: Bearer $T"
+# 期望：doc 脱敏（secret 类值 = ******，首轮 auth 段 11 处）+ 顶层 sections + generation/sha256/
+#       apply_status=idle/workers[{worker_index,pid,generation}] 元数据
+```
+
+### CRUD / 热换代 / 回滚（回环自举形态；写门禁坑见本节末）
+
+```bash
+# ⚠️ 写门禁 × 登录 token 的适配史（2026-12-14，坑位②）：
+#    · 模板 0.2.201+（signAccess 已带 roles 进 payload）：登录 token **直通门禁**——下文写端点
+#      全部加 `-H "authorization: Bearer $T"` 即可（真机复验 202 直通）。
+#    · 旧模板（roles 不进 payload）：写端点恒 403 "role superadmin required" → 用「回环自举」：
+#      离线摘除 auth 段 + 关 tenant.require_signed_claim（两项离线手术，见坑位③④），
+#      重启后回环地址免 token 写。首轮演练即以此形态完成（当时模板未修）；下文按免 token 形态记录。
+sqlite3 db.sqlite "delete from _oj_config where section='auth'"
+python3 - <<'EOF'   # tenant.require_signed_claim 依赖 auth 守卫，一并关闭（离线手术）
+import json, sqlite3
+cx = sqlite3.connect('db.sqlite')
+t = json.loads(cx.execute("select value_json from _oj_config where section='tenant'").fetchone()[0])
+t['require_signed_claim'] = False
+cx.execute("update _oj_config set value_json=? where section='tenant'", (json.dumps(t, ensure_ascii=False),))
+cx.commit()
+EOF
+# 重启 serve 后（回环地址直连，写端点免 token）：
+
+# ① 暂存：PUT patch ?wait=0 → 202 + rollout_id（不生效）
+curl -s -X PUT 'http://127.0.0.1:9778/api/_system/config?wait=0' -H 'content-type: application/json' \
+  -d '{"patch":{"vars":{"RELEASE":"r42"}}}'
+# 期望：{"code":202,"msg":"{\"staged\":true,\"rollout_id\":\"ro-…\"}"}
+#       GET /_system/config → apply_status="staged"
+
+# ② 触发：POST 空 body → generation 递增、段级 applied/restart_pending 清单
+curl -s -X POST http://127.0.0.1:9778/api/_system/config
+# 期望：{"code":0,"data":{"generation":1,"applied":[],"restart_pending":["vars"],"kept_listener":[]}}
+#       GET → generation=1 且 vars.RELEASE=r42、sha256 变化
+
+# ③ 回滚：POST ?rollback=1 → 新一代携带上一代 doc（generation 继续 +1，sha 回原值）
+curl -s -X POST 'http://127.0.0.1:9778/api/_system/config?rollback=1'
+# 期望：{"code":0,"data":{"rolled_back":true,"generation":2}}；GET → RELEASE 消失、sha=初代值
+
+# ④ 脱敏回写：GET doc 原样 PUT 回（****** 自动还原成真值，未改段 → unchanged）
+curl -s http://127.0.0.1:9778/api/_system/config | python3 -c "import sys,json;print(json.dumps(json.load(sys.stdin)['data']['doc']))" \
+  | curl -s -X PUT http://127.0.0.1:9778/api/_system/config -H 'content-type: application/json' -d @-
+# 期望：{"code":0,"data":{"unchanged":true,…}}
+
+# ⑤ 负向
+# PUT {"foo":1}                              → 400 "section 'foo' is not writable via table config"
+# DELETE ?section=db（受保护段，不带 confirm）→ 400 "protected section \"db\" requires confirm=reset-db"
+# DELETE ?section=vars（非保护段）            → 200 + generation+1 + rollout_complete:true，段消失
+# 非 superadmin POST 触发（0.2.2 收紧）       → 403 "role superadmin required (token payload roles=[…],
+#                                              expected [\"superadmin\"] in JWT payload; sign via jwt.sign roles)"
+```
+
+### 检查点清单
+
+- [ ] `oj config init` 导入 5 段、跳过 mounts/platform/fs/secrets；`_oj_config` 表 5 行
+- [ ] DSN 直起：supervisor pid 打印、health 的 `config_path` = DSN 串、migrate/routes 全过
+- [ ] 登录链 + 业务接口（notification）+ 市场目录（oj-market/index）三烟囱 200
+- [ ] GET `/ _system/config`：doc 脱敏（secret = ******）+ generation/sha256/apply_status/workers 元数据
+- [ ] PUT patch `?wait=0` → 202 + rollout_id；POST 空 body → generation+1 且新 vars 生效
+- [ ] POST `?rollback=1` → generation+1 且 doc 还原（sha 回初代）
+- [ ] 脱敏整份回写 → `unchanged:true`（****** 还原语义）
+- [ ] 负向：非 doc/patch body 400；受保护段删除无 confirm 400；非保护段删除 200
+- [ ] `./bin/oj config export --dsn "sqlite://db.sqlite" -o backup.json` → 段集与表内一致
+- [ ] YAML 模式 `OJ_SUPERVISOR=off` 单进程可用（DSN 模式禁止 off——监督者是 DSN 硬依赖）
+
+### 已知坑（2026-12-14 首轮实证，oj 0.2.1 / cli+runtime 0.2.201）
+
+1. **supervisor 空闲 2s 自退（✅ 已修复 oj 0.2.2，`aa8485de`，§11 U11）**：v0.2.0/0.2.1 的
+   `oj/src/supervisor/mod.rs` 主循环 select 的 2s tick 臂 `rx.try_recv().ok()` 在通道空闲时产出
+   `None`，命中循环尾 `None => break` → 优雅退出 exit 0（**静默无任何日志**）；任何 >2s 无 SupEvent
+   空闲窗口（SupEvent 仅 Apply/ConfigOp/TasksCall 等配置写/转发事件，普通 HTTP 请求不产生）都会杀掉服务。
+   **0.2.2 修复**：tick 臂删除、空闲阻塞 `rx.recv()`（None 仅通道真关闭）、每个退出分支打原因行、
+   补员放弃时清场（防孤儿占口）。真机复验（2026-12-14）：DSN/YAML 两形态静置 70s 逐 10s 采样全活、
+   health 持续 200、SIGTERM 打 `oj: supervisor exiting: SIGTERM (graceful drain)`。旧版演练脚本
+   「单段连续执行（步进 <2s）」的约束自 0.2.2 起解除。
+2. **superadmin 登录 token 过不了写门禁（✅ 双端闭环，oj 0.2.2 + 模板 0.2.201+）**：oj v0.2.x 写门禁要求 JWT payload 携带
+   `roles:["superadmin"]`（`oj-auth` verify 原样透传 payload `roles`）；而 ojm 模板旧口径是
+   「roles 不进 claims、走登录响应/DB 每请求查询」→ 写端点恒 403。**模板侧已修**：`signAccess(sub, tenant, roles)`
+   三参签发（登录/refresh/改密三路径携带最新 DB 角色；业务判权仍走 DB，撤销时效上限 = access TTL 2h），
+   守卫 `auth-session.spec.ts` B4+UPG，真机复验 PUT 直通 202 → gen+1。**上游 0.2.2 同步落地**：403 文案带自诊
+   （`token payload roles=["viewer"], expected ["superadmin"] in JWT payload; sign via jwt.sign roles`）；
+   **并收紧 POST 触发进 superadmin 门禁**（0.2.1 普通用户可触发 superadmin 的 ?wait=0 暂存包——安全缺口，
+   0.2.1 不回升，MIN_OJ_VERSION 已抬 0.2.2）。**旧模板工程重跑 init 或等重打包后即获修复；回环自举（本节手术脚本）
+   保留为免修复兜底**。提案 [`docs/migration/oj-requirement-supervisor-idle-exit.md`](../migration/oj-requirement-supervisor-idle-exit.md) §3。
+3. **`config init` 只导 5 段**：mounts（CLI 旗标供给）/platform/fs/secrets 不进表。platform 段缺席
+   不影响源码树直起（模块照载、市场目录 200），但**安装器平台特权路径（platform.exec）在 DSN 站点上
+   无配置可用**——动安装器 DSN 适配时先核对这点。
+4. **`tenant.require_signed_claim` 硬依赖 auth 段**：摘 auth 回环自举时必须同时关它，否则 worker
+   `exited before Ready`、监督者 ~15s 放弃退出（报错文案点名依赖关系，fail-fast 干净）。
+
 ## 8. 一次通过判据（汇总清单）
 
 - [ ] `ojm init` 成功：devDeps 含 `@oj-module/{cli,runtime}`（非 `*`）、根级 `openapi.json` + `__client` 预生成、handler 为新约定（`.schema` 入参 + 平级 `.response`，无 `contract.ts`/`routes.json`/`openapi.yaml`）、`env.d.ts` 在 include
@@ -1214,6 +1353,9 @@ curl -X POST .../api/oj-market/trust -d '{"task_id":"<task_id>"}'               
 
 | 现象 | 根因 | 处置 |
 | --- | --- | --- |
+| `oj serve`（supervisor 模式，oj ≥0.2.0 默认）**起站后数秒静默退出 exit 0**，日志停在 listening 行；nohup/`--daemon`/setsid 全救不了 | 上游缺陷（§11 U11）：监督者主循环 2s tick `rx.try_recv().ok()` 空闲时产出 `None` → 循环尾 `None => break` → 优雅停机；普通 HTTP 请求不产生 SupEvent，>2s 无配置写事件即死（2026-12-14 §7.9 首轮实锤） | **✅ 已修复 oj 0.2.2**（`aa8485de`：tick 臂删除、空闲阻塞 recv、退出分支全带原因行、补员放弃清场；DSN/YAML 双形态 70s 探活真机复验通过）。**0.2.1 及更旧版本的规避**：YAML 模式 `OJ_SUPERVISOR=off` 单进程；DSN 模式演练脚本单段连续执行（步进 <2s）；`MIN_OJ_VERSION` 已抬 0.2.2（旧 oj 被 vendor 门禁挡下） |
+| 配置表形态下 superadmin 登录 token 写 `_system/config` 恒 403 `role superadmin required` | oj v0.2.x 写门禁要求 JWT payload 带 `roles:["superadmin"]`（`oj-auth` verify 透传 payload `roles`）；ojm 模板旧口径 roles **不进 claims**（走登录响应/DB 每请求查询）——两仓契约相撞（2026-12-14 §7.9 实锤） | **✅ 双端闭环**：模板侧 `signAccess(sub, tenant, roles)` 三参签发（登录/refresh/改密均携带最新 DB 角色，业务判权仍走 DB；守卫 B4+UPG）；上游 0.2.2 落地 403 自诊文案（点名 payload roles 现值与 `jwt.sign roles` 签发口径）+ **POST 触发收紧进 superadmin 门禁**（0.2.1 普通用户可触发 superadmin 暂存包，安全缺口）。上游侧其余诉求见 [`docs/migration/oj-requirement-supervisor-idle-exit.md`](../migration/oj-requirement-supervisor-idle-exit.md) §3（手册契约行 / 可选 ops 铸签待上游跟进） |
+| DSN 回环自举摘 auth 段后 worker `exited before Ready`，监督者 ~15s 放弃退出 | 模板默认 `tenant.require_signed_claim: true` 硬依赖 auth 守卫（租户 id 必须来自验签 claim），摘 auth 后启动 fail-fast（文案点名依赖） | 同步离线关 `tenant.require_signed_claim`（§7.9 手术脚本）；这是有意 fail-fast 非缺陷 |
 | 新业务模块 `oj build` 拒：`schema: [books] 表 "books" 缺 tenant_id 列（tenant.sql_guard 启用中…）` | 模板 config `tenant.sql_guard: deny`（serve/build/migrate 三处声明期硬约束）：schema.yaml 业务表必须有 `tenant_id` 列（text/integer/bigint）；共享表须 `tenant: false` + 列进 `tenant.shared_allow`（0.2.80 起模板默认开；2026-11-09 全量线实锤教程旧六文件无 tenant_id 即拒） | schema.yaml + migrations DDL 补 `tenant_id: {type: text, null: false}`，seed 行带 `'default'` 租户值；构造器 insert 自动注入当前租户值、select/update/delete 自动追加租户条件，handler 零改动（devkit `db-guide.md` §1.5） |
 | 安装方案后 `dist/web/modules.json` 条目 integrity 是 `sha384-sha384-…`（双前缀，不匹配 C2-28 `^sha384-[A-Za-z0-9+/]{64}$`） | `_lifecycle/sha384.ts` 的 `sha384B64` 返回**完整** `sha384-<b64>`，而 installer / smoke / verify-checks 三处都写成 `` `sha384-${sha384B64(x)}` `` 又拼一次；三处互相比对自洽（都错成一样）+ 单测注入的 stub 是裸摘要，故 2026-11-07 全绿也未暴露（2026-11-08 全量线实锤） | 已修（0.2.76+ 模板源码）：`sha384B64` 回归裸 base64，三处调用保持拼前缀；守卫 = `sha384.spec`（裸摘要形态）+ `installer.spec`（落盘 C2-28 单前缀）。安装器代码随 init 复制进工程，旧工程重新 init 即修复；已有安装重装/升级会重写条目 |
 | release 起站后 CLI 推送/登录全打穿到 SPA（`Unexpected token '<'…`、POST 405「web mounts serve GET/HEAD only」、探活 200 但返回 index.html） | oj 0.1.124 `oj serve --api-path` 缺省把 API 绑在 `/v1/api`，而框架一律按 `/api` 寻址（U4） | 起站加 `-b /api`：`oj serve --api-path dist/api -b /api`；判据 = `POST /api/auth/login` 返回 JSON。config 手写 `- prefix: "/api" api: dist/api` 挂载与 `--api-path` 同给会报「module `_platform` declared in multiple places」——二选一，选 `-b /api` 勿写挂载 |
@@ -1385,6 +1527,7 @@ node "$CLI_PKG/bin/ojm.mjs" build && npx tsc --noEmit -p tsconfig.json && node "
 | U8 | **语句级构造器跨租户身份**（✅ 已闭环 oj `0.1.129`，2026-11-09 三轮；需求 #5 见 [`docs/devkit/sql-builder-missing-capabilities-pr.md` §8.5 / §8.7](../devkit/sql-builder-missing-capabilities-pr.md)） | 修复前：跨租户读写只有两极——`asSystem()` 请求级全关（模板纪律禁止复制）、`asTenant(id)` 仅匿名请求且不绕防护；模板 `store.ts` / `tenant-admin.ts` 只能用带 `tenant_id` 条件的裸 `db.exec` 绕开，依赖裸 SQL 守卫的文本级 best-effort 检查，无法收敛为构造器（非 bug 级缺失，属能力粒度缺口）。修复后：`db.table("t").forTenant(id)` 单语句覆盖租户注入值、结构化防护照常，同请求其余语句仍注入当前租户；无配置门、记审计 `DB_TENANT_OVERRIDE`；防呆含子查询 / union / cte / `fromSelect` 源禁用、空 id 拒绝、`asSystem` 请求内 no-op | ① 同一条构造器语句以服务端派生 id 精确读写、同请求另一条普通语句仍注入当前租户；② 三方言行为一致；③ 模板 A1/A2 两处裸 SQL 收敛为构造器、删除「保留裸 SQL」注释论证、`db.asSystem()` 在 `src/app/api` 全域归零。三条均于 2026-11-09 三轮达成（回归 = 夹具行为 + 静态红线 + 跨包版本门禁三层；模板单测 1216 / CLI 单测 437 全绿），逐条证据与实测坑位见 §8.7 / §9。**本仓未加方言分支 / 旁路 / 兼容 shim**（按裁定走上游需求） |
 | U9 | **把 oj 0.1.131（`bridge.call` 进程内 dispatch）发到 npm 通道** | 模板 `wecom-bot` 代理（`/api/wecom-bot/mcp`）的 `tools/call` 用 `bridge.call` 换签后进程内转发 `/api/mcp`——该全局 **0.1.131** 才有；`@oj-bin/oj` npm `dist-tags` 只有 `latest: 0.1.130`（2026-11-12 实测）。真机：0.1.130 `typeof globalThis.bridge === "undefined"` → handler 抛错 → **500**；本地 0.1.133 构建 `grep -a 'dispatch not available'` 3 处、`nested bridge.call` 1 处。影响：`ojm init` 出的每个工程机器人 `tools/call` 恒 500，`oj test` 9/11 | ① `npm view @oj-bin/oj dist-tags.latest` ≥ 0.1.131，`ojm vendor v0.1.131` 可装；② 本仓 `MIN_OJ_VERSION` 抬到 0.1.131 后 `ojm init` 全绿；③ `oj test` **11/11**（本仓已实测：oj 0.1.133 = 11/11，0.1.130 = 9/11 仅差两条 bridge 用例），真机未绑定员工 `tools/call` 返回 HTTP 200 的 JSON-RPC error（含 40310） |
 | U10 | **MCP 工具名保留前缀 `oj_` 收窄为保留名精确匹配**（✅ 已闭环 oj **0.1.135**，2026-11-13；方案 A+B 落地，C 押后） | 0.1.134 起「净化 tool 名以 `oj_` 开头」→ 启动 fail-fast。本仓内建 `oj-market` 派生 **24 个** `oj_market_*` 工具全撞线，模板默认 `mcp.enabled: true` 因此**开箱拒启**（`enabled: false` 可起站；`modules` 白名单与 `expose: routed` 均不豁免；二进制无开关）。tool 名派生自路由，`_schema` 只有四通道、无改名/排除，绕不过；本仓改名代价 = **2078 处 / 228 文件**（单条 `grep -ro \| wc -l`）+ 存量站点对外 URL 与 lock/manifest 迁移。生态面：任何方案名以 `oj` 开头，在启用 MCP 的站点上都无法升级 | ① 模板工程（默认配置、含 `oj-market`）在修复版起站成功，`tools/list` 与 0.1.133 逐条一致（flat 24 / grouped 带 `_meta` / routed 两个元工具且可检索到 `oj_market_*`）；② 真冲突（operationId 恰为 `oj_search_tools` / `oj_list_groups`）仍拒启且错误信息不变；③ 元工具名不可被 `tool_name` 覆盖；④ `enabled: false` 行为中性。**上游 0.1.135 落实**：①保留名精确匹配（serve 侧 `RESERVED_TOOL_NAMES`）；②**call 面同步按保留名短路**（草案未覆盖的第二条隐性拦截：原实现把所有 `oj_*` 名短路进元工具，扫描放行也会 -32601）；③扫描前先经 `server.mcp.modules` 裁剪（修掉 0.1.134「白名单不豁免」反例）；④方案 C（`tool_name` 覆盖）押到下一 minor，届时须复用同一份保留名单。**本仓复核**（0.1.135 二进制，2026-11-13）：默认配置正常起站、`tools/list` 114 个工具含 **24 个 `oj_market_*`**、`tools/call oj_market_catalog_get` 正常分发（未带 claim 回 403，非 -32601）、`expose: routed` 下 `oj_search_tools({query:"oj-market",group:"oj-market",limit:50})` 命中 24、`enabled: false` 中性；`MIN_OJ_VERSION` 抬 **0.1.135** 并加「拒绝 0.1.134」回归。提案见 [`docs/migration/oj-requirement-mcp-reserved-prefix.md`](../migration/oj-requirement-mcp-reserved-prefix.md) |
+| U11 | **修复 supervisor 主循环空闲自退**（✅ 已闭环 oj **0.2.2**，2026-12-14 同日 `aa8485de` 落地，形状即提案）：`oj/src/supervisor/mod.rs` `run()` 的 select 2s tick 臂 `rx.try_recv().ok()` 在通道空闲（Empty）时产出 `None`，命中循环尾 `None => break` → `shutdown_all` → exit 0。v0.2.0/0.2.1 任何 >2s 无 SupEvent 空闲窗口都会**静默杀死 serve**（DSN/YAML 皆然；tick 臂 2026-12-13 `a0c0d3c4` 定型，普通 HTTP 请求不产生 SupEvent，故长驻站点必死） | 2026-12-14 §7.9 配置表线首轮实锤：my-books DSN/YAML/最小模块三种形态均在起站后 2~15s 自退（`OJ_EXITED code=0` 实录），python http.server 对照组存活；演练只能单段连续执行绕过。**上游 0.2.2 修复**：tick 臂删除、空闲阻塞 `rx.recv()`（None 仅通道真关闭）、每个退出分支打 `oj: supervisor exiting: <原因>` 行、补员放弃时 `shutdown_all` 清场（防孤儿占口致重启 bind 失败）；**同提交落地提案需求二**（403 自诊文案 + POST 触发收紧） | 验收全过（2026-12-14 真机）：DSN/YAML 两形态起站静置 70s 逐 10s 采样存活、health 持续 200、SIGTERM 打原因行、CRUD 全链 + e2e 面（模板 1354 用例）不回归。**`MIN_OJ_VERSION` 已抬 0.2.2**（0.2.1 有 POST 触发安全缺口不回升）。提案见 [`docs/migration/oj-requirement-supervisor-idle-exit.md`](../migration/oj-requirement-supervisor-idle-exit.md) |
 
 ---
 
@@ -1392,6 +1535,19 @@ node "$CLI_PKG/bin/ojm.mjs" build && npx tsc --noEmit -p tsconfig.json && node "
 
 > 基线的价值是「某版本当时到底验了什么、踩了什么」，属于事实档案，不参与日常执行；
 > 新基线追加在本节最前面，最近一次的结果同时摘到文首「上次演练结论」。
+
+### 配置表线基线（2026-12-14，oj 0.2.1 / cli+runtime **0.2.201 打包态**；§7.9 首轮）
+
+| 项 | 值 |
+| --- | --- |
+| 日期 | 2026-12-14（feat/config-table-drill；演练目录 /tmp/ojm-cfg-drill，站点工程 my-books） |
+| 框架包版本 | §0.5 打包态 cli/runtime **0.2.201**（配对 oj@v0.2.1 的 lockstep 版本；本地 tgz + overrides 双钉） |
+| oj | **0.2.1**（`ojm vendor` 进工程 bin/oj；MIN_OJ_VERSION=0.2.1） |
+| 范围 | §7.9 全节：`oj config init --dsn <db.default> --from config.yaml` → DSN 直起（supervisor/worker）→ 登录/业务/市场三烟囱 → `_system/config` GET 脱敏 → PUT `?wait=0` 202 暂存 → POST 触发换代 → rollback → 脱敏回写 unchanged → 负向 ×3 → `config export` |
+| 结果 | **CRUD/热换代/回滚/负向/导出全过**（回环自举形态）；三烟囱 200；`oj config init` 5 段导入 + 4 段跳过实证；打包态前置（§0.5 pack → fresh init → build → `ojm api --check` 0/0）全绿；REQ-UPG-02a `global.d.ts` 单一真源在真机 init 复验（同步 + `.bak` 备份） |
+| 实锤缺陷 | ① **supervisor 空闲 2s 自退**（上游，§11 U11 新增）：三种形态实测 2~15s 静默 exit 0，源码定位 `mod.rs` tick 臂 `try_recv().ok()` → `None => break`；② **superadmin 登录 token 写门禁 403**（模板待修，§9 新增行）：oj 门禁要 roles-in-JWT、模板口径 roles 不进 claims，相撞恒 403——演练改回环自举；③ `tenant.require_signed_claim` 依赖 auth 段（fail-fast 干净，§9 新增行）；④ `oj exec` 不吃 DSN、`-d`/`--module-root` 挂载检查不认 platform.root（绕过用 sqlite 直连） |
+| 处置 | §7.9 新节（含回环自举手术脚本与检查点清单）；§9 增 3 行；§11 增 U11；ojm 侧 roles-claims 适配**当日已修**（session.ts signAccess 三参，真机复验 PUT 直通 202，守卫 `auth-session.spec.ts` B4+UPG，模板 vitest 1354 全绿）；上游诉求提案 [`docs/migration/oj-requirement-supervisor-idle-exit.md`](../migration/oj-requirement-supervisor-idle-exit.md) |
+| v0.2.2 复验（同日 12:29 新二进制） | **两项缺陷同日落地上游**（`aa8485de fix(supervisor): idle-exit regression and config write-gate contract`，形状即提案）：① U11 修复——tick 臂删除/空闲阻塞 recv/退出分支全带原因行/补员放弃清场，DSN+YAML 双形态静置 70s 逐 10s 采样全活（`idle-probe.txt`）、SIGTERM 原因行实录；② 写门禁——403 自诊文案逐字按提案、**POST 触发收紧进 superadmin**（viewer 触发 403 实录）；CRUD/回滚/脱敏/删段/导出全链在 0.2.2 复跑全过。**MIN_OJ_VERSION 抬 0.2.2**（0.2.1 有 POST 触发安全缺口不回升），vendor/info/init 门禁测试 55/55 绿 |
 
 ### 全量线基线（2026-12-10，oj 0.1.158 / cli+runtime 0.2.108 **打包态**；§0.5 → §1–§7.5 → §7.4 → §6.5）
 
