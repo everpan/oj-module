@@ -233,6 +233,8 @@ interface Logger {
 // ======== 四、存储（kv / blob / fs / es） ========
 
 // redis.* / kv.* ：KV 存储（redis.default 配置即真 Redis，否则进程内存 KV）。
+// cas/setNX/getSet/lock（v0.1.138，ABI 13）：原子原语与租约锁。内存 KV 下这些是
+// 进程本地——多实例协调（锁/单飞/去重）必须配 redis.default。
 interface KVApi {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<boolean>;
@@ -241,23 +243,54 @@ interface KVApi {
   expire(key: string, ttlSec: number): Promise<boolean>;
   // 自增返回新值（键不存在从 0 起）。
   incr(key: string): Promise<number>;
+  // 原子比较写：expected=null 表「键不存在才写」（此时 value=null 为幂等 noop，返回
+  // true 且不写）；value=null 表「匹配则删除」（解锁原语）；值不匹配返回 false 且不写。
+  // ttlSec 缺省 = 无 TTL。unlock/extend 与压实提交护栏的底层。
+  cas(key: string, expected: string | null, value: string | null, ttlSec?: number): Promise<boolean>;
+  // 原子占位：键不存在才写，返回是否写入；ttlSec 到期自动释放。
+  setNX(key: string, value: string, ttlSec?: number): Promise<boolean>;
+  // 原子换写：无条件覆盖并返回旧值（缺失 null）。
+  getSet(key: string, value: string, ttlSec?: number): Promise<string | null>;
+  // 租约锁：setNX 占位随机 token；获取失败抛错（kv.lock: not acquired: <key>）。
+  // unlock/extend 返回 false 即租约已失（过期或被夺）——调用方必须立即放弃所守护的
+  // 工作（正确性靠提交点 cas fencing，锁只是吞吐优化）。内存 KV 下进程本地。
+  lock(key: string, opts?: {
+    ttlSec?: number;
+    retry?: { tries?: number; delayMs?: number };
+  }): Promise<KVLock>;
+}
+
+interface KVLock {
+  readonly token: string;
+  // token 匹配才删（错 token/已过期返回 false，不误删他人锁）。
+  unlock(): Promise<boolean>;
+  // 同值续租（租约时长同 ttlSec）。
+  extend(): Promise<boolean>;
 }
 
 // ======== 五、实时与消息（ws / bus） ========
 
 // ws.* ：WebSocket 生命周期钩子内的主动发送/关闭控制（HTTP 路径 no-op）。
-// send 帧型由参数类型决定：string → Text 帧(0x1)；Uint8Array → Binary 帧(0x2)。
+// send 帧型由参数类型决定：string → Text 帧(0x1)；Uint8Array/ArrayBuffer → Binary 帧(0x2)。
 interface WSApi {
-  send(data: string | Uint8Array): void;
-  close(): void;
-  // 房间原语（进程内单例 hub；跨实例扇出仍走 bus.publish）：
+  send(data: string | ArrayBuffer | Uint8Array): void;
+  // 显式关闭（v0.1.140）：无参 = 无码关闭；code 只收 1000 与 4000-4999（应用保留段，
+  // 语义 = 不可重试关闭，y-websocket 类客户端在该段停重连）；reason ≤123 字节。
+  close(code?: number, reason?: string): void;
+  // 房间原语（进程内单例 hub）：
   // join/leave 仅在 ws.ts 生命周期钩子内可用（连接身份自动取，断连自动摘除）；
   // broadcast 为 socket.io 除己语义（发送者要回声自己在 JS 里发），HTTP handler 可调
   // （无连接身份 = 不排除任何人）；roomSize 任意上下文可调。
+  // ws.rooms_cluster: true 时 broadcast 自动跨实例扇出（模块代码零改动）。
   join(room: string): void;
   leave(room: string): void;
-  broadcast(room: string, data: string): number;
+  broadcast(room: string, data: string | ArrayBuffer | Uint8Array): number;
   roomSize(room: string): number;
+  // 房间域二进制状态镜像（v0.1.140）：awareness 聚合按连接键入 "<connId>"（多客户端
+  // 共写同一键 = LWW 互踩）；进程本地、最终一致；值帽 1 MiB。
+  roomStateSet(room: string, key: string, data: ArrayBuffer | Uint8Array): void;
+  roomStateGet(room: string, key: string): Uint8Array | null;
+  roomStateDel(room: string, key: string): boolean;
 }
 
 // sess.* ：WS 帧池会话上下文（**只在 ws.ts 生命周期钩子内存在**）。路由级无状态 Worker
@@ -269,6 +302,10 @@ interface WsSess {
   // 跨帧持久的会话状态。**必须可 JSON 序列化**：不可序列化时该帧的状态回传被丢弃
   // （Rust 侧保留旧快照），连接不中断——所以别往里塞函数 / class 实例 / Uint8Array。
   state: Record<string, Json>;
+  // 连接域二进制状态（v0.1.140）：Yjs awareness / 会话二进制放这里——不经 JSON
+  // 序列化、断连自动释放；值帽 1 MiB（大对象走 blob/kv）。
+  binSet(key: string, data: ArrayBuffer | Uint8Array): void;
+  binGet(key: string): Uint8Array | null;
 }
 
 // blob.* ：对象存储（可调用取命名实例：blob("media").put(...)；裸调用 blob.put(...) 等价 default）。
@@ -291,6 +328,31 @@ interface BlobApi {
   // 区间读：短读截断——越尾只给实际剩余字节，offset 过尾给空数组；
   // offset / len 为负、小数、NaN 即报错。
   readRange(key: string, offset: number, len: number): Promise<Uint8Array>;
+  // ---- 流式写会话（v0.1.151；服务端直传 PUT 路由背后的 ABI 10 面）----
+  // open 返回不透明 BigInt uploadId（原样回传，别 Number() / 别当字符串拼）；
+  // 单笔 ≤ 8MiB（超限 op 层拒，冻结文案 `blob put_stream_chunk: chunk exceeds
+  // 8MiB limit`，恰好 8MiB 放行）；finish 提交；abort 清理——finish 后 abort =
+  // Err `blob put_stream_abort: upload N already finished`（已转正对象不复写）。
+  putStreamOpen(key: string, contentType?: string): Promise<bigint>;
+  putStreamChunk(uploadId: bigint, bytes: Uint8Array): Promise<void>;
+  putStreamFinish(uploadId: bigint): Promise<void>;
+  putStreamAbort(uploadId: bigint): Promise<void>;
+}
+
+// blob global 面（= default 实例 + 分块 helper）：readChunks/writeChunks 只挂
+// default 面（helper 固定走 default 后端，与裸 blob 一致）——命名实例
+// blob("media") 是裸 BlobApi，直用 putStream 族 + readRange 写同款循环。
+interface BlobGlobalApi extends BlobApi {
+  // 分块读：async 迭代器（for await 消费）；chunkBytes 默认 4MiB/块，
+  // 短读仍 yield、下一 next done。
+  readChunks(key: string, opts?: { chunkBytes?: number }): AsyncIterable<Uint8Array>;
+  // 分块写：chunks 任意同步/异步 iterable，逐笔过 putStreamChunk（8MiB/笔）→
+  // {bytes}；失败 abort 后原样重抛。
+  writeChunks(
+    key: string,
+    chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
+    opts?: { contentType?: string },
+  ): Promise<{ bytes: number }>;
 }
 
 // fs.* ：本地文件系统（config `fs:` 段启用；一次性 API，无 fd）。相对路径解析到 jail 根
@@ -337,7 +399,10 @@ interface FsDirEntry {
 interface BusApi {
   // data 为 Uint8Array/ArrayBuffer → Binary 帧原字节（不包信封）；其余 → JSON 信封 Text 帧。
   publish(topic: string, data?: unknown): Promise<number>;
-  subscribe(topic: string): Promise<void>;
+  // opts.group：分布式 broker（kafka 臂）显式消费组——同组跨实例分摊消费（一个事件恰一
+  // 实例处理），缺省 = cfg broker.group，空串视同缺省；进程内 bus 与 rabbitmq（匿名排他
+  // 队列天然广播）忽略。仅 WS 生命周期钩子内可调。
+  subscribe(topic: string, opts?: { group?: string }): Promise<void>;
   kind(): Promise<string>;
 }
 
@@ -549,6 +614,191 @@ interface YamlApi {
   stringify(value: object): Promise<string>;
 }
 
+// sql.parse：一等 SQL 解析服务（无特权；vendored node-sql-parser，纯函数同步）。
+// dialect 必填无默认；多语句拒绝；预算 1 MiB 输入；DDL 的 columns/lineage 恒空；
+// lineage.sources 单层穿透（口径不变）；v0.1.159 新增 sourcesRecursive 递归穿到基表；
+// duckdb 走 pg 兼容子集转写 + fail-loud；错误 Error own props {code:"OJ_SQL_PARSE", reason, ...}。
+interface SqlParseSource {
+  table: string;
+  column: string;
+}
+/** v0.1.159：递归血缘来源，path 为输出列到该基表经过的 CTE/派生别名链。 */
+interface SqlParseRecursiveSource extends SqlParseSource {
+  path: string[];
+}
+interface SqlParseResult {
+  /** 规范化后的方言名（别名 pg/mssql 已归一）。 */
+  dialect: string;
+  /** 基表（CTE 名与派生子查询别名不入列；别名如实保留）。 */
+  tables: { name: string; schema: string | null; alias: string | null }[];
+  /** 全语句引用到的列（含 WHERE/ON；多源裸列 table 为 null）。 */
+  columns: { table: string | null; column: string }[];
+  /** 顶层 WITH 名（按出现序）。 */
+  ctes: string[];
+  /** 顶层 SELECT 逐输出列血缘（单层穿透；DDL 恒空数组）。 */
+  lineage: {
+    output: { table: string | null; column: string | null };
+    sources: SqlParseSource[];
+  }[];
+  /** v0.1.159：与 lineage 平行的递归血缘（穿透 CTE 到基表，sources 带 path 链；DDL 恒空）。 */
+  sourcesRecursive: {
+    output: { table: string | null; column: string | null };
+    sources: SqlParseRecursiveSource[];
+  }[];
+  /** 解析器原生 AST（JSON 安全克隆；体积可达输入 ~10 倍，不截断）。 */
+  ast: object;
+}
+interface SqlApi {
+  /**
+   * 解析 SQL。失败 throw Error，own props：
+   * code:"OJ_SQL_PARSE"、reason:"input"|"dialect"|"budget"|"syntax"|"engine"|
+   *   "unsupported_duckdb_syntax"|"lineage_cycle"|"lineage_depth"、
+   * dialect?/supported?/location?/length?/max?/statements?/construct?/cte?（按 reason 附带）。
+   */
+  parse(sqlText: string, opts?: { dialect?: string }): SqlParseResult;
+}
+
+// 预测执行合规网关（v0.1.145，REQ-PREDICT；`predict:` 段 + 预测引擎插件启用，
+// 见 PredictApi JSDoc 与 api-manual §6「predict.run」）。
+interface PredictRunTrace {
+  id: string;
+  status: "ok" | "timeout" | "error";
+  engineMs: number;
+  grantId: string;
+  sources: string[];
+  ticket: string;
+  /** 该 ticket 是否已被取消（阶段 3；取消后迟到结果被丢弃，status=cancelled_late）。 */
+  cancelled: boolean;
+  violations: string[];
+}
+interface PredictApi {
+  /**
+   * 受控预测执行。宿主侧三闸（插件不可绕过）：
+   * dataScope 白名单 fail-closed（throw code:"OJ_PREDICT_SCOPE"、data.violations）/
+   * consent 静态授权表（"OJ_PREDICT_CONSENT"、data.reason ∈ no_such_grant|expired|
+   * scopes_insufficient）/ 引擎在位 + timeout_ms 有界 + ticket 回显契约
+   * ("OJ_PREDICT_ENGINE")。引擎轴收编出 axis() 公开面——只可经本网关触达。
+   * PREDICT_AUDIT / PREDICT_DENY 全程审计（detail 零凭据、无 PQL 原文）。
+   */
+  run(opts: {
+    pql: string;
+    dataScope?: { sources: string[]; maxRows?: number };
+    consent?: { grantId: string; scopes: string[] };
+  }): Promise<{ result: any; trace: PredictRunTrace }>;
+  /**
+   * 有界取消（≤1s）在途 ticket。owner/tenant 门鉴权——跨主体取消抛
+   * code:"OJ_PREDICT_FORBIDDEN"。未知 ticket 幂等返回 {cancelled:false}；重复
+   * 取消返回 {cancelled:true}。取消后引擎迟到结果由网关丢弃并审计 status=cancelled_late。
+   * 可传 {ticket} 或裸 ticket 字符串。
+   */
+  cancel(opts: { ticket: string } | string): Promise<{ cancelled: boolean }>;
+}
+
+// 向量检索合规网关（v0.1.159，REQ-HNSW；`vector:` 段 + 泛型轴后端插件启用，
+// 见 VectorApi JSDoc 与 api-manual §6「vector.*」）。核心不内嵌 HNSW：后端接
+// pgvector / 外部服务 / 内存实现，算法与数据面归插件；后端轴经 vector.axis
+// 收编，不经公开 axis()。collection 名只做白名单匹配，绝不拼进 SQL。
+type VectorMetric = "cosine" | "l2" | "ip";
+interface VectorProgress {
+  state: "pending" | "running" | "done" | "failed";
+  processed: number;
+  total: number;
+}
+interface VectorApi {
+  /** 建集合。collection 名须在 vector.collections 白名单（否则 fail-closed
+   * 抛 code:"OJ_VECTOR_SCOPE"、data.violations）；dimension ∈ [1, maxDimension]
+   * 且 metric ∈ cosine|l2|ip（否则 code:"OJ_VECTOR_DIM"）。后端缺席抛
+   * code:"OJ_VECTOR" "not assembled"。 */
+  createCollection(opts: {
+    name: string;
+    dimension: number;
+    metric?: VectorMetric;
+  }): Promise<{ created: boolean; name: string; dimension: number; metric: string }>;
+  /** 写入向量。collection 白名单 + 数量 ∈ [1, maxVectors] 网关校验，
+   * 维度一致性由后端校验（不一致抛错，不静默）。 */
+  upsert(opts: {
+    collection: string;
+    vectors: { id: string; vector: number[]; metadata?: Record<string, unknown> }[];
+  }): Promise<unknown>;
+  /** 相似度检索。collection 白名单 + query 维度 ≤ maxDimension 网关校验。 */
+  search(opts: {
+    collection: string;
+    vector: number[];
+    topK?: number;
+    filter?: Record<string, unknown>;
+    includeMetadata?: boolean;
+  }): Promise<unknown>;
+  /** 触发集合维度迁移 / 重建索引：返回 ticket 立即交付（不占宿主超时窗口），
+   * 进度经 progress(ticket) 轮询。collection/维度校验同 createCollection。 */
+  migrate(opts: {
+    collection: string;
+    dimension: number;
+    rebuildIndex?: boolean;
+  }): Promise<{ ticket: string; total: number }>;
+  /** 轮询迁移进度。未知 ticket fail-closed（code:"OJ_VECTOR"）；
+   * 状态 pending→running→done|failed，processed/total 为进度计数。 */
+  progress(ticket: string): Promise<VectorProgress>;
+}
+
+// 模块级 jobs 的 DB 租约 + fencing 网关（v0.1.159，REQ-CQ-01；需 config.db.default）。
+// DB 是信任根：租约/队列/审计/fencing 计数器全在 DB，跨实例一致；无 default 库即抛
+// code:"OJ_JOB_DB"（fail-fast，绝不静默退化为单机假单飞）。租户数据隔离靠 key.tenant。
+// handler 在每次副作用前用 check 比对 fence，过期令牌一律拒绝（过期被接管的旧实例不得再写）。
+type JobOverlap = "skip" | "queue";
+interface JobKey { job: string; tenant?: string; slot?: string }
+interface JobAuditEvent {
+  job: string; tenant: string; slot: string; instance: string;
+  event: string; detail: unknown; atMs: number;
+}
+interface JobApi {
+  /**
+   * 抢 (job,tenant,slot) 租约。Won={acquired:true, queued:false, fence, owner, instance}；
+   * SKIPPED={acquired:false, queued:false, skipped:true, fence}（fence 回传当前持有人，
+   * 便于诊断，败方无独立令牌）；QUEUED={acquired:false, queued:true, depth}。
+   * ttlMs 缺省 30000、上限 3600000；overlap 只认 skip|queue（code:"OJ_JOB_ARG"）；
+   * 队列满抛 code:"OJ_JOB_CAPACITY"。
+   */
+  acquire(opts: JobKey & {
+    owner?: string; ttlMs?: number; overlap?: JobOverlap;
+  }): Promise<
+    | { acquired: true; queued: false; fence: number; owner: string; instance: string }
+    | { acquired: false; queued: false; skipped: true; fence: number }
+    | { acquired: false; queued: true; depth: number }
+  >;
+  /** fencing 校验：fence 仍是当前有效令牌 → {valid:true}；过期/伪造 → {valid:false}
+   * 并落 JOB_FENCED_REJECT 审计。副作用前必调。 */
+  check(opts: JobKey & { fence: number }): Promise<{ valid: boolean }>;
+  /** 续期（同 fence，不换号）：成功 {renewed:true, fence}；过期令牌 {renewed:false}。 */
+  renew(opts: JobKey & { fence: number; ttlMs?: number }): Promise<{ renewed: boolean; fence: number }>;
+  /** 释放 + 队列提升：{released:true, promoted:{owner,fence}|null}——released 恒真表示
+   * 本次确实释放了租约（无排队时 promoted=null）；陈旧/已失效 fence → {released:false}。
+   * 提升项为最老排队者，配发新 fence（单调），实现 overlap=queue 串行化。 */
+  release(opts: JobKey & { fence: number }): Promise<{
+    released: boolean; promoted: { owner: string; fence: number } | null;
+  }>;
+  /** 显式补审计事件（抢约/跳过/释放由网关自动落盘）。event 1..64 字符。 */
+  audit(opts: JobKey & { event: string; detail?: unknown }): Promise<{ ok: boolean }>;
+  /** 审计检索（DB 持久化，重启后仍可定位）：按 job/tenant 过滤（空 = 不过滤），
+   * limit 缺省 100、钳 1..1000。 */
+  auditQuery(opts?: { job?: string; tenant?: string; limit?: number }): Promise<{ events: JobAuditEvent[] }>;
+}
+
+// chrome.*：headless Chrome/Chromium 原语（v0.1.153 P4，REQ-U7a；serve/exec/test
+// 可用）。单实例语义：原语隐式作用于当前活跃实例（无实例懒启动 + 复用，崩溃自动
+// 退避重拉）；maxInstances > 1 分派仅 Rust API。reject 信封
+// {error:true, kind:"chrome", message}——kind 单值 "chrome"（message 形态表见
+// api-manual §6「chrome」）；`chrome:` 段以进程内首次装配为准（改段须重启）。
+interface ChromeApi {
+  /** 导航到 url（就绪等待 = document.readyState；resolve undefined）。 */
+  navigate(url: string): Promise<void>;
+  /** 页面求值：resolve JSON 值；页面异常 → reject 带异常文本。 */
+  evaluate(expr: string): Promise<any>;
+  /** 当前 tab 打印 PDF：resolve Uint8Array（opts 原样透传 Page.printToPDF）。 */
+  printToPDF(opts?: Record<string, unknown>): Promise<Uint8Array>;
+  /** 会话级页面脚本开关（跨导航保持；页面脚本失效但本 API 求值仍可用）。 */
+  setScriptExecutionDisabled(disabled: boolean): Promise<void>;
+}
+
 // server.*：平台级控制（platform 特权）。
 // reloadConfig：进程内触发热更（与 `POST {base}/_system/config` 同一 executor 与串行锁）；
 // tasks/WS 上下文无归属 → NotCapable；`oj test` / 嵌入式 → `reload not available`；
@@ -560,7 +810,11 @@ interface ServerReloadResult {
   unchanged: boolean;
   /** 本轮实际生效的变更项（段/键清单）。 */
   applied: string[];
-  /** 需重启进程才生效的项（如 db/redis/plugins 后端段、server 段）——提示重启，本进程不重建。 */
+  /** 需重启进程才生效的项（如 db/redis/plugins 后端段、server 段）——提示重启，本进程不重建。
+   *  v0.1.146：auth 段键粒度——仅 auth.anonymous_paths 变化归 applied（随换代即时生效）；
+   *  jwt_secret/signing_method/token 时长/cookie 任一变化仍整段报 pending。
+   *  v0.1.147：predict 段纳入 pending（装配期冻结，热改授权/白名单须重启）。
+   *  v0.1.159：vector 段纳入 pending（装配期冻结，热改白名单/轴/上限须重启）。 */
   restart_pending: string[];
   /** 本进程永久持有、不随热更变更的项（如 listener：server.port/host/证书路径）。 */
   kept_listener: string[];
@@ -600,6 +854,17 @@ declare global {
 
   // REQ-04（v0.1.105）db.listSchemas()/listDatabases() 的返回：跨方言同构，
   // 可选键缺省不出现（方言差异不归一化）。
+  // REQ-A4（v0.1.159）db.describe() 的返回：装配期冻结的方言描述符。
+  // vendorDialect / vendorCapabilities 仅升级插件有；内置库与旧插件无此二键。
+  // vendor 值仅用于能力路由，切勿拼进 SQL 标识符。
+  interface DbDescribe {
+    dialect: string;
+    capabilities: string[];
+    idQuoting: "returning" | "two_step" | "none";
+    vendorDialect?: string;
+    vendorCapabilities?: Record<string, string[]>;
+  }
+
   // db.listColumns() 的返回：单列的结构信息。
   interface ColumnInfo {
     name: string;
@@ -768,6 +1033,10 @@ declare global {
     /** 连接引擎名：`"sqlite" | "mysql" | "postgres"`。供 `_shared` 共享模块与
      * 诊断分派方言 SQL；业务 handler 分支方言 = 放弃跨引擎可移植承诺，慎用。 */
     dialect(): "sqlite" | "mysql" | "postgres";
+    /** 装配期冻结的完整方言描述符（REQ-A4，v0.1.159）：`{dialect, capabilities,
+     * idQuoting, vendorDialect?, vendorCapabilities?}`。vendor 两列仅升级插件有，
+     * 旧插件/内置库无此键；vendor 值仅用于能力路由，不拼进 SQL 标识符。 */
+    describe(): DbDescribe;
     /** 目录自省：当前库全部业务可见表名（**含未登记 registry 的表**——api-only
      * 方案 / 历史遗留表），按名称排序。可选前缀过滤（%/_ 按字面量匹配，绑定参数）。
      * sqlite 排除 `sqlite_*` 内部表；mysql/pg 经 information_schema 限当前库/schema。
@@ -1191,14 +1460,36 @@ declare global {
   const ws: WSApi;
   // WS 帧池会话上下文（仅 ws.ts 生命周期钩子内可用，见 WsSess）。
   const sess: WsSess;
-  const blob: BlobApi;
+  const blob: BlobGlobalApi;
   const fs: FsApi;
   // 外部命令执行（platform.exec 段授权；见 ExecApi JSDoc 与 api-manual §6「exec」）。
   const exec: ExecApi;
   // YAML 读写原语（无特权；见 YamlApi JSDoc 与 api-manual §6「yaml」）。
   const yaml: YamlApi;
+  // 一等 SQL 解析服务（无特权；见 SqlApi JSDoc 与 api-manual §6「sql.parse」）。
+  const sql: SqlApi;
+  // 预测执行合规网关（predict: 段 + 引擎插件；见 PredictApi JSDoc 与 api-manual §6「predict.run」）。
+  const predict: PredictApi;
+  // 向量检索合规网关（vector: 段 + 泛型轴后端插件；见 VectorApi JSDoc 与 api-manual §6「vector.*」）。
+  const vector: VectorApi;
+  // 模块 jobs DB 租约 + fencing 网关（需 config.db.default；见 JobApi JSDoc 与 api-manual §6「jobs.*」）。
+  const jobs: JobApi;
+  // chrome.*：headless Chrome 原语（v0.1.153；见 ChromeApi JSDoc 与 api-manual §6「chrome」）。
+  const chrome: ChromeApi;
   // server.*：平台级控制（platform 特权；见 ServerApi JSDoc 与 api-manual §6「server」）。
   const server: ServerApi;
+  // sheet：表格轴泛型分发（v0.1.156，docs/19 S1/S2）——sheet 轴插件经 generic(sheet)
+  // 声明后 `sheet.<op>(args)` 分发并解包响应信封：ok → resolve result 本体；
+  // ok:false → throw Error（e.code = error.code）。19 op 词表（docs/19 §3.2）逐字传递，
+  // 词表外 unknown_op fail-fast；args 顶层 Uint8Array/ArrayBuffer 自动 base64（浅层，
+  // 响应侧自行 atob 还原），内联 JSON 上限 256KiB（超限 payload_too_large）。
+  // 缺插件调用抛 unknown generic axis 'sheet'（属性访问返回派发函数，不抛）。
+  const sheet: SheetAxis;
+  interface SheetAxis {
+    /** 泛型分发入口：op 名 = docs/19 §3.2 词表（open/read_range/close/cancel/…）。
+     *  args 为单对象（§3.2 字段 camelCase）；resolve = 信封 result 本体。 */
+    [op: string]: (args?: Record<string, unknown>) => Promise<unknown>;
+  }
   const bus: BusApi;
   const es: EsApi;
   // 默认 profile（"default"）的 mail 实例；其它 profile 用 new Mail("name")。

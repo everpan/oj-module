@@ -146,3 +146,4 @@ npm ci (unit/) → npm run typecheck → cargo xtask build
 | 测公开路由收到 401/400 | L1 走真实管线：加 `--anonymous`，或按 §4 给头（租户头 / Bearer） |
 | 断言偶发多出别人的数据 | fixtures 幂等重放是常态——断言按唯一键收窄到自己灌的行（§6） |
 | 机器格式报告混进日志 | `--format tap/junit/json` 加 `--output <file>`，stdout 留给诊断 |
+| `oj test` 里 `new Worker('./x/y')` 报 entry-not-found | worker spec 的 base_dir 锚 = **进程 CWD**（`oj test` 启动时的工作目录，非测试文件所在目录——用例全量注册后统一执行，逐文件锚会过期）。测试文件在子目录时，相对 spec 按 CWD 解析：从仓根跑 `oj test`，`./x/y` 指仓根下的 `x/y` 而非该测试文件旁——要么从项目根对齐目录跑，要么 spec 直接写绝对路径 |

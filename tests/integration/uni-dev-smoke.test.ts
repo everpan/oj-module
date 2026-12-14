@@ -51,6 +51,27 @@ describe.skipIf(process.env.CI || ojBusy)("uni-dev e2e 冒烟（真二进制）"
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-smoke-"));
 	const procs: ChildProcess[] = [];
 
+	/**
+	 * 本地 oj 预置（playbook §0 旁路 1）：MIN_OJ_VERSION 钉上游最新发布版，npm 通道
+	 * 未跟上时（如 0.2.2 已本地构建、npm latest 仍 0.2.1）`ojm init` 的 vendor 步会
+	 * fail-fast。本测试意图是「真二进制全链」，oj 来源非其关注点（npm 通道另有
+	 * verdaccio 发布态演练覆盖）——源取上游开发仓 `../oj-bin/bin` **整体**（oj+devkit+
+	 * plugins+清单锁自洽，`~/.local/share/oj` 的 plugins 曾是只拷单库的旧残留，增量
+	 * 覆盖会被清单锁拒起）；仓缺失时跳过预置，维持 npm 通道原路径。
+	 */
+	function seedLocalOj(): void {
+		const src = path.join(PROJECT_ROOT, "..", "oj-bin", "bin");
+		if (!fs.existsSync(path.join(src, "oj")))
+			return;
+		const version = execFileSync(path.join(src, "oj"), ["--version"], { encoding: "utf-8" }).trim(); // "oj 0.2.2"
+		fs.mkdirSync(path.join(root, "bin"), { recursive: true });
+		fs.copyFileSync(path.join(src, "oj"), path.join(root, "bin", "oj"));
+		fs.cpSync(path.join(src, "devkit"), path.join(root, "bin", "devkit"), { recursive: true });
+		fs.cpSync(path.join(src, "plugins"), path.join(root, "bin", "plugins"), { recursive: true });
+		fs.writeFileSync(path.join(root, "bin", ".oj-version"), `v${version.replace(/^oj\s*/, "")}`);
+	}
+	seedLocalOj();
+
 	afterAll(() => {
 		for (const proc of procs)
 			killTree(proc);

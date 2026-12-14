@@ -1113,7 +1113,7 @@ postgres  placeholder=$ id=returning stream cancel
 **接新方言（插件作者）**：在 `describe()` 返回 `{"dialect": "<名>", "capabilities": [...]}`，
 能力串只能取上表 8 个之一（两个互斥组各必选一，`stream` / `cancel` 可选）。宿主装配期严格
 校验，写错/漏项直接拒绝该插件并点名——宁可拒绝启动，也不让错配活到运行期。接入全流程与
-验收口径见 `docs/plugins/plugin-development.md` §15（conformance 清单），起手骨架见
+验收口径见 `docs/devkit/plugins/plugin-development.md` §15（conformance 清单），起手骨架见
 [`tools/plugin-template-db`](../../tools/plugin-template-db/README.md)；类型/值契约见本节 §10.6。
 
 **错误诊断**：db 的 reject 自带 `e.code` / `e.retryable` / `e.sessionDisposition` / `e.data`
@@ -1224,7 +1224,7 @@ postgres  placeholder=$ id=returning stream cancel
 2. **读侧不许静默 `null`**：解不出的列类型必须报错（mysql/pg 插件的既有做法）。sqlite 的静默
    `null` 是历史包袱，新插件**不要照抄**。
 3. 上表第 2 节的**值契约是跨方言契约**，逐项写进插件 conformance 清单验收（见
-   `docs/plugins/plugin-development.md` §15「新增数据库方言」）；起手用
+   `docs/devkit/plugins/plugin-development.md` §15「新增数据库方言」）；起手用
    [`tools/plugin-template-db`](../../tools/plugin-template-db/README.md) 骨架，它已把这四条
    摆成代码面（含未声明/已声明 `stream`·`cancel` 的一致性用例）。
 
@@ -1308,7 +1308,7 @@ export async function upsertAccount(id: number, name: string): Promise<void> {
   外显（`GET {base}/plugins`、`oj info`），不是业务能力探测入口；能力探测请走第 ② 档。
 
 完整可照抄场景见 `docs/devkit/scenarios.md` 场景 45；能力位全表见 §10.5，插件侧接入见
-`docs/plugins/plugin-development.md` §15。
+`docs/devkit/plugins/plugin-development.md` §15。
 
 ---
 
@@ -1841,7 +1841,7 @@ const evs = await audit.query({ kind: "DB_SESSION_TIMEOUT", sinceMs: Date.now() 
 
 - [`docs/devkit/api-manual.md`](api-manual.md) —— 权威 API 参考（§6「db / DB(name)」
   含全量字段表与更多示例；§3「模块数据层」讲 schema/migrations 全流程）。
-- [`docs/dev-guide.md`](../../dev-guide.md) —— 内部实现走读（bridge、装配、插件）。
+- [`docs/dev-guide.md`](../dev-guide.md) —— 内部实现走读（bridge、装配、插件）。
 - [`sample/`](../../sample/README.md) —— 可运行示例工程（`sample/config.yaml` +
   `sample/src/`，含 raw SQL 与构造器混用的真实 handler）。
 

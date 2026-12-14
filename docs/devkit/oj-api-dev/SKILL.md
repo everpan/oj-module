@@ -100,6 +100,13 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 - [ ] L2 + L1 测试跑过并全绿
 
 ## 常见陷阱速查
+- **v0.2.0 `_system/config` 写**：`PUT`/`DELETE` 仅 DSN 模式（`-c` 指向 DB DSN）——YAML
+  模式恒 409，热更走 `POST`（空 body）触发；`auth`/`db`/`server` 段删除必须带
+  `&confirm=reset-<名>`；`GET` 回文中的 `******` 占位 PUT 回写会**自动还原**为库存
+  原值——想真把某密钥改成字面 `******` 做不到（fail-closed）；匿名请求即使命中
+  `anonymous_paths` 也在该端点 401（端点自身门禁优先）；`?wait=0` 只暂存（202），
+  换代要再 POST 触发。
+
 
 | 症状 | 原因 |
 |---|---|
@@ -132,6 +139,10 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | postgres 占位符 | **0.1.67 起三引擎统一用 `?`**（宿主对 postgres 自动改写 `$n`）；存量 `$n` 继续有效（`$n`+`?` 混用按序号续接）。计数不匹配在 PG 上提前报 `placeholder count N != params M`；jsonb 存在性判断用 `jsonb_exists(doc,'key')`，**别写裸 `?` 运算符** |
 | 在 catch 里按 `e.message` 前缀判别错误类型（或升级 v0.1.88 后 `^ffi db ` 匹配失效） | db 的 reject 自带 `e.code` / `e.retryable` / `e.sessionDisposition` / `e.data`（v0.1.88）——**按 `e.code` 判别**（`OJ_DB_CONSTRAINT` / `OJ_DB_TIMEOUT` / `OJ_DB_UNSUPPORTED` …），引擎原始码看 `e.data.vendor_code`（mysql 数字 / pg SQLSTATE 串）。同时宿主去掉了重复的 `ffi <op>: ` 前缀：`ffi db query: db query: <原文>` → `db query: <原文>` |
 | 接了新方言插件后，构造器 / `listTables` / `nextSeq` / `search.*` / `oj migrate` / seed 重放（冷启动或 `oj migrate --with-seed`）报 `OJ_DB_UNSUPPORTED` 但 `db.query` 能用 | **预期（v0.1.88，v0.1.125 补 `--with-seed`）**：宿主只对 `sqlite`/`mysql`/`postgres` 生成 SQL；其他方言上一期只开放裸 SQL 路径（`db.query`/`db.exec`/`db.stream`/`db.tx`）。`e.data.capability` 会点名是哪个 API（`query_build`/`query_sql`/`list_tables`/`next_seq`/`migrate`/`seed`）。别自己按 sqlite 语义拼 SQL 绕 |
+| oj-db-jdbc 后端上 `db.dialect()` 恒 `"jdbc"`（vendor 段没进方言名）/ 构造器、`db.import` 报 `OJ_DB_UNSUPPORTED`（v0.1.141） | **预期**：`jdbc:` 后端方言名逐字恒 `"jdbc"`（`jdbc:dm:` 的 vendor 只进诊断日志）；生成 SQL 路径全门控——`e.data.capability` ∈ `query_build`/`list_tables`/`next_seq`/`migrate`/`seed`/`import`。正解 = 裸 `DB("dm").query(sql, params)`（占位符 `?`）+ `db.stream`；`db.export` 导出走流式泵**照常可用**不受门控。完整手册见仓库 `docs/devkit/plugins/jdbc.md` |
+| jdbc 后端 DECIMAL 列回 string / DM 的 INT 列回 number（v0.1.141） | 按 `getScale()` 分流：scale>0 的 DECIMAL/NUMERIC 一律 **string**（保精度，别 `Number()` 强转）；scale==0 走整数族回 number——达梦驱动把 INT 上报 NUMERIC，不判 scale 整数列全变 string。超 2^53-1 的整数仍是 `$oj$i64`/`$oj$u64` 十进制串，用 `toBigInt` |
+| jdbc 后端 `''` 读回不一定是 null（v0.1.141） | **驱动特定**：Oracle 系把 `''` 存成 NULL，达梦 8 实测**原样保留空串**——跨厂商代码别按任一口径写死，业务侧显式归一 |
+| jdbc 信封 DSN 里内嵌 `ENC[...]` 解不开 / 密码被当密文发给了驱动（v0.1.141） | `is_sealed` 要求**整串**密封：config 静态 DSN（裸 URL 或整条 `jdbc:{...}` 信封）整体 `oj secret seal` 成 `ENC[...]`；信封内嵌 `ENC[...]` 字段**不解密**。运行时 `db.client.register` 场景（无静态位可封）用信封 `"password":{"$env":"VAR"}` 降级 |
 | 用 `db.dialect()` 猜能力（`d === "mysql" ? A : B`） | 方言名是**开放集**（v0.1.88 起插件 `describe()` 声明什么就是什么），新方言接入后 `else` 分支会把错 SQL **静默**发给它（占位符/`ON DUPLICATE KEY` 全错，报错落在引擎侧）。能力问题**直接调用**并接 `OJ_DB_UNSUPPORTED`；确需方言特有 SQL 用白名单 + 未知方言 `throw`（api-manual「方言边界」/ 场景 45） |
 | `cargo xtask plugin <name>` 之后 `oj serve` 报 `plugin file not in plugins.lock.json: …` | 清单锁（v0.1.88）：`xtask plugin` 只拷单库、**不刷新** `plugins.lock.json`。新增/替换插件后跑 `cargo xtask build`（整体归置 + 重写锁）；部署时整体拷贝 `bin/`，禁止增量覆盖 |
 | `db.export` 重启后 taskId 报 not found | **有意语义**（非 bug）：id 内嵌 boot tag，跨重启一律 not found 不 failed——防把重启误读成 SQL 错。导出UI应在 not found 时引导重新发起，不是重试轮询 |
@@ -182,6 +193,7 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | 去重计数用 `distinct().all()` 拉行再 `.length` | **静默漏算**：顶层 select 未给 limit 隐式补 100、显式也被 clamp 到 max_limit（默认 1000）——总数超限就少算。用 `select([{fn:"count",distinct:true,field,as}])`（v0.1.82）：聚合一行返回，与 LIMIT 无关 |
 | 「清空整表」写裸 `db.exec("delete from t", [])` | 用 `db.table("t").truncate().run()`（v0.1.82）：命名式明示、可 grep。**租户表上只清当前租户的行**（守卫照常注入，清不出租户边界）——要整库清空在 `db.asSystem` 下执行；带 where 报 `truncate does not accept where` |
 | 卸载/巡检要枚举当前库的表，按方言分支 `information_schema`/`sqlite_master` | 用 `db.listTables(prefix?)`（v0.1.82）：三内置方言同口径（其他方言 `OJ_DB_UNSUPPORTED`）、前缀转义引擎做（绑定参数）、未登记 registry 的表也返回、按名排序。sqlite 内部表（`sqlite_*`）已排除 |
+| JDBC 后端想用 `db.dialect()` 判断真实厂商方言（恒 `"jdbc"`） | 用 `db.describe()`（v0.1.159）：`dialect` 仍 `"jdbc"`，但 `vendorCapabilities` 给出七方言矩阵（duckdb/snowflake/...）。**vendor 值仅作能力路由，绝不拼进 SQL 标识符**；七方言 `db.catalog`/`listTables` 仍受 known-dialect 门控，元数据摄取继续用 `db.query` + `information_schema` |
 | 按方言拼 `information_schema`/`pragma_*` 拿列/索引/外键 | 用 `db.listColumns`/`db.listIndexes`/`db.listForeignKeys`（v0.1.90）：三方言同构返回、`nativeType` 是方言原始声明文本（零归一化）、`origin` 统一为 `c`/`u`/`pk`、`name` 只有 sqlite 外键为 null。表名只经绑定参数，不内联 |
 | 把 `listColumns` 返回的列名回填 `db.table()` 构造器或拼进裸 SQL | **禁止**：内省是目录读，不是标识符白名单；构造器只认 `SchemaRegistry`（未登记表报 `unknown table`）。需要白名单走 schema.yaml |
 | 把 `listColumns/Indexes/ForeignKeys` 的空数组当成「查询出错」 | 空数组 = 当前账号在当前 schema 下**看不到该表**（不存在/无权限/在别的 schema 都归空数组），不报错不区分。要校验表名先用 `db.listTables(prefix)` |
@@ -211,7 +223,7 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | `axis("x")` 报 `unknown generic axis '<x>'` | 轴没装上（插件未加载/ABI 不匹配）或名字拼错——报错里的 available 列表即当前已注册泛型轴；确认插件在 `plugins:` 清单或扫描目录里 |
 | 打包发行版（deploy.sh / npm 启动器）启动报 `no auth plugin loaded`（插件文件齐全）或 `oj serve --daemon` 秒退 | v0.1.55 及更早：glibc 打包形态进程映像是 ld-linux，`current_exe()` 指向加载器，插件发现候选与 daemon re-exec 全部落空——升 v0.1.56+；临时绕法：显式 `OJ_PLUGINS_DIR` |
 | `oj serve --daemon` 报 `daemon child (pid N) exited during startup: …` | 子进程启动期失败（config / 证书 / 插件 / 端口任一环节），**真因即冒号后内容**——父进程已从「假成功」改为带因并非零退出，按报错修配置即可；若真因不可捕获（子进程被 kill -9 / 段错误），提示转 server logs 目录 |
-| 泛型轴插件撞名（插件作者） | 泛型轴名**避开 9 个保留名**（es/db/blob/bus/kv/auth/mq/mail/ldap）——撞名的泛型轴会被宿主按名字直接当成定型后端处理；同名泛型轴多插件提供 → 装配期 fail-fast |
+| 泛型轴插件撞名（插件作者） | 泛型轴名**避开 10 个保留名**（es/db/blob/bus/kv/auth/mq/mail/ldap/sheet）——撞名的泛型轴会被宿主按名字直接当成定型后端处理；**`sheet` 例外：generic 声明装配期整包拒载**（v0.1.152 保留名 fail-fast，见上）；同名泛型轴多插件提供 → 装配期 fail-fast |
 | `ldap.search` 报 size limit | 服务端返回上限（AD 默认 1000 条）——换 `axis("ldap").search_paged(base, { pageSize: 500 })` |
 | ldap 查询结果对不上 | `scope` 默认 `sub`（整棵子树）；只查下一层要显式 `scope: "one"`；`filter` 记得 RFC 4515 转义用户输入 |
 | `ldap:` 段改了不生效并报错双配置 | 同时写了顶层 `ldap:` 段与非空 `plugins.ldap` 透传——二选一（透传静默胜出，装配期报错拦截） |
@@ -222,6 +234,11 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | 插件 init 收到 `{}`（config key 段已配）（v0.1.54，插件作者） | 三级解析第 2 级：自报 `config: "key"` 的段**未配置就给 `{}`**（段可选是既有语义）——插件 init 必须容忍空 cfg 或自行 fail-fast，别假设段必在 |
 | 重编后的新插件在旧宿主上加载（插件作者） | 旧插件无需重编（`oj_plugin_axes` 缺失回落 per-axis dlsym）；但**新插件必须配新宿主**——旧 cdylib 换新宿主、或新 cdylib 配旧宿主都须 `cargo xtask build` 全量联编，勿混跑版本 |
 | WS 连上但收不到广播 | 订阅只在 WS 会话内有效（`bus.subscribe` 在 HTTP 路径报错）；release 下 URL 含版本段 |
+| `bus.subscribe(topic, { group })` 没分摊（每台都收到，v0.1.139） | group 只在 **kafka 臂**生效（同组跨实例分摊：一个事件恰一个实例处理）；进程内总线与 rabbitmq 臂（匿名排他队列天然广播）**忽略 group**——先 `await bus.kind()` 判型；另注意 kafka 臂显式 group 时 `auto.offset.reset=latest`（只收订阅之后的新事件，停机窗口内事件按设计丢弃），缺省组维持 earliest |
+| `ws.rooms_cluster: true` 启动被拒（v0.1.140） | 两道门禁缺一即拒：broker 必须是 kafka/rabbitmq（进程内 Bus / InMemoryKV 出不了实例）、kv 必须是 redis 插件——单实例部署**不应开此旗**；broker 是外置集群却没开时只 WARN |
+| `ws.close(3003)` 报错（v0.1.140） | 只放行 `1000` 与 `4000-4999` 应用保留区间（RFC 6455），协议保留码（1xxx/2xxx/3xxx）一律拒绝，reason ≤123 字节——表达「不可重试」语义用 4xxx（如 `4403`） |
+| `upgrade()` 钩子没拦住越权连接（v0.1.140） | `json.fail(status, msg)` 即拒绝握手（客户端拿到该 HTTP 状态，无 101）；`json.ok` 或**钩子缺席 = 放行**，返回值被忽略——钩子参数带 GET RequestInfo（query/headers/user），鉴权逻辑写这里，别指望 connection() 再补救（那时 101 已发） |
+| `roomState` 两客户端互踩（v0.1.140） | 房间态按连接键入：`ws.roomStateSet("room", "<connId>/cursor", pos)`（`<>` 内换自己的键），退出时 `ws.roomStateDel("room", "<connId>/cursor")`——裸键是共享 LWW 语义，会被别人覆盖 |
 | 改了 `ext_boot.js` 没生效 | 不做热重载，装配期已冻结 spec——必须重启进程 |
 | `ext_boot.js` 里 `await` 报 SyntaxError | 文件无 import/export，被 CJS 启发式包进非 async 函数——加一句 `export {};` |
 | fs 相对路径「找不到文件」 | 相对路径解析到 **fs.root** 之下（不是进程 cwd）——想读进程 cwd 的文件请用绝对路径，且绝对路径也必须在 root 内 |
@@ -266,11 +283,14 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | `server.reload_api: true` 改了 `db:`/`redis:`/`plugins:` 等后端段没即时换 | 这些是 `restart_pending`：热更**复用首代连接池与插件后端实例**，不重建后端——返回清单提示，实际生效要**重启进程**（`_system/config` 看 `restart_pending`） |
 | `server.reload_api: true` 改了 `server.port`/`host`/证书路径没生效 | `server` 段是 `kept_listener`：listener 永生，改了也下个进程才生效（`_system/config` 看 `kept_listener`） |
 | `POST {base}/_system/config` 报 403 | 未配 `auth:` 时只允许**回环**调用；远程调度走 Bearer 守卫须先配 `auth:` 段 |
+| 配了 `auth:` 的 DSN 模式下 superadmin 账号写 `_system/config` **恒 403**，读却正常（v0.2.2 显性化） | 写/触发门禁（PUT/DELETE/POST 全部形态含 `?revert`/`?rollback`/`?force=1`）判 superadmin 读的是 **JWT payload 顶层 `roles`**：签发没走 `jwt.sign` 的 `roles` 参数（如「roles 走 DB」口径）→ payload `roles` 空/**缺失**（缺键按 `[]` 解码，不 401）→ 恒 403。403 文案自带现值与期望（`token payload roles=[…], expected ["superadmin"] in JWT payload`），看到它就改签发侧，不必怀疑账号/守卫 |
+| `oj serve` 起站后数秒静默退出（exit 0，无停机日志），`nohup`/`--daemon`/setsid 全无效 | v0.2.0~v0.2.1 的 supervisor 主循环把「事件通道空闲」误判为「关闭」——空闲 >2s 即优雅停机（U11）。**v0.2.2 已修**：升级即可；同版本可在 stderr 看到任何停机分支的原因行（`oj: supervisor exiting: …`） |
 | `POST {base}/_system/config` 报 409 | 上一次热更还在跑（串行锁占用）——等上一次完成再发 |
 | `POST {base}/_system/config` 报 400 且 body 非空 | 该端点**只接受空 body**，改配置请直接改落盘文件再 POST 触发 |
 | 热装模块报 400 `platform module '…' must not be hot-installed`（v0.1.122） | 装的是 `platform.modules` 特权名——热装特权名 = 继承特权，被抢注拦截（零副作用）。特权模块由部署方放入 `platform.root` 后**重启**生效 |
 | 只改了 `dist/manifests.yaml`（没动 config.yaml），POST reload 却返回了新 `applied` | **特性不是 bug**（v0.1.122）：锁纳入变化检测，装/卸/升级模块免重启；`applied` 里 `+name@ver`/`-name@ver` 就是模块条目（升级成对 `-旧 +新`）。空锁 = 卸载全部（reload 放行；冷启动空锁仍 fail-fast） |
 | 改 `vars:` 段 POST reload 后新模块没读到新值 / 返回里 `vars` 出现在 `restart_pending`（v0.1.122 行为修正） | `vars`/`oidc`/`db_query`/`db_trace`/`ws` 是**冻结段**——旧版误标进 `applied`（实际从未热生效），现如实报 `restart_pending`，须**重启**生效。模块热装（锁）与 vars 热生效是两回事 |
+| 每装一个市场模块就重启一次 `oj serve`（v0.1.146 修） | 旧版把 `auth` 段**整段**报 `restart_pending`——安装器给新模块接线 `anonymous_paths` 后误判「须重启」。0.1.146 起 auth 键粒度：仅 `anonymous_paths` 变化归 `applied`（匿名清单随换代即时生效）；`jwt_secret`/`signing_method`/token 时长/`cookie` 任一变化仍整段 pending。新模块路由本就随 reload swap 即时生效（全量影子装配）——「装完必重启」是安装器对旧 pending 的误读，装器侧升级后即可免重启 |
 | `tenant.anonymous_paths` 命中却还是 401 | 它只豁免**缺租户头 400**，**不免 Bearer 验签**——免验签只能配 `auth.anonymous_paths`（v0.1.122 起命中即在前置管线短路、不再调守卫 verify；清单随换代即时生效） |
 | `auth.anonymous_paths` 配了 `/_system/**`、`/tasks/**` 启动失败 | 保留段黑名单（v0.1.122）：`_platform`/`_system`/`_lifecycle`/`tasks` 前缀下的匿名条目 fail-fast 拒装——平台保留面有自己的守卫，匿名豁免进不来；`auth` 段不设限（`/auth/login` 本就是业务匿名路由） |
 | `--module-root` 下 WS 路由 404 / 握手 401（v0.1.87） | WS 与 api.ts **同口径**：`src/wiki/api/ws.ts`（manifest 在 `src/wiki/api/`）→ `GET {base}/wiki/ws`，`api` 是模块根（布局分隔符）不是路由段；`anonymous_paths` 按守卫面写 `/wiki/ws`。release 仍带版本段（`…/wiki-0.1.0/ws`），与 dev 不同源。新增/删除 `ws.ts` 要重启。**唯一权威面是启动打印的 `ws: N mount(s)` 清单**——别从目录结构推 |
@@ -313,8 +333,10 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | `toBigInt` 抛 `not a safe integer` | 传进去的是已坍缩的 number（多为 `Number(...)` 的产物）——传 DB 原样给出的**十进制字符串** |
 | PG 报 `column "x" is of type bigint but expression is of type text` | 回写用了字符串——字符串是文本意图，整数要用 `toBigInt(...)`（PG 不做隐式转换；MySQL/SQLite 会转换但别依赖） |
 | 同一 SQL 混合参数类型后报 `invalid byte sequence for encoding "UTF8": 0x00` / `insufficient data left in message` | **v0.1.24 起平台自动按参数形态分缓存键，无需再规避**（PG 插件给 SQL 前置 `/*oj:<形态>*/` 签名；MySQL 无此问题）。若仍出现，检查 PG 插件是否随宿主重建 |
-| 多库项目只有 `default` 迁了 / 某库启动报 M004 | `oj migrate` 缺省只作用 `default`——命名库要 `oj migrate -c config.yaml -d dist --db <name>` 逐库各跑一遍（`test fixture` / `schema diff` 同旗标） |
-| `oj migrate --db X` 把别的模块的表也建进了 X | `--db` 是**整轮**目标库，不读模块级 `manifest.yaml` 的 `db:` 绑定（那只是运行期路由）——模块绑不同库时用 `--db X --module M` 逐组合跑（`scenarios.md` 场景 6） |
+| 多库项目只有 `default` 迁了 / 某库启动报 M004 | v0.1.142 起 `oj migrate` 按模块 `manifest.yaml` 的 `db:` 绑定逐组路由——**一条命令全覆盖**，命名库的模块要在 manifest 写 `db: <profile>`（绑定库未声明会 fail-fast 点名，不会静默回落 default） |
+| `--db "x" 无绑定模块（…只作用于 manifest.yaml db: 段绑定到该库的模块）` | v0.1.142 起 `--db` 是**过滤器**只跑绑定模块，不再是整轮目标库。报这个 = 没有任何模块 `db:` 绑定到 x（常见于只声明了库、忘了在 manifest 写绑定）；想全量跑就不带 `--db` |
+| 模块写了 `db:` 绑定、serve 启动（dev auto / release verify）却把迁移打到 default / verify 报 M004 | **已知缺口（v0.1.142）**：`server.migrate_on_start` 启动门禁与启动期 seed 重放尚不读 `db:` 绑定，只作用 default 库。serve 前先手动 `oj migrate -c config.yaml -d <dir>` 一次（它已按绑定路由）；启动门禁的绑定路由在后续版本跟进 |
+| `oj migrate --db X` 把别的模块的表也建进了 X | v0.1.141 及更早的 `--db` 是**整轮**目标库、不读 `db:` 绑定——**v0.1.142 起已修复**（过滤器语义），升级即可；老版本 workaround 是 `--db X --module M` 逐组合跑 |
 | 生产看 logs 看不到 SQL / 信封里没有 `_sql` | SQL 追踪 dev 默认开、release 默认关（`v0.1.51`）。生产要开就在 config 加 `db_trace.enabled: true`；dev 模式（无 `dist/manifests.yaml`）直接就有，看 `target="oj::sql"` 的日志或响应信封 `_sql` 字段 |
 | 追踪日志/画像里 `params` 是 `"3 params"` 看不到真实值 | `db_trace.redact_params` 默认 `true`（防密码/手机号泄漏）。本地排障关掉脱敏：`db_trace.redact_params: false`（值经 JSON 序列化）；**切勿在生产开明文** |
 | `db.sqlProfile()` 返回空对象 `{}` | 追踪未开启（release 默认 / `enabled:false`）——dev 模式或 `db_trace.enabled: true` 下才有数据；同一请求内调用，跨请求重置 |
@@ -325,6 +347,7 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | 回显二进制协议帧型变成 Text | `ws.send` 帧型由参数类型决定：Uint8Array → Binary(0x2)，string → Text(0x1)——别把字节 decode 成 string 再发 |
 | `import "#x"` 报「未找到模块根」 | 该文件不在模块内（`tests/` 用例、`src/tasks/` 任务池），或 `--api-path` 在 project root 之外——这些场景用相对路径（v0.1.18 别名锚点 = 向上最近的 `manifest.yaml`） |
 | `oj build` 报「别名 #/m/x 跨模块引用 M 未声明依赖」 | S008 门禁：`M/manifest.yaml` 补 `deps: { M: "^<版本>" }`，或把共享代码放进本模块（`#x` 无需声明） |
+| `oj build` / `oj build --check` 报「S009: api.ts 不可被 import」 | 某文件 import 了 `api.ts`（路由入口，相对/别名/`?query`/`#frag` 写法均拦）：**共享逻辑下沉至 `src/<module>/api/_shared/*.ts`，路由入口 `api.ts` 只导出 handler**；npm 裸包 `pkg/api` 不受此限（第三方包子路径） |
 | `oj build` 报「扩展名不会进产物」 | 本地导入目标是 `.js`/`.json`——产物只转译 `.ts`，改目标为 `.ts` 或内联 |
 | `.route = "_id_"` 没参数化（v0.1.27） | `.route` 值是 matchit 语法：`_name_` 在其中是**字面段**；参数写 `{name}`——`_name_` 是**目录**写法（dev/build 会对该形态打 warn） |
 | 请求 `/…/_aa_/…` 落进了参数路由（v0.1.27） | `_aa_` 目录转换后不再有静态 `_aa_` 路由；URL 里写 `_aa_` 会被 `{aa}` 当实参吃掉（实参值就是 `"_aa_"`）。`_shared` 无尾下划线不受影响 |
@@ -346,6 +369,8 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | `crypto.aesGcmEncrypt` 传 24 字节密钥报错 | 不支持 AES-192——密钥仅 16（AES-128）/32（AES-256）字节的 hex 或 base64；应用层加解密，密钥自管不进 config（v0.1.35） |
 | `crypto.verifyEd25519` 报 `verifyEd25519: key not hex/base64` | 公钥传了 base64url（含 `-`/`_`）或 PEM——只收 hex/base64 编码的 32 字节**原始** key（PEM/SPKI 不支持）；签名同理只收标准 base64（**base64url 不支持**）。格式错抛错、验签不过返回 `false`（v0.1.75） |
 | 特权模块运行时报 `NotCapable: module 'x' is not platform-privileged` | 部署形态陷阱：模块必须部署在 `platform.root` 下**且**该目录列为 `mounts[].api` 条目（归属与路由只能来自挂载 discover），再加 `platform.modules` 名单——三缺一都拿不到特权；`platform:` 段整个不配则报 `platform not configured`（fail-closed，v0.1.75） |
+| `kv.lock` 的 `unlock()`/`extend()` 返回 `false`（v0.1.138） | **租约已失（过期或被夺）——必须立即放弃所守护的工作**，不是「重试一次」。正确性不得依赖锁：压实/换快照类关键提交在提交点再 `kv.cas(代际键, expected, new)` 校验（kv CAS 失败则禁止一切后续写），锁只是吞吐优化。另注意：`unlock` 二次调用返回 `false` 是正常语义（token 已删），不是 bug |
+| 多实例部署用内存 KV 的 `kv.cas/setNX/getSet/lock` 做跨实例协调（v0.1.138） | 内存 KV（未配 `redis.default`）的原子原语与锁**进程本地**——多实例下 `kv.lock` 会**各自成功**（假单飞），压实类任务可能并发双跑写坏数据。跨实例协调必须配 `redis.default`（见 api-manual §13 限制表） |
 | `exec.run` 报 `NotCapable: … not authorized for exec` / `template mismatch` / `ambiguous` | **exec 授权 ≠ `platform.modules`**（两名单独立，只配一边拿不到另一边）：`platform.exec.<模块>.allow` 里要有匹配的 argv 模板——literal token 逐字相等、`${path:}`/`${raw:}` 占位符恰吸一 token、同一 argv 命中两条模板即歧义拒绝（v0.1.75） |
 | `exec.run` 里给子进程传相对路径就以为出不了 jail | cwd 钉在 fs.root 但**不构成隔离边界**——路径越界防线在 `${path:}` 占位符校验（`fs.root ∪ trusted_paths`），别把越出集合的路径交给子进程（v0.1.75） |
 | exec 子进程里 `argv[0]` 和模板首 token 不一致 | 预期：宿主侧把首 token 解析为**绝对路径**（"oj"→服务进程自身；其余 PATH 解析，Windows 裸名再按 `PATHEXT` 补 `.exe`/`.cmd`）再传给子进程；模板首 token 必须是裸名（路径分隔符直接拒）（v0.1.75） |
@@ -403,6 +428,10 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | 危险语句靠 `allow_dangerous: true` 一刀放开（G9，v0.1.99） | 加 `dangerous_confirm_token`：配 token 后即便 `allow_dangerous: true` / `enforce: off`，危险写仍须请求头 `x-oj-confirm` **逐字**匹配（前端「确认执行」弹窗的用武之地）；放行每条落 `DB_DANGEROUS_CONFIRM` 审计。token 只来自 config——运行期 `db.access.grant` 绕不过 |
 | `db.catalog("sequences")` 在 sqlite / `db.catalog("ddl","表")` 在 pg 报 `OJ_DB_UNSUPPORTED`（v0.1.100） | 刻意的：catalog 是 **kind × 方言能力矩阵**（sqlite 批 a 只有 views/ddl；pg 的表 DDL 无原生等价、仅视图定义）——**报错不静默回落**。矩阵见 db-guide §6；缺的能力等批 b 或走业务 handler |
 | 想用 `axis("mongo")` 直调管理面 connector（v0.1.100） | 调不到——`mgmt.axes` 收编的轴在装配期从 `axis()` 公开面**消失**（特权旁路封堵，防绕过双档 allow/审计/并发闸）。管理调用只走 `mgmt.call`；`readOnly` 是插件自报（宿主不可验证），connector 须第一方 |
+| 想用 `axis("predict")` 直调预测引擎（v0.1.145） | 调不到——`predict.axis` 与 `mgmt.axes` 同款收编：装配期从 `axis()` 公开面消失（报 `unknown generic axis 'predict'`），`ojInfo().generic_axes` 也不含。引擎只可经 `predict.run`（宿主三闸：dataScope fail-closed / consent 授权表 / timeout + ticket 契约；`OJ_PREDICT_SCOPE`/`OJ_PREDICT_CONSENT`/`OJ_PREDICT_ENGINE` 按闸分流）；租户数据出境走自建 `fetch` 外呼预测服务 = 绕过合规治理（无审计痕迹） |
+| `predict.run` 的 consent 不是交互式授权（v0.1.145） | `predict.policy.grants` 是**部署期静态表**（id + scopes + `not_after_ms` unix 毫秒，过期 fail-closed）——不是用户在线授权流；改授权 = 改 config 重启。dataScope 也是声明式：网关只校验「声明 ⊆ 白名单」，**不解析 PQL** 验证取数与声明一致（引擎契约自律）；`dataScope` 缺省/空 = 声明零触达、闸 1 恒过 |
+| 想取消在途预测 / 担心超时后引擎继续吃资源（阶段 3） | `predict.cancel({ticket})`（或裸字符串）：owner/tenant 门——跨主体抛 `OJ_PREDICT_FORBIDDEN`，未知票 `{cancelled:false}` 幂等，重复 cancel 仍 true。置位注册表后引擎迟到结果被丢弃（审计 `cancelled_late`）；超时分支宿主有界下发引擎 cancel（≤1s，审计 status=timeout 带 capabilityMissing）；引擎须按 `run.deadlineMs`（=`predict.serverTimeoutMs`，缺省回落 `timeout_ms`）自中断——这是宿主 cancel 外的 B 兜底。引擎未实现 cancel 记 capabilityMissing 靠 deadlineMs 兜底，不回归 |
+| 把 `predict` 写进 `mgmt.axes` 想「纳管」引擎（v0.1.145） | 启动即拒（装配期 fail-fast）——重叠会让引擎轴静默归 mgmt，`mgmt.call` 可零三闸（dataScope/consent/PREDICT 审计）触达引擎 = 合规旁路。修法：从 mgmt.axes 删掉，或改 `predict.axis` 换名。`predict.timeout_ms: 0` 同样装配期拒启（恒立即超时） |
 | `secret.seal` 报 `secret axis not configured`（v0.1.101） | 该装配没有任何密钥：配置 `secrets.private_key_path` / `OJ_SECRET_KEY`（私钥，open 必需）或 `secrets.public_key_path`（仅 seal）。报错是 fail-closed 设计，不会静默当明文用；见 db-guide §11.9 |
 | 拿 `secret.seal` 的密文判等 / 当查询条件（v0.1.101） | 不行——信封每次随机（临时密钥 + 随机 nonce），同一明文两次 seal 密文必然不同。要比对就先 `secret.open` 再比明文；等值检索存明文哈希列 |
 | `secret.open` 报 `no private key`（v0.1.101） | 该装配配了 `secrets.public_key_path`（seal-only）但没有私钥——解密权只在部署机。每次 open 落 `SECRET_OPEN` 审计（`audit.query({kind:"SECRET_OPEN"})` 可查） |
@@ -452,6 +481,65 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | rotate 完立刻用旧 bearer 再 rotate 报 409（v0.1.132） | 幂等护栏：同一 name 任意时刻至多一行 active，不要再换。旧 bearer 在**24h 宽限内**仍可过 jti 门（在途请求平滑），过期自动 40311——不是 bug。**v0.1.136 起宽限内的旧 bearer 调 `GET current` 也 40311**（被轮换凭据无权读出新令牌）——最新 token 以 rotate 响应为准立即回写共享存储；多实例拿到 409 就重读共享存储（rotator 已写入），不要拿旧票去刷 current |
 | 「先 SELECT 校验状态再 UPDATE 翻转」防并发（v0.1.133 rotate 竞态收口） | **防不住**：SELECT 与 UPDATE 之间无锁，两个并发请求都通过校验后各自 UPDATE+INSERT。并发栅栏必须做进**写语句**——条件 UPDATE（`WHERE … AND (status IS NULL OR status='active')`）按影响行数判胜负：行锁串行化后后到者命中 0 行 → 409，参考 `sample/src/system/service-token/rotate/api.ts` |
 | 给 rotate/current 端点发 scopes 豁免就当免认证（v0.1.132） | **不是**：豁免的只有 scopes 动词档位（read 档也要能自轮换）；jti 门照常——吊销的、宽限过期的旧 bearer 一律 40311 换不动（fail-closed） |
+| 拿 `sql.parse` 的 `lineage.sources` 当全量递归血缘用（v0.1.143 口径） | `lineage.sources` **单层口径不变**：只穿透一层 CTE / 派生子查询，链式 `b→a` 停在 `{table:"a"}` 不追到 `t1`；要递归到基表用 v0.1.159 新字段 `sourcesRecursive`（平行同序，`sources[].path` 带别名链如 `["b","a"]`）。自引用 CTE 抛 `lineage_cycle`、深度 >32 抛 `lineage_depth`，DAG 重复引用不误判环 |
+| `sql.parse` 对 DDL 返回空 columns/lineage、对多语句直接抛错（v0.1.143） | 契约：create/alter/drop 只出 tables（create_definitions 是 schema 定义非引用）；多语句（`;` 分隔）一次一句显式拒绝（`reason:"syntax"` + `statements` 计数）——批量 SQL 先按语句拆分再逐句解析 |
+| `sql.parse` 传 `pg`/`mssql` 以为没识别、或传 `duckdb` 报 dialect 错（v0.1.159 已改） | `pg→postgresql`、`mssql→transactsql` 是内置别名（返回 `dialect` 为归一后名）；**duckdb v0.1.159 起支持**：走 pg 兼容子集转写（标准 SELECT/CTE/JOIN、`::`/`ILIKE`、反引号→双引号），返回 `dialect:"duckdb"`；`QUALIFY`/`PIVOT`/`read_*()`/专有时间函数/集合 cast 抛 `unsupported_duckdb_syntax`（附 construct），**不静默降级**。方言缺失/未知仍抛 `reason:"dialect"` 且 `supported` 带全表，无魔法默认 |
+| ClickHouse jar 装上了却报 `No suitable driver`（v0.1.144） | **classifier 拿错了**：0.11.x 必须 `-all-dependencies`（内嵌 slf4j）；`-all` 不内嵌 slf4j，驱动类实例化即 `NoClassDefFoundError`，症状与没装 jar 一模一样——`cargo xtask jdbc-drivers` 已钉正确版本，手工下载照 `docs/devkit/plugins/jdbc.md` 分发矩阵 |
+| Kyuubi/Trino 连不上也报驱动问题（v0.1.144） | Kyuubi 必须 `kyuubi-hive-jdbc-shaded`（`org.apache.hive:hive-jdbc` thin 171KB 平面目录不可用）；Trino 周级发版 + JDK 基线 470 起提到 11——升级 pinned 版本先读 release notes 再重跑 `e2e_driver_smoke` 腿 |
+| DuckDB 大查询顶爆 JVM 堆（v0.1.144） | **全量内存无流式**：结果集全量物化，`db.stream` 对它只是分批搬运不省内存；约束冲突不回 SQLState（错误落 `internal` 兜底，按 message 判别）；内存库 `jdbc:duckdb:` 离线可用——七方言唯一零服务端可全链自测的方言 |
+| 一个 drivers 目录放多家驱动后行为诡异（v0.1.144） | 装载按文件名排序、共享一个 UCL、**同名不同版先到先得**——「一目录一版本」；随包三件套（自包含 shaded）可共处（实测），DM/金仓/Oracle 等非自包含驱动仍建议单部署单厂商 |
+| HeavyDB（OmniSci/MapD）驱动装不上（v0.1.144） | 上游 2026-05-27 官宣废弃，Maven 停在 2022 的 6.1.0 且是 thin jar（需 `-Pfatjar` 自构）——oj 只承诺通用连接 + 用户自备 jar，插件诊断方言族为 `heavydb`（旧前缀 mapd/omnisci 同臂识别） |
+| Trino `connect` 成功却连不上服务器（v0.1.144） | **懒连接**：Trino 驱动 connect 只建对象不开 TCP，不可达端点 connect 也成功，网络错误落在首个查询——健康探针至少补一刀 `select 1`，勿以 connect 成功为连通判据 |
+| jdbc 错误里找不到是哪家的库出错（v0.1.144） | 结构化错误信封 `data.vendor` 附方言族诊断名（postgresql/…/duckdb 七方言全表，URL 前缀识别、未知原样透出）——多 vendor 共处部署用它定位 |
+| blob.list 翻页漏项/重复 | **只按 `isTruncated` + token 翻页**，别用 `objects.length` 推断（sidecar 过滤会让页内条目少于 maxKeys）；枚举是弱一致——local 可能漏、s3 可能重也可能漏，建索引按 key upsert 去重（v0.1.147） |
+| blob.list token 换个后端就报错 | token 绑定（租户, 后端名）——跨后端/跨租户使用是参数错误（不是空页），篡改同罪（v0.1.147） |
+| local 后端 blob.url 带 opts 报 not_supported | local 的 `url()` 是**免鉴权直链**，不是按 TTL 生成的分享链接——先查 `urlCapabilities().returnsUnauthenticatedLink`，=true 改走宿主 `/blob/` 鉴权代理（v0.1.147） |
+| multipartComplete 收到 not_found 又不知道成没成功 | complete 后重试遇 `[blob.not_found]` = uploadId 已终结——**先查 `metadata` 确认对象是否已落**，别无限重试；abort 成功同理只代表「无未完成分片」（v0.1.147） |
+| 大文件按 uploadLimits.maxBytes 预检通过却被 413 | `maxBytes` 对 multipart 是**咨询值**（预签名直传不经宿主）；只有 `PUT {base}/blob/{key}` 直传路由有服务端硬顶（v0.1.147） |
+| blob.register 报 name_conflict / quota_exceeded | 动态名撞静态配置名或 `"default"` 保留名；单租户配额默认 20（`blob.max_dynamic_backends`）；租户启用时装配期强制 `tenant.require_signed_claim=true`；匿名请求恒拒（v0.1.147） |
+| deleteBatch 里有 key 明明不存在却 ok:true | 删除是**幂等**的（与 `blob.del` 一致）——不存在 = 成功；靠 `ok:false` 判断「删除前是否存在」不成立，用 `metadata`（v0.1.147） |
+| 中文/`%` key 写入后 list 拿到却读不到/删不掉 | v0.1.147 及之前 s3 后端 put/list 面与签名面编码口径分裂；**v0.1.148 起全部 blob API 统一用原始逻辑 key**——直接写中文/空格/`%`，勿自行 `encodeURIComponent`；旧双重编码物理对象不会被新口径解析到，重传即可（v0.1.148） |
+| 浏览器分片直传被 CSP / CORS / http 强制升级拦截 | 二选一：① 配 `server.content_security_policy.connect_src_append` 放行存储源（`upgrade_insecure_requests: false` 去升级指令）；② 改打同源代理 `PUT {base}/blob/{key}/part?uploadId=&partNumber=`（宿主预签并转发，回 `{etag}`；local 后端 501）（v0.1.148） |
+| `new Worker("./x.ts")` 写了扩展名，dev 好使 release 404 | worker spec **别写扩展名**：`new Worker("./convert-worker")`——loader 按 `.ts`→`.js` 候选探测，dev/release 双形态零改写；写了扩展名则**逐字解析**（`oj build` 只改写 import 语句 specifier、不改字符串字面量），release/dist 形态下 `"./x.ts"` 必 404（v0.1.149） |
+| 改了 worker 代码没生效 | worker 代码**钉死构造时刻**（`?v=<mtime>` 快照）：dev 热重载不波及已存 worker——重建 = **`new Worker`**（唯一入口，不自动补员）；`work:` 的 `idle_ttl_secs` 只回收空闲者，不等它救（v0.1.149） |
+| `w.post` 第二笔撞 busy，`try { w.post(...) }` 却抓不到 | busy 是 **Promise reject（异步）不是同步 throw**——必须 `await` + catch。处理深度 1：上一笔未落定再 post 即 busy，「见回包立刻下一笔」的串行消费不撞，两笔并发 post 必有一笔撞；按 kind=busy 有界重试或消费方自己排队（框架不排队）（v0.1.149） |
+| handler 抛错/超时了 `w.onerror` 却没触发 | onerror **只收死亡类**（oom/crashed/terminated）；handler/busy/overweight 走 post/recv 的 reject（信封 `{error:true,kind,message,data?}`，按 kind 分流：handler 可重试、budget/oom/crashed/terminated 须重建）（v0.1.149） |
+| 大 ArrayBuffer 过通道被拒 kind=overweight | 通道字节**双闸双向**：单条消息（载荷**与回包**同闸）超 `work.max_message_bytes`（默认 128MiB）、回报缓冲在途总字节超 `work.max_slab_bytes`（默认 256MiB）都落 overweight——分块走 `bytes`（Uint8Array/ArrayBuffer）或调大闸（v0.1.149） |
+| CI 里 `oj probe runtime` 退码非 0 不知道哪来的 | 退码契约冻结：**0=全过 / 1=任一 fail / 3=任一未豁免 skip / 2=用法错**（clap 参数错误、未知探针名、非法 `--format`）——CI 门禁直接按退码分流，勿解析 stdout 文案；`--format json` 单行、只按 `verdict` 分流（metrics 键不冻结）；skip 要放行须显式 `--allow-missing <probe>`（v0.1.149） |
+| serve/exec 里 `new Worker` 报 `worker plane not configured` | v0.1.150 起 Worker 面**已接线**：serve handler / `oj exec` / `oj test` 三形态都能 `new Worker`（v0.1.149 的「未接线」披露已解除），`work:` 配置段生效（`max_workers` 全局配额、`budget_ms` 缺省预算、消息/slab 双闸、`idle_ttl_secs` 空闲回收）；该错只剩裸嵌入式 Bridge（不经 `App::from_config`）或旧二进制会抛（v0.1.150） |
+| 裸 `require('buffer')` 拿到的是 npm 包还是 shim 不确定（v0.1.150） | **node_modules 优先**：项目装了同名包即命中包、全程未命中才回落 shim——装包前后同一段代码行为会变（`node:buffer` 前缀则恒走 shim，无歧义） |
+| 照抄 Node 全 API 用 shim，报 `node:<mod>.<name> is not in oj's shim surface (see probe-nodecompat)`（v0.1.150） | 预期白名单拒绝：shim 只承诺逐成员清单（`zlib.gzipSync`、`crypto.scrypt` 等直接 throw，含原型成员）——先看 api-manual §5 承诺表或跑 `oj probe runtime nodecompat`，缺的成员自己补等价实现 |
+| `import * as ns from 'node:zlib'` 后 `ns.gzipSync` 是 undefined 而不报错（v0.1.150） | ESM 命名空间对象**挂不了 Proxy**——冻结 throw 只在 require / default import 通道生效，命名空间通道读未承诺成员**静默 undefined、不抛**。诊断/探测未承诺成员走 `import z from 'node:zlib'` 或 `require('zlib')`；承诺成员两通道都可用（测试有意钉 `.default` 通道） |
+| 以为 shim 是完整 Node 内建移植（v0.1.150） | shim 是**薄壳**：`createHash`/`createHmac` 只有 md5/sha1/sha256，cipher 只有 aes-128/192/256-cbc 族 + rc4（**RC4-MD5 不在面**、gcm/ctr 不在面）；zlib 只有 raw deflate 两个 Sync 函数——cbc `update()` 只累积、运算在 `final()` 一次性做，别按流式分块语义用 |
+| worker 消息没超 max_message_bytes 却被拒 overweight（v0.1.150） | overweight 阈值 = **`min(max_message_bytes, 生效堆/2)`**（heap 50% 前置闸，**只作用于投递口 `w.post`**；回包向仍按 `max_message_bytes` 单闸）——生效堆 = `heapLimitBytes` 或缺省 `server.js_heap_limit_bytes`，**调小堆会同步收紧投递闸**（如 64MiB 堆 → 32MiB 闸）；缺省 256MiB/128MiB 下行为不变 |
+| worker terminate 后重建，旧句柄 `post` 报 `unknown worker handle`（v0.1.154） | 句柄**一次性**：重建（`new Worker`）时框架按死亡门禁 reap 死句柄条目（池化 runtime 不复读累积）——terminate→重建之间旧句柄仍报 `kind=terminated`（Minor#5 不变），重建后旧句柄即失效：死亡重建模式一律换新句柄（照抄场景 91） |
+| 任务 `export const budgetMs = 0` 看着声明了却没生效 / `new Worker` 或 `post` opts 传 `budgetMs: 0` 首跑即死 / `post` opts 传 `budgetMs: 0.5` 报「message not serializable (circular?)」（v0.1.154） | 声明面只认**正整数**，`=0` 当缺失处理（0ms 看门狗曾把任务首跑永久打进 Failed、日志误导「loop_body timeout (0ms)」）；Worker 构造与 `post` 的 `budgetMs: 0` 同样**回落缺省预算**（v0.1.159 评审修复，不再武装 0ms 看门狗秒杀 worker）；post opts 非整数在胶水层回落 Worker 缺省预算，不再误标 circular |
+| shim 拿不到/拿错时的探针口（v0.1.150） | `oj probe runtime nodecompat` 裸跑验收承诺面（官方测试向量：MD5/SHA/HMAC/PBKDF2/AES-CBC/RC4/zlib）+ 未承诺成员 throw 文案 + 裸名回落与 node_modules 优先——CI 可直接当 shim 门禁；`worker` 探针现六腿（补 OOM 回收 / 主 loop 延迟 < 500ms 两腿） |
+| 几十 MB 级大件 `blob.get`/`readRange` 一口吞（或一把 `put` 塞进堆） | 大件走**分块循环**（v0.1.151 chunk 通道）：写侧 `blob.putStreamOpen` → 逐笔 `putStreamChunk`（**每笔 ≤ 8MiB**，超限抛 `blob put_stream_chunk: chunk exceeds 8MiB limit`）→ `putStreamFinish`；读侧 `readRange` 按块（4MiB 起步）滚动——逐块过手任意时刻堆里只有一块在飞，`probe-channel` 用 48MiB 往返在 128MiB 堆预算内验证堆闸不触发（v0.1.151） |
+| 想用 `readChunks`/`writeChunks` helper 却 import 不到 | **不用 import**——v0.1.152 起 helper 是 **blob global 方法**（`blob.writeChunks(key, chunks, opts?)` / `blob.readChunks(key, opts?)`，handler/worker 通用；v0.1.151 的 lazy 内嵌通道仅探针可达，**已接线解除**）。仍是 **async** 形态（`for await (const blk of blob.readChunks(key))` 消费；`writeChunks` 接受同步/异步 iterable，async function* 产块）；helper 固定走 **default 后端面**——命名实例（`blob("s3")`）直用 putStream 族 + readRange 写同款循环（骨架照抄场景 89）；语义由 `probe-channel` 探针钉住（v0.1.151） |
+| wasm 大线性内存没触发 `js heap limit exceeded` 以为没事 | V8 heap guard **只盯 JS 堆**，`WebAssembly.Memory` 的 backing store 不在其中——`Memory({initial:N}).grow(N)` 多大的线性内存都不触发堆闸（堆闸只拦得住 JS 侧搬运的字节）；页数预算自己管，`--wasm-max-mem-pages` 进程级 flag 登记为边界不启用；装载/线性内存面由 `oj probe runtime wasm` 验收（v0.1.151） |
+| `pbkdf2Sync` 派生超长 key 抛 `pbkdf2: keylen exceeds 1MiB limit` | keylen 上限 **1 MiB**（排除式 `>`，恰好 1 MiB 放行）——单笔派生大分配防线（v0.1.151）；需要更多派生材料分段派生再拼接（v0.1.151） |
+| 插件装不上，报 `axis 'sheet' is provided both by typed slot ('…') and generic declaration`（v0.1.156） | sheet 分发已落**泛型轴通道**（docs/19 S1）：typed SheetVtable 槽（探测面，无 JS 分发）与 `generic(sheet)` 声明**互斥**——同现装配期整包拒载，二选一即可；两个 generic `sheet` 提供者仍受单提供者规则拒（v0.1.54 原口径） |
+| handler 里 `sheet.*` 抛 `unknown generic axis 'sheet' (available: […])`（v0.1.156） | sheet 轴插件缺位/未启用——装载 `generic(sheet)` 插件即通；fail loud 同旧桩哲学（属性**访问**不抛，调用才抛）；args 顶层 `Uint8Array`/`ArrayBuffer` 自动 base64（浅层；响应侧自行 `atob` 还原），内联 JSON 上限 256KiB（超限 `payload_too_large`），大件走 blob 键；op 词表 19 个见 api-manual §6「sheet 轴」 |
+| `chrome.evaluate` reject `chrome: no Chrome/Chromium found (set chrome.path or CHROME_PATH)`（v0.1.153） | 机器上没找到 Chrome：`chrome.path` 未配、`CHROME_PATH` 未设、平台候选也不在——配 `chrome.path` 或装 Chrome；**段缺省也会自动探测系统 Chrome**（不是「没配 `chrome:` 段就用不了」） |
+| 改了 `chrome:` / `work:` 段没生效（v0.1.153 / v0.1.159） | ChromeManager 与 WorkerManager 都是**进程级单例、配置以首次装配为准**：热更沿用同一实例（profile/会话跨代存活）——热更接口将两段如实报入 `restart_pending`（v0.1.159 前 `chrome:` 漏进顶层 diff 清单、`work:` 误标 `applied`），段变更须**重启进程**；profile 目录 `<config_dir>/.oj-chrome/p<pid>/` 可整目录删除按需重建（派生数据；Windows 无进程探活，框架不跨 pid 清扫以防误删活 profile） |
+| `chrome.*` 多实例需求（v0.1.153） | JS 面**单实例语义**：原语隐式作用于当前活跃实例（无实例懒启动 + 复用，崩溃自动退避重拉）；`maxInstances > 1` 的分派**只经 Rust API**（`ChromeManager::launch` 显式拿实例 id），JS 面不做实例选择 |
+| CI 无 Chrome 机器上 `oj probe runtime` 退码 3 以为坏了（v0.1.153） | **skip≠fail**：`cdp` 探针（第七探针）在机器找不到 Chrome 时落 **skip verdict、绝不 fail**——这是契约；未豁免的 skip 触发退出码 3，CI 门禁传 `--allow-missing cdp` 后退 0（skip 结果仍如实呈现）；有 Chrome 的机器上跑五腿全检（launch/navigate/evaluate/脚本开关/PDF） |
+| 容器/root 里 Chrome 起不来（v0.1.153） | **sandbox 默认保留**：默认参数**不含** `--no-sandbox`——root/无 namespace 容器里 spawn 会失败；要跑就在 `chrome.args` **显式声明** `["--no-sandbox"]`（自知风险；args 附加在后、重复 flag 后者胜） |
+| `chrome.printToPDF` 报 `chrome: payload exceeds 256MiB limit`（v0.1.153） | 产物体积闸：printToPDF 输出 > **256MiB** 拒（evaluate 返回 > 10MiB 同款闸，文案 `chrome: payload exceeds <n>MiB limit` n=闸值）——PDF 大多在 `printBackground`/页面规模，分页渲染或调小页面再拼；闸值不随 config 可调（代码冻结） |
+| `printToPDF({ format: "A4" })` 出来的不是 A4（v0.1.153） | **`format` 不是 CDP 参数**（Puppeteer 层字段）——opts 原样透传 `Page.printToPDF`，Chrome 静默忽略落默认 Letter：用英寸 `paperWidth: 8.27, paperHeight: 11.69`，或 `preferCSSPageSize: true` 跟随页面 `@page` |
+| 并发 `chrome.printToPDF` 产出串页/内容张冠李戴（v0.1.153） | **chrome.* 无内置排队**——并发调用隐式作用于同一活跃实例的同一 tab，navigate/evaluate/printToPDF 交错执行即串页出**错误结果**（不是排队而是坏产出）：消费方必须单飞（常驻 Worker 单发派发，pdfium 单飞模式即此）；多实例分派只经 Rust API |
+| blob 全部细节（配置/动态注册/分片/预签名/错误码表/MinIO 配方） | 已收敛进独立单册 `blob-guide.md`（随 devkit 发布）——本表只留高频陷阱，逐 API 语义以其为准（v0.1.147） |
+| `vector.createCollection` 报 `OJ_VECTOR_SCOPE`（v0.1.159） | collection 名走 `vector.collections` 白名单（**精确串、区分大小写**），空白名单 = 一切被拒（fail-closed）；collection 名只做匹配、绝不拼进 SQL 标识符 |
+| `vector` 维度/数量/metric 越界报 `OJ_VECTOR_DIM`（v0.1.159） | dimension ∈ [1, maxDimension]、`upsert` 数量 ∈ [1, maxVectors]、metric ∈ cosine\|l2\|ip——fail-loud 不裁剪；写入/检索向量维度须等于建集合维度（后端校验），不静默补齐 |
+| 想绕过网关 `axis("vector")` 直连后端（v0.1.159） | 后端轴经 `vector.axis` **收编**出 `axis()`（`axis("vector")` 报 unknown，`ojInfo().generic_axes` 不含）——只可经 `vector.*` 网关触达；后端缺席报 `OJ_VECTOR` 不静默降级 |
+| `vector.migrate` 想当场拿到重建完的索引（v0.1.159） | migrate 返 `{ticket}` 立即交付（不占宿主超时窗口），长任务由插件异步跑；须 `await vector.progress(ticket)` 轮询到 `state:"done"`（pending→running→done\|failed）；未知票 fail-closed。reembed 跨数据重嵌入在 JS handler 侧编排 |
+| `jobs.acquire` 报 `OJ_JOB_DB`（v0.1.159） | DB 是租约/审计信任根，须在 `config.db` 配 `default`——无库或 DB 故障 fail-fast，绝不静默退化成单机假单飞（内存互斥多实例各自成功 = 数据损坏级错误）；KV CAS 仅单机/无 DB 降级快路径 |
+| 模块 job 副作用前没做 `jobs.check`（v0.1.159） | fencing token 持久单调，但租约过期即可能被别的实例接手重放——**每次副作用前必 `check({...,fence}).valid`**，过期令牌拒写（落 `JOB_FENCED_REJECT` 审计）。「至多一次 + 可恢复」≠ 恰好一次，业务仍须幂等键；长任务周期 `jobs.renew` 续期 |
+| 把 `overlap` 当并发开关 / `release` 报 `released:true` 就以为只跑一次（v0.1.159） | `overlap=skip` = 第二实例记 `JOB_SKIPPED` 跳过；`queue` = 入 `oj_job_queue` 等首轮 `release` 提升（预留 30s 租约 + 新 fence + 落 `JOB_PROMOTED`，队列满 10000 报 `OJ_JOB_CAPACITY`）。`released:true` 仅表示本次确实释放，不代表全局恰好执行一次 |
+| `overlap: "queue"` 拿到 `{queued:true}` 后直接 return，排队任务再没跑（v0.1.159） | 跨进程没有自动回调——被提升方须在同一 `owner` 下**轮询 `jobs.acquire`**（建议在 <30s 的截止窗口内每 200ms 一次，可照抄场景「jobs ②」），领到与 `release` 配发一致的 `fence` 后再 `check` → 执行 → `release`；超期未领租约自动回收 |
+| 模块 `jobs:` 配了 `timeoutMs` 但挂死任务没被切断（v0.1.159） | 现作为 cron 一次性执行的看门狗预算接入运行期（默认 600000ms），超时 terminate isolate 并把任务标 Failed；别再当成仅供 S010 校验的声明字段 |
+| 站点 `crontab.yaml` 与模块 `jobs:` 给同一 job 起名（v0.1.159） | 启动 fail-fast——站点 cron 是单机权威（`resume` 闸），模块 jobs 每实例投递 + DB 租约去重，语义不同不可同名；模块 `jobs:` 由 S010 静态校验（cron 5 段 / handler 模块内存在 / overlap·tenantScope 枚举 / timeoutMs>0） |
 
 ## 手册
 

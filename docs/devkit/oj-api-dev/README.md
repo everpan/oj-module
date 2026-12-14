@@ -8,11 +8,13 @@
 
 | 文件 | 用途 |
 |---|---|
-| `api-manual.md` | 完备开发手册（14 章；§14 MCP 与 JSON-RPC——agent 接入，v0.1.110）：模块开发、全局对象 API（含 §6 命名 MQ 客户端 Kafka/RabbitMQ 与长任务池、**池化任务与 cron（v0.1.28）**、**邮件投递 `Mail`/`mail`**、**LDAP 目录与鉴证（v0.1.28）**、**部署期常量 `vars`（v0.1.25）**、静态站点与 per-route meta、大整数与 i64、3xx 重定向原语 `json.redirect`（v0.1.26）、`_name_` 目录段（v0.1.27）、多静态站点（v0.1.27）、**嵌套 handler 组 + 组级 `.route`（v0.1.64；非动词键挂子组、动词/子组判别红线、handler 链派发）**、**WS 房间原语 `ws.join`/`broadcast`/`roomSize`（v0.1.30）**、**blob 上传直传 `blob.uploadUrl` + `PUT {base}/blob/{key}` 路由 + Range 206（v0.1.30）**、**`atob`/`btoa`/`crypto.getRandomValues` wasm 胶水面（v0.1.30）**、ext_boot.js 运行时扩展）、鉴权租户（含 **cookie 会话 + CSRF 双提交 + WS 握手守卫（v0.1.30）**）、测试、配置（含 **`route_timeouts`/`blob_upload_max_bytes`/`response_headers`（v0.1.30）**、**凭据密封 `secrets:` 段与 `oj secret keygen/seal/open`（v0.1.33；X25519 信封，v1 RSA 已移除）、**远程 dist 挂载 `mounts[].api` URL + sha256 完整性锚（v0.1.77）**、**`oj build --bundle`（v0.1.77）****、**资源根 key 多源选择 `--redis/--blob/--es/--broker/--kafka/--rabbit`（v0.1.34；`es`/`broker` 配置段放宽为命名 map，单对象写法兼容）**、**流式响应 / SSE（`json.stream`/`json.sse`，v0.1.35；绕过信封、心跳保活）、CORS（`server.cors` 段，v0.1.35；`credentials` 需显式 `origins`）、应用层 AES-GCM（`crypto.aesGcmEncrypt`/`aesGcmDecrypt`，v0.1.35；仅 AES-128/256）**、**流式查询 `db.stream`（v0.1.37；逐行拉取大结果集，回调 `onRow` + 异步迭代器两种形态、`AbortSignal` 取消；v0.1.38 起第一方 db 插件真流式，第三方插件没有逐行能力时静默回落全量）**、**multipart 大文件流式落 blob（v0.1.38；`http.files[i].key`/`.url`，`http.file(i)` 仅小文件）**、构建发布（含 `oj exec`（v0.1.29；内联代码 `-e/--code` 与交互式 `--repl` v0.1.50；v0.1.60 无需 config 静默回落 + `-e`/REPL 单表达式回显））、**SQL 执行追踪与 dev 信封 `_sql` / `db.sqlProfile()`（v0.1.51；dev 默认开、参数脱敏）、**本地文件 `fs.*`（v0.1.53；jail 到 `fs.root`，未配置/越界抛 `NotCapable`，无 fd 流式）**、**外部命令执行 `exec.run`（v0.1.75；`platform.exec` argv 模板白名单 + 路径占位符校验，无 shell，缺省全 deny）+ 流式形态 `exec.spawn` 句柄 / `exec.run` 回调（v0.1.78）**、运维、安全红线、**目录自省 `db.listTables` / 整表清空 `truncate` / `count(distinct)`（v0.1.82）**、**`fromSelect().orIgnore()` 三方言闭环（v0.1.128；v0.1.82 的 sqlite 构造期限制移除，sqlite `INSERT OR IGNORE` / mysql `INSERT IGNORE` / pg `ON CONFLICT DO NOTHING` 按形态 × 方言分派）**、**结构化数据库错误面 `e.code`/`e.retryable`/`e.sessionDisposition`/`e.data` 与方言能力边界（v0.1.88；ABI 12，开放方言名 + 能力位，插件 `describe()` 协商）**、**库级访问控制 `db_access:` 段 + `db.allowed()` 自省（v0.1.89；库级授权 / 风险分类 / 只读位 / 危险写门 / `max_rows` 限额；默认 off 零行为变化）**、**动态数据源登记的实例化能力 `db.client.register`（L4 v0.1.92；框架只提供实例化、持久化由应用侧负责）**、**方言读侧解码扩展（v0.1.94；mysql `DECIMAL`/时间/`JSON`/`BIT` 与 PG `numeric`/时间/`json(b)`/`uuid`/一维数组直接可读，新增类型只读）**、**跨请求事务会话 `db.session`（v0.1.95；id 即凭据、默认关、与 `db.tx` 互斥、host 回收）**、**未解码类型降级契约（v0.1.111，REQ-07a）：`$<type>:<base64>` 前缀标量 + `X-OJ-Degraded` 响应头 + `exportStatus.degraded`（权威判定面是清单不是前缀；PG 落地、MySQL GEOMETRY 维持报错；db-guide §10.6 契约小节）**、**入站传输 h2c（HTTP/2 prior knowledge，v0.1.118；明文端口与 HTTP/1.1 同端口共存、无 `Upgrade: h2c` 路径、WS 握手仍走 1.1——§13 限制表 + 第 4 章 ws.ts 注）**、**静态压缩缓存目录分层（v0.1.119；缓存文件按 `<键前 2 hex>/` 子目录落盘、旧版平铺文件启动时自动迁入，配置与语义不变——配置 `static` 行）**、**mysql 两步取 id 钉同连接（v0.1.120；`returning(['id'])` 池路径自动包短事务、事务外也安全，无需再包 `db.tx`——db-guide §7）**、**机器人凭据三件套（v0.1.130；§8 jwt.sign claims 平铺+ttl_secs 90d 钳、§14 机器人凭据小节：svc 三档 scopes 三面同规则 / jti 吊销 30s TTL / obo 换签 40310-40313 错误码表 / `act_mask_destructive` 代操作遮蔽 / isError `[code=<n>]` 前缀冻结）**、**svc 凭据自动轮换（R6，v0.1.132；§14 小节：rotate/current 自认证端点、24h 宽限 + grace_until 自动移出、scopes 豁免 jti 门照常、幂等护栏 409 + 条件 UPDATE 并发栅栏（不产生两行 active）、明文落库暴露面收紧（整表即凭据，导出/备份按凭据物料管控）、新 jti miss 穿透即时可见 + 伪造 jti 全局 2s 负缓存窗（v0.1.136 点查化：窗内 miss 走 PK 点查、并发 miss 单飞；吊销仍 ≤30s）、/current 只认当前 active bearer（v0.1.136，宽限旧 bearer 40311）、范围外声明）**、obo 40311 同步点查（v0.1.137；revoke 立即生效，不受 admit 30s 吊销缓存影响——该缓存只滞后 /mcp、/rpc 直连面）****、**MCP 工具分组与检索路由（v0.1.134；§14「工具分组与检索路由」：`server.mcp.expose` 三态——grouped 在 `_meta` 扩展位带分组面 / routed 只回 `oj_search_tools`+`oj_list_groups` 元工具（call 面直呼不变、防探测同形状、命中率日志、no-store；`oj_` 保留名启动 fail-fast——v0.1.135 起收窄为**精确名**判定：只拦 `oj_search_tools`/`oj_list_groups` 两个元工具名，前缀本身不再有特殊含义（模块名 oj 开头如 `oj-market` 合法），且扫描先经 `server.mcp.modules` 白名单裁剪；线路 A `oj mcp --expose` 同形、共享一致性向量）**、**进程内 dispatch `bridge.call`（v0.1.131；§6「bridge」节：代理/编排 handler 进程内转发直达 `{base}/mcp`，隔离内部分发池不占公共槽——fetch 回环并发 ≥ pool_size 全池挂死；深度 1 护栏 503、内部池禁 loopback fetch、非流式 64 MiB/30s 缓冲（v0.1.136 请求体同限 64 MiB + 保留端点 405/Allow + HEAD 空体）、`oj test` 同样可用（真管线；裸嵌入式 Bridge 才抛 `dispatch not available`）、配置 `server.dispatch_pool_size`）** |
-| `scenarios.md` | **场景速查（照抄就能跑）**：公开分享页按租户读数据（`db.asTenant`）、SPA 深链回落与每页 meta、静态+动态 meta handler、`oj test` 测试库隔离、LIMIT 分页陷阱、匿名路径通配形态、多库项目按库迁移与对账（`--db`）、雪花 id 生成/精确回写、302 到 blob 预签名 URL、路径参数路由 `_name_` vs `.route`、池化长任务 + cron（v0.1.28）、`oj exec` 数据修复（v0.1.29）、**大文件直传绕开 10MB/30s（v0.1.30）**、**cookie 会话 + CSRF + WS 握手守卫（v0.1.30）**、**WS 房间广播/presence（v0.1.30）**、**`exports`/pnpm 包解析约定（v0.1.30）**、**wasm 引擎包兼容性清单（v0.1.30）**、**流式响应 / SSE（v0.1.35）**、**前端跨域 CORS（v0.1.35）**、**应用层 AES-GCM（v0.1.35）**、**大表流式导出 `db.stream`（v0.1.37）**、**multipart 大文件流式落 blob（v0.1.38）**、**`oj exec` 内联代码与 REPL（v0.1.50；v0.1.60 无需 config + 单表达式回显）**、**SQL 执行追踪与 `db.sqlProfile()`（v0.1.51）**、**handler 读写本地文件 `fs`（v0.1.53）**、**新增登录来源：HTTP 表单 / CAS SSO（场景 28，含 JIT 建号与匿名路径）**、**引擎原生全文检索 `_shared/search`（场景 29）**、**内容版本化 CAS 修订/diff/回滚 `_shared/versions`（场景 30）**、**一个文件多个同动词端点：嵌套 handler 组 + 组级 `.route`（场景 31，v0.1.64）**、**特权模块受控挂载 + tar 解压安全落位（场景 33/34，v0.1.75；platform 段 + `exec.run` 三步范式）+ exec 流式形态：`exec.spawn` 句柄 / `exec.run` 回调，实时日志 + 中途 kill（场景 39/40，v0.1.78）**、**按模块版本观测打点与兼容分支 `http.module`（场景 36，v0.1.76；只读模块身份）**、**模块卸载清理与整表清空：`db.listTables` / `truncate` / `count distinct` + 构造器分页工厂（场景 42，v0.1.82）**、**数据库错误分流与有界重试（场景 44，v0.1.88；`e.code` 分类 / 幂等冲突 / 只重试 `retryable`）**、**给库上访问控制：只读库 / 谁可以访问哪个库 / 定时任务授权 / `db.allowed()` 库选择器（场景 46，v0.1.89）**、**运行期动态登记数据源 + 应用侧持久化配方（场景 42，v0.1.91 / 实例化 L4 v0.1.92）**、**读写十进制/时间/JSON/UUID/数组列（场景 48，v0.1.94；读免 cast、写须 `?::type`、`42804` 排障）**、**多步表单跨请求事务 `db.session`（场景 49，v0.1.95；id 存取 + 提交/回滚 + 常见坑）**、**跨请求取消长导出 `db.cancel`（场景 50，v0.1.96；executionId 存取 + 幂等取消 + 发起方观感）**、**慢查询护栏与结果集大小闸：语句级超时 + `max_result_bytes` + `it.info()`（场景 53，v0.1.103）**、**任务式导出大表 `db.export` 三件 + blob 产物 TTL（场景 54，v0.1.104）**、**库/schema 层对象树 `listSchemas`/`listDatabases`/`forSchema`（场景 55，v0.1.105）**、**跨方言执行计划归一 `db.explain`：统一计划树 + 绑定参数 + 护栏先行（场景 56，v0.1.108；pg/mysql，sqlite 结构化报错）****、**DDL 生成：正向 `catalog("ddl")` 取源码 + 反向 `db.ddlDiff` 出 ALTER 集（场景 57，v0.1.109；缺省维度=不参与/空数组=DROP 全量，pg/mysql，sqlite 结构化报错）**、**给 agent 开接口：MCP 双线路（serve 内建 `{base}/mcp` 自动反映 + `oj mcp` 离线生成 stdio server）与裸 JSON-RPC `{base}/rpc`（场景 58，v0.1.110；tool 名=净化 operationId、白名单 fail-closed、isError 映射、OJ_BASE/OJ_TOKEN/OJ_TENANT）**、**读含未解码类型列的表：降级清单消费（`X-OJ-Degraded` 头 / `exportStatus.degraded`）+ base64 解码（场景 59，v0.1.111）**、**改列名不动数据 `previousName` 产 `RENAME COLUMN` + 结构 diff 的 `warnings`/`renamed` 消费 + 跨 schema 定向 `schema` 段（场景 60/61，v0.1.112）**、**数据库会话排障 `catalog("processlist"/"users"/"roles"/"triggers")`（场景 62，v0.1.112；全实例语义拒 scope，truncated 信令）**、**建表保真 `partitionBy`/`options` 与 catalog 逆运算（场景 63，v0.1.113；MySQL 分区 DDL 须 raw 重放）**、**非表对象建改 `objectType` 扩 view/index/sequence/routine/trigger（场景 64，v0.1.113）**、**表改名 `previousName` 表级 `RENAME TO`（场景 65，v0.1.113）**、**非流式长查询取消按钮 `onOpen` + `db.cancel` 池执行（场景 66，v0.1.114）**、**大导出实时进度条 `db.stream` 的 `onProgress`（场景 67，v0.1.114）**、**CSV 批量导入 + 取消按钮组合 `db.import` 三件（场景 68，v0.1.115；blob 流式读/多值 INSERT 批事务/import_under_guard 守卫矩阵/sqlite 全单事务特例）**、**零配置静态站优化：压缩 + 两档缓存 + HEAD 探针（场景 69，v0.1.116）**、**直连 HTTP/2（h2c）验证与客户端要点（场景 70，v0.1.118；`curl --http2-prior-knowledge` / `node:http2`、升级式客户端回落 1.1、WS 须 1.1）**、**企微机器人端到端：回调→MsgId 去重→obo 换签→MCP 工具→中文回复 + 运营配置清单与指标口径登记（场景 75，v0.1.130；40310-40313 分流、401 重换签一次、act_mask 遮蔽）**、**进程内代理转发：`bridge.call` 直达 `/api/mcp`（场景 76，v0.1.131；R7 死锁背景、隔离内部分发池、深度 1 护栏、非流式限制、并发验收口径）**、**工具上百后的 MCP 折叠与检索——expose 三态（场景 78，v0.1.134；grouped _meta 折叠 / routed 检索两步走 / 防探测口径 / 命中率日志）**、**svc bearer 自动轮换：零 admin 续命 90d 凭据（场景 77，v0.1.132 R6；惰性自愈轮换接法、24h 宽限语义、409 幂等护栏、跨重启恢复、验证口径；v0.1.136 /current 只认 active bearer + 409 重读共享存储 + admin 同名再 POST 驱旧恰一行 active）**——每篇给「配置 + 代码 + 验证 + 常见坑」 |
-| `SKILL.md` | Claude Code 等 agent 的 skill 入口：工作流、红线、checklist、陷阱速查，按章节号引用手册。v0.1.130 增机器人凭据九行（两道门 401/403 之分、jti 30s TTL 窗口、scopes 不约束换签面、claims 平铺、按 code 分流、`[code=]` 前缀断言、WS/线路 A 排除）；v0.1.131 增进程内 dispatch 三行（代理转发勿用 fetch 回环、深度 1 护栏与非流式限制、非 serve 形态不可用）；v0.1.132 增 R6 轮换三行（临期/40311 走 rotate·current、宽限内旧 bearer 再 rotate 是 409、scopes 豁免不等于免 jti 门）；v0.1.135 增保留名收窄一行（0.1.134 上 oj 开头模块起站报 reserved prefix → 升级 ≥0.1.135；卡在 0.1.134 只有关 `server.mcp.enabled` 或改模块名，白名单不豁免）+ 两线一致三行（codegen 现固化 `server.mcp.modules` 白名单、空 query 拉平全目录已拒、shim 元工具名单 META 单源派生）；v0.1.136 增三行（/current 只认 active bearer 宽限旧票 40311、409 后重读共享存储勿拿旧票刷 current、bridge.call 请求体 64 MiB 封顶 + 保留端点 405/Allow） |
+| `api-manual.md` | **完备开发手册（14 章）**：模块开发、全局对象 API（json / http / db / kv / blob / bus / mq / es / Mail / ldap / tasks / vars / Worker / bridge 等）、鉴权租户、测试、配置、构建发布（`oj exec`）、运维、安全红线、§13 错误与限制表、§14 MCP 与 JSON-RPC。第一方插件的部署/配置/引擎契约统一收在 [`plugins/`](plugins/README.md)，手册内仅保留 JS 调用契约并交叉引用。 |
+| `plugins/` | **第一方插件文档索引**（v0.1.159 由 `docs/plugins/` 迁入并补齐）：12 个第一方 crate（mysql / postgres / jdbc / kv-redis / blob-s3 / bus-kafka / bus-rabbitmq / es / auth / mail / ldap / predict + `oj-sheet-framework` rlib 骨架）的部署、配置、能力边界、构建依赖与引擎契约；插件发现与 `plugins:` 段规则速查见 [`plugins/README.md`](plugins/README.md)，第三方开发手册见 [`plugins/plugin-development.md`](plugins/plugin-development.md) |
+| `scenarios.md` | **场景速查（照抄就能跑）**：公开分享页按租户读数据（`db.asTenant`）、SPA 深链回落与每页 meta、静态+动态 meta handler、`oj test` 测试库隔离、LIMIT 分页陷阱、匿名路径通配形态、多库项目按库迁移与对账（`--db`）、雪花 id 生成/精确回写、302 到 blob 预签名 URL、路径参数路由 `_name_` vs `.route`、池化长任务 + cron（v0.1.28）、`oj exec` 数据修复（v0.1.29）、**大文件直传绕开 10MB/30s（v0.1.30）**、**cookie 会话 + CSRF + WS 握手守卫（v0.1.30）**、**WS 房间广播/presence（v0.1.30）**、**`exports`/pnpm 包解析约定（v0.1.30）**、**wasm 引擎包兼容性清单（v0.1.30）**、**流式响应 / SSE（v0.1.35）**、**前端跨域 CORS（v0.1.35）**、**应用层 AES-GCM（v0.1.35）**、**大表流式导出 `db.stream`（v0.1.37）**、**multipart 大文件流式落 blob（v0.1.38）**、**`oj exec` 内联代码与 REPL（v0.1.50；v0.1.60 无需 config + 单表达式回显）**、**SQL 执行追踪与 `db.sqlProfile()`（v0.1.51）**、**handler 读写本地文件 `fs`（v0.1.53）**、**新增登录来源：HTTP 表单 / CAS SSO（场景 28，含 JIT 建号与匿名路径）**、**引擎原生全文检索 `_shared/search`（场景 29）**、**内容版本化 CAS 修订/diff/回滚 `_shared/versions`（场景 30）**、**一个文件多个同动词端点：嵌套 handler 组 + 组级 `.route`（场景 31，v0.1.64）**、**特权模块受控挂载 + tar 解压安全落位（场景 33/34，v0.1.75；platform 段 + `exec.run` 三步范式）+ exec 流式形态：`exec.spawn` 句柄 / `exec.run` 回调，实时日志 + 中途 kill（场景 39/40，v0.1.78）**、**按模块版本观测打点与兼容分支 `http.module`（场景 36，v0.1.76；只读模块身份）**、**模块卸载清理与整表清空：`db.listTables` / `truncate` / `count distinct` + 构造器分页工厂（场景 42，v0.1.82）**、**数据库错误分流与有界重试（场景 44，v0.1.88；`e.code` 分类 / 幂等冲突 / 只重试 `retryable`）**、**给库上访问控制：只读库 / 谁可以访问哪个库 / 定时任务授权 / `db.allowed()` 库选择器（场景 46，v0.1.89）**、**运行期动态登记数据源 + 应用侧持久化配方（场景 42，v0.1.91 / 实例化 L4 v0.1.92）**、**读写十进制/时间/JSON/UUID/数组列（场景 48，v0.1.94；读免 cast、写须 `?::type`、`42804` 排障）**、**多步表单跨请求事务 `db.session`（场景 49，v0.1.95；id 存取 + 提交/回滚 + 常见坑）**、**跨请求取消长导出 `db.cancel`（场景 50，v0.1.96；executionId 存取 + 幂等取消 + 发起方观感）**、**慢查询护栏与结果集大小闸：语句级超时 + `max_result_bytes` + `it.info()`（场景 53，v0.1.103）**、**任务式导出大表 `db.export` 三件 + blob 产物 TTL（场景 54，v0.1.104）**、**库/schema 层对象树 `listSchemas`/`listDatabases`/`forSchema`（场景 55，v0.1.105）**、**跨方言执行计划归一 `db.explain`：统一计划树 + 绑定参数 + 护栏先行（场景 56，v0.1.108；pg/mysql，sqlite 结构化报错）****、**DDL 生成：正向 `catalog("ddl")` 取源码 + 反向 `db.ddlDiff` 出 ALTER 集（场景 57，v0.1.109；缺省维度=不参与/空数组=DROP 全量，pg/mysql，sqlite 结构化报错）**、**给 agent 开接口：MCP 双线路（serve 内建 `{base}/mcp` 自动反映 + `oj mcp` 离线生成 stdio server）与裸 JSON-RPC `{base}/rpc`（场景 58，v0.1.110；tool 名=净化 operationId、白名单 fail-closed、isError 映射、OJ_BASE/OJ_TOKEN/OJ_TENANT）**、**读含未解码类型列的表：降级清单消费（`X-OJ-Degraded` 头 / `exportStatus.degraded`）+ base64 解码（场景 59，v0.1.111）**、**改列名不动数据 `previousName` 产 `RENAME COLUMN` + 结构 diff 的 `warnings`/`renamed` 消费 + 跨 schema 定向 `schema` 段（场景 60/61，v0.1.112）**、**数据库会话排障 `catalog("processlist"/"users"/"roles"/"triggers")`（场景 62，v0.1.112；全实例语义拒 scope，truncated 信令）**、**建表保真 `partitionBy`/`options` 与 catalog 逆运算（场景 63，v0.1.113；MySQL 分区 DDL 须 raw 重放）**、**非表对象建改 `objectType` 扩 view/index/sequence/routine/trigger（场景 64，v0.1.113）**、**表改名 `previousName` 表级 `RENAME TO`（场景 65，v0.1.113）**、**非流式长查询取消按钮 `onOpen` + `db.cancel` 池执行（场景 66，v0.1.114）**、**大导出实时进度条 `db.stream` 的 `onProgress`（场景 67，v0.1.114）**、**CSV 批量导入 + 取消按钮组合 `db.import` 三件（场景 68，v0.1.115；blob 流式读/多值 INSERT 批事务/import_under_guard 守卫矩阵/sqlite 全单事务特例）**、**零配置静态站优化：压缩 + 两档缓存 + HEAD 探针（场景 69，v0.1.116）**、**直连 HTTP/2（h2c）验证与客户端要点（场景 70，v0.1.118；`curl --http2-prior-knowledge` / `node:http2`、升级式客户端回落 1.1、WS 须 1.1）**、**企微机器人端到端：回调→MsgId 去重→obo 换签→MCP 工具→中文回复 + 运营配置清单与指标口径登记（场景 75，v0.1.130；40310-40313 分流、401 重换签一次、act_mask 遮蔽）**、**进程内代理转发：`bridge.call` 直达 `/api/mcp`（场景 76，v0.1.131；R7 死锁背景、隔离内部分发池、深度 1 护栏、非流式限制、并发验收口径）**、**工具上百后的 MCP 折叠与检索——expose 三态（场景 78，v0.1.134；grouped _meta 折叠 / routed 检索两步走 / 防探测口径 / 命中率日志）**、**svc bearer 自动轮换：零 admin 续命 90d 凭据（场景 77，v0.1.132 R6；惰性自愈轮换接法、24h 宽限语义、409 幂等护栏、跨重启恢复、验证口径；v0.1.136 /current 只认 active bearer + 409 重读共享存储 + admin 同名再 POST 驱旧恰一行 active）**、**并发压实单飞与护栏：`kv.lock` 租约锁 + `kv.cas` fencing（场景 79，v0.1.138；单飞/护栏/租约失即弃权范式，正确性不依赖锁；v0.1.139 增读者并发契约——tx2 宽限谓词 + 永不删高于 upto_seq + seq 缺口重读快照）**、**跨实例任务分摊 `bus.subscribe(topic, { group })`（场景 80，v0.1.139；kafka 臂同组分摊 vs 不同组广播、latest/earliest offset 语义）**、**WS 房间跨实例广播 `ws.rooms_cluster`（场景 81，v0.1.140；broker/kv 双门禁、boot 自回声探针、roomState 按连接键入、seq 归上层协同库、topic_prefix 隔离）**、**接达梦等企业库：oj-db-jdbc 泛型 JDBC 插件——连接 + 参数化查询（场景 82，v0.1.141；`jdbc:` 信封 DSN 整串 ENC 密封、厂商 jar 进 `jdbc/drivers/`、构造器门控正解裸 `?` SQL、达梦实测边界速查）**、**SQL 审计入湖前先解析出表/列血缘：`sql.parse`（场景 83，v0.1.143；tables/columns/lineage 入湖、`OJ_SQL_PARSE` 按 reason 分流、单层血缘勿当递归用）**、**七方言 JDBC 离线摄取元数据：DuckDB 零服务端照抄例（场景 84，v0.1.144；随包三件套一键落位、information_schema 摄取、jar 形态陷阱速查）**、**预测合规网关离线全链：`predict.run` + 内置 mock 引擎（场景 85，v0.1.145；三闸失败形态演示 + PREDICT_DENY 审计查询 + mock 离线可照抄）**、**对象存储浏览/分片直传/用户自登记连接（v0.1.147；list 分页折叠 + multipart 断点续传 + 动态后端 register 即时生效）**、**浏览器分片直传被 CSP/CORS 拦截的两条出路（v0.1.148；`server.content_security_policy` 放行存储源 vs 同源分片代理 `PUT {base}/blob/{key}/part`——原始逻辑 key 直写）**、**`oj probe runtime` 接入 CI 门禁配方（场景 86，v0.1.149；退码 0/1/3 分流 + json 只按 verdict 消费）**、**worker 转换任务模式骨架（场景 87，v0.1.149 P0；post/recv/预算/按 kind 分流重试 + worker 侧 onmessage/postMessage 骨架——v0.1.150 起 serve/exec/test 已接线可用）**、**node shim 让 officecrypto 类依赖跑进 oj runtime（场景 88，v0.1.150 P1a；承诺面三模块逐成员 + aes-128-cbc 解密骨架 + 裸名 import 分叉/薄壳语义坑）**、**50MB 级 blob 分块读写：chunk 通道 + FNV-1a 滚动校验和（场景 89，v0.1.151 P2 / v0.1.152 接线；helper 直用骨架——`blob.writeChunks` 产块 + `for await blob.readChunks`，putStream/readRange 直写循环为等价展开）**——每篇给「配置 + 代码 + 验证 + 常见坑」 |
+| `SKILL.md` | Claude Code 等 agent 的 skill 入口：工作流、红线、checklist、陷阱速查，按章节号引用手册。v0.1.130 增机器人凭据九行（两道门 401/403 之分、jti 30s TTL 窗口、scopes 不约束换签面、claims 平铺、按 code 分流、`[code=]` 前缀断言、WS/线路 A 排除）；v0.1.131 增进程内 dispatch 三行（代理转发勿用 fetch 回环、深度 1 护栏与非流式限制、非 serve 形态不可用）；v0.1.132 增 R6 轮换三行（临期/40311 走 rotate·current、宽限内旧 bearer 再 rotate 是 409、scopes 豁免不等于免 jti 门）；v0.1.135 增保留名收窄一行（0.1.134 上 oj 开头模块起站报 reserved prefix → 升级 ≥0.1.135；卡在 0.1.134 只有关 `server.mcp.enabled` 或改模块名，白名单不豁免）+ 两线一致三行（codegen 现固化 `server.mcp.modules` 白名单、空 query 拉平全目录已拒、shim 元工具名单 META 单源派生）；v0.1.136 增三行（/current 只认 active bearer 宽限旧票 40311、409 后重读共享存储勿拿旧票刷 current、bridge.call 请求体 64 MiB 封顶 + 保留端点 405/Allow）；v0.1.138 增两行（lock 的 unlock/extend 返回 false = 租约已失须弃权——正确性靠提交点 cas fencing、内存 KV 原子原语与锁进程本地——多实例假单飞须配 redis.default）；v0.1.139 增一行（subscribe 的 group 没分摊——只在 kafka 臂生效，先 `await bus.kind()` 判型，显式 group 时 latest 丢停机窗口）；v0.1.140 增四行（rooms_cluster 双门禁缺一即拒单实例别开、ws.close 只放行 1000/4000-4999、upgrade() json.fail 即拒且缺席=放行返回值被忽略、roomState 按 `<connId>` 键入 close() 里 roomStateDel）；v0.1.141 增四行（jdbc 后端 dialect 恒 `"jdbc"` 且构造器/import 门控不是 bug——正解裸 `?` SQL、`db.export` 走流式泵不受门控、DECIMAL scale>0 回 string/scale==0 走整数族（达梦 INT 上报 NUMERIC）、`''` 读回驱动特定达梦实测原样保留、jdbc 信封内嵌 `ENC[...]` 不解密——config 静态 DSN 整串 seal）；v0.1.143 增三行（lineage 单层口径链式 CTE 停边界名勿当全量递归血缘、DDL columns/lineage 恒空 + 多语句一次一句拒绝、方言无魔法默认必须显式传——pg/mssql 是别名 duckdb 不支持）；v0.1.144 增五行（ClickHouse 必须 -all-dependencies 缺 slf4j 即 No suitable driver、Kyuubi 必 shaded + Trino 钉版本、DuckDB 全量内存无流式 + 无 SQLState 落 internal、一目录一版本 UCL 先到先得、HeavyDB 上游废弃仅自备）；v0.1.145 增两行（`axis("predict")` 直调不可达——收编出公开面只可经 predict.run 三闸、自建 fetch 外呼预测服务 = 绕过合规治理；consent 是部署期静态表非交互式授权 + dataScope 声明式不验 PQL 取数一致）；v0.1.146 增一行（每装一个市场模块重启一次——auth 段键粒度：仅 anonymous_paths 归 applied，装器对旧 pending 的误读）；v0.1.147 增七行（blob.list 只按 token 翻页 + 弱一致去重、token 跨后端=参数错误、local url 带 opts=not_supported 先查 urlCapabilities、multipartComplete 重试先查 metadata、uploadLimits.maxBytes 对 multipart 咨询值、register 冲突/配额/签名租户前置、deleteBatch 幂等 ok:true）；v0.1.148 增两行（中文/`%` key 统一原始逻辑 key 口径勿 encodeURIComponent、分片直传被 CSP/CORS 拦→connect_src_append 或同源 part 代理）；v0.1.149 增七行（worker spec 别写扩展名——release/dist 形态逐字解析必 404、worker 代码钉死构造时刻热重载不生效重建 = new Worker、busy 是 Promise reject 非同步 throw 并发 post 必撞有界重试、onerror 只收死亡类 oom/crashed/terminated 其余走 reject/throw、大 ArrayBuffer 过通道 max_message_bytes/max_slab_bytes 双闸双向含回包超限 kind=overweight、`oj probe runtime` 退码 0/1/3 契约 CI 按退码分流 skip 需 --allow-missing、Worker 面当前未接线 serve/exec 生产 handler 勿调——**v0.1.150 已接线解除**）；v0.1.150 增七行（serve/exec/test 三形态 `new Worker` 可用 `work:` 段生效、裸名 require('buffer') node_modules 优先装包前后行为会变、未承诺成员 throw 冻结文案先看承诺表、shim 是薄壳 createHash 三算法 cipher aes-cbc+rc4、overweight 阈值 = min(max_message_bytes, 堆/2) 只收紧投递口回包向仍 max_message_bytes、`import * as ns` 命名空间通道读未承诺成员静默 undefined 不抛诊断走 default/require、nodecompat 探针 + worker 探针六腿）；v0.1.151 增四行（大件走 blob chunk 通道勿整包一口吞——写侧 8MiB/笔、readChunks/writeChunks 是 async for await 消费且 helper 业务面接线披露——**v0.1.152 已接线解除**（blob global 方法直呼）、wasm 线性内存不计 heap guard 页数预算自律、pbkdf2 keylen 1MiB 上限分段派生） |
 | `deploy-tunnel-recipe.md` | **部署级隧道配方**（v0.1.100；U-16 动工前置零成本项）：跳板机后的库经 `ssh -L`/autossh/socat 接入 oj 的两个可复制配方 + 安全要点（只绑 127.0.0.1、`PermitOpen` 最小权限、`ENC[...]` 照常）；平台不管理隧道进程，隧道断开 = 普通连接失败 |
 | `sql-builder-guide.md` | **SQL 构造器专题指引**（v0.1.88）：`db.table` 的能力矩阵、三方言差异（受影响行数 / `orIgnore` / `fromSelect` / 字面量列 `CAST` / 模糊搜索转义）、**构造器只覆盖 `sqlite`/`mysql`/`postgres`——其他方言 `OJ_DB_UNSUPPORTED`**、红线与逃生舱、从 `db.query` 迁移路径。`api-manual` 的「查询构造器」章只列 API 契约，背景与口径来这里 |
+| `blob-guide.md` | **对象存储单册（v0.1.147 收敛）**：`blob:` 配置面（local/s3 + 动态旋钮）、静态 JS 面（**v0.1.148 起 key 统一原始逻辑 key 口径**）、s3/MinIO 部署要点（真腿 env 双 gate）、动态注册（secretRef 宿主解封/租户签名前置/SSRF 底线）、枚举与元数据（分页弱一致口径/尽力而为 errors）、批量（幂等与整批性中止）、分片直传（断点续传/abort 口径/咨询值上限/**同源 part 代理**）、带参预签名（TTL/disposition/local 不冒充）、错误码表（`Error.code` + `[blob.<code>]`）、陷阱速查与真机冒烟配方——api-manual「blob」节与 SKILL blob 行已收敛指向本册 |
 | `oj-test-guide.md` | **oj test 测试专题指引**：L1 测试的实操走读——文件收集规则（递归 + `_` 跳过）、一次运行的完整生命周期、测试库隔离口径（`db.test` / `--db` / WARN 回落）、可照抄样板（多 describe 内联准备 / 匿名公开面 / WS 帧）、fixtures/seed 纪律与幂等门禁、CI 接入、常见坑速查。`api-manual` §9 只列契约（旗标 / 注入 API 表），「怎么写、怎么跑、怎么不脏库」来这里 |
 | `mcp-bot-guide.md` | **MCP 机器人对接指导手册**（v0.1.130）：「从零到上线」任务导向路线图——选型（线路 B vs 线路 A）、运营开通清单（config / svc token 签发 / 员工绑定 / vars 注入）、凭据模型速览（三档 scopes + jti 30s）、obo 换签四码分流、tools/call 与 `[code=<n>]` 解析、运维手册（轮换 / 吊销 / 审计 / 指标）、上线检查单。API 契约权威在 `api-manual.md` §14，可照抄配方在 `scenarios.md` 场景 75 |
 | `global.d.ts` | handler 全局对象（json/http/db/kv/blob/bus/es/mail/Kafka/RabbitMQ/tasks…）的 TS 类型声明；拷进项目源码根即获得编辑器/agent 类型提示。与 oj 仓库 sample 项目同源；由发布流程 `cargo xtask build` 与本目录文档一同归置到 `bin/devkit/` |
@@ -40,6 +42,214 @@ cp bin/devkit/global.d.ts bin/devkit/oj-modules.d.ts .                       # �
 
 手册与 skill 随 oj 版本一起发布。升级 oj 后，用新包里的 `devkit/` 覆盖旧拷贝即可。
 源文件与反馈入口在仓库 `docs/devkit/`。
+
+v0.1.159 已落地部分：**上游升级缺口五连（UPG-04 / REQ-A4 / REQ-PREDICT / REQ-PARSE / REQ-HNSW）**——
+① UPG-04：`api.ts` 引用守卫前移到结构检查 **S009**，`oj build` 与 `oj build --check`
+双向拦截（import/export 指向 api 模块，含 `?v=`/`#` 后缀；报 `_shared` 拆分指引）；
+② REQ-A4：`db.describe()` 透出 `vendorDialect` / `vendorCapabilities` 能力矩阵（七方言
+`catalog`/`list_tables`；vendor 值仅作能力路由提示，绝不拼进 SQL 标识符，旧插件 wire 不变）；
+③ REQ-PREDICT 取消语义：新增 `predict.cancel(ticket|{ticket})` —— owner/tenant 门控、幂等、
+未知 ticket 返回 `{cancelled:false}`；`CancelledTicketRegistry` 装配期注入、所有 bridge 共享，
+取消后引擎迟到结果丢弃并审计 `cancelled_late`；宿主超时先审计 timeout 再有界 await 引擎
+`cancel`（≤1s），引擎缺席记 `capabilityMissing` 不回归；`serverTimeoutMs` 配置下发
+`run.deadlineMs` 由引擎自中断兜底（资源回收第一责任方是引擎）；trace 增 `cancelled` 字段，
+audit 可按 ticket 检索 cancelled/cancelled_late/cancel_unknown。devkit 四件同步：
+api-manual §6 + §13 限制行、SKILL 陷阱三行（S009 / db.describe / cancel）、场景 85、
+sample/global.d.ts `PredictApi.cancel` / `PredictRunTrace.cancelled`；
+④ REQ-PARSE：`sql.parse` 增 duckdb 方言（**pg 兼容子集转写 + fail-loud**：标准
+SELECT/CTE/JOIN/`::`/`ILIKE`/反引号→双引号；QUALIFY/PIVOT/`read_*()`/专有时间函数/
+集合 cast 抛 `unsupported_duckdb_syntax` 绝不静默降级）+ 新字段 `sourcesRecursive`
+（`lineage.sources` 单层口径**冻结不变**，递归结果平行同序、穿到基表带 `path` 别名链；
+DAG 重复引用不误判环，自引用抛 `lineage_cycle`、深度 >32 抛 `lineage_depth`）；
+devkit 四件同步：api-manual §6 sql.parse 节 + 错误表三行 + 迁移说明、SKILL 陷阱两行、
+场景 86、sample/global.d.ts `SqlParseRecursiveSource` / `sourcesRecursive`；
+⑤ REQ-HNSW：`vector.*` 向量检索合规网关（核心不内嵌 HNSW，依赖 spike 零新依赖）——
+`createCollection`/`upsert`/`search`/`migrate`/`progress` 五原语；collection 白名单
+fail-closed（`OJ_VECTOR_SCOPE`）、维度/数量/metric 上限 fail-loud（`OJ_VECTOR_DIM`）；
+后端泛型轴经 `vector.axis` **收编**出 `axis()`（只可经网关触达，缺席报 `OJ_VECTOR`）；
+`migrate` 返 ticket 立返、`progress(ticket)` 轮询长任务进度（pending→running→done|failed，
+进程级注册表跨 bridge 共享）；reembed 在 JS 侧编排。devkit 四件同步：
+api-manual §6 vector.* 节 + §13 限制行、SKILL 陷阱四行、场景 93、
+sample/global.d.ts `VectorApi` / `VectorProgress` / `VectorMetric`；
+⑥ REQ-CQ-01：模块级多租户调度，`jobs.*` 六原语
+（`acquire`/`check`/`renew`/`release`/`audit`/`auditQuery`）——DB 租约 + fencing 网关
+（D2 经 KV CAS spike 定为 DB 为信任根；无 `config.db.default` / DB 故障 `OJ_JOB_DB`
+fail-fast，KV 仅单机降级）。每实例投递 + DB 租约去重，fencing token 持久单调、
+副作用前 `check` 拒迟到重放；`overlap=skip|queue`（queue 入 `oj_job_queue` 串行化，
+上限 10000 `OJ_JOB_CAPACITY`）；审计落 `oj_job_audit` 可按 job/tenant 检索。
+模块 `manifest.yaml` 增 `jobs:` 声明（S010 静态校验：cron 5 段 / handler 模块内存在 /
+overlap·tenantScope 枚举 / timeoutMs>0），与站点 `crontab.yaml` 同名 fail-fast。
+devkit 四件同步：api-manual §2 manifest jobs: + §6 jobs.* 节 + §13 限制行、SKILL 陷阱
+四行、场景 94、sample/global.d.ts `JobApi` / `JobKey` / `JobAuditEvent` / `JobOverlap`；
+oj-predict 0.1.0 → 0.1.1（cancel op），oj-db-jdbc 0.1.142 → 0.1.143。
+
+v0.1.159 评审收口修复：① `jobs` `overlap=queue` 提升后预留 30s 租约 + 落 `JOB_PROMOTED`
+审计，同 `owner` 未过期租约 `acquire` 幂等返回同一 `fence`（排队方须在 TTL 内轮询领取，
+场景 94 已给范式）；`ddl_cache` 修地址复用 ABA。② 热更 `work:` / `chrome:` 如实报
+`restart_pending`（`chrome` 补入 `known_top_level_keys`）。③ `sql.parse` duckdb 扫描前屏蔽
+字符串/引用标识符/注释，字面量关键字不误报且 `offset` 不漂移。④ `vector` 进度票据封顶 4096
+FIFO 淘汰。⑤ Worker 构造与 `post` 的 `budgetMs: 0` 回落缺省预算。⑥ Windows 跳过跨 pid
+Chrome profile 清扫防误删活实例。⑦ 模块 `jobs.<name>.timeoutMs` 接入 cron 看门狗运行期预算。
+⑧ sheet inline `open` 遇 `engine_deferred` 立即回收暂存文件。devkit 四件同步。
+
+v0.1.152 已落地部分：**P3 接线项——readChunks/writeChunks 暴露为 blob global 方法**——
+v0.1.151 的「业务 handler 面包装接线在后续任务」披露解除：`blob.writeChunks(key, chunks,
+opts?)`（`Promise<{bytes}>`，chunks 任意同步/异步 iterable，async function* 产块）与
+`blob.readChunks(key, opts?)`（async 迭代器，`for await` 消费，默认 4MiB/块、
+短读仍 yield、下一 next done）在
+serve/exec/test 的 handler 与 worker 里直呼可达（lazy 首调装载——池化 runtime 冷启动零
+回归）；helper 固定走 **default 后端面**，命名实例用 putStream 族 + readRange 等价展开
+（场景 89 骨架已换 helper 直用形态；api-manual §6 速查两行、SKILL 陷阱行改可用态）。
+
+v0.1.152 同批：**sheet 轴框架侧（P1.5 提案态）**——oj-plugin-ffi `SheetVtable` 提案冻结
+ABI 面（`caps: u64` **首槽**能力协商字 + `call(op, args: RVec<u8>) -> FfiFuture`
+**二进制安全** RPC 面，拒绝 JSON-string 通道），`sheet` 进 TYPED_AXES 成第 10 个保留
+轴名；**`sheet.*` 当前为抛错桩**——任何属性访问/调用即抛 `sheet axis not provided
+(plugin oj-xlsx-sheet missing or not enabled)`，分发管道待 oj-office 追认（op 词表与
+载荷编码未冻结），**勿写 sheet 消费代码**；插件 `generic(sheet)` 保留名声明装配期整包
+拒载（`[oj-plugin] '<plugin>': axis 'sheet' is reserved for the typed sheet axis
+(generic declaration not allowed)`）。api-manual 增 §6「sheet 轴」节 + 全局表行 +
+§13 两行 + 轴计数 9→10，SKILL 增陷阱两行。
+
+v0.1.153 已落地部分（Task 1+2+3，P4 框架侧收口）——
+**headless Chrome/Chromium 原语 `chrome.*`（REQ-U7a）**：`chrome.navigate(url)` /
+`chrome.evaluate(expr)`（resolve JSON 值，页面异常 reject）/ `chrome.printToPDF(opts?)`
+（resolve Uint8Array，直接 `blob.put`）/ `chrome.setScriptExecutionDisabled(bool)`，
+serve/exec/test 三形态可用；CDP over `--remote-debugging-pipe`（unix 主路径）/
+`port_mode` WS；单实例语义（懒启动 + 崩溃退避重拉），`max_instances > 1` 分派仅
+Rust API；错误信封 `{error:true,kind:"chrome",message}` 八形态表（NoChrome 冻结文案
++ `chrome: blocking pool` JoinError 臂 + 页面异常裸文本臂 + 体积闸 `chrome: payload
+exceeds <n>MiB limit`：evaluate 10MiB / printToPDF 256MiB）；`chrome:` 段（path/args/port_mode/
+`max_instances`——snake_case 实际解析键）以进程内首次装配为准（改段须重启）；
+**sandbox 默认保留**（容器场景 `chrome.args` 显式声明 `--no-sandbox`）。**`oj probe
+runtime` 扩为七探针（+`cdp`）**：headless Chrome 五腿全检，无 Chrome → skip verdict
+不 fail——CI 门禁 `--allow-missing cdp` 后 exit 0。api-manual §6「chrome」节 + 总表行
+（36→37 组）+ §11 probe 表六→七与 skip 语义，scenarios 场景 90（printToPDF 落 blob
+骨架），SKILL 陷阱增六行（skip≠fail/sandbox/256MiB 闸/改段须重启/多实例单语义/
+NoChrome），sample/global.d.ts 增 ChromeApi。
+
+v0.1.156 已落地部分：**sheet 轴分发管道（docs/19 S1/S2，泛型轴通道）**——v0.1.152
+抛错桩解除：sheet 轴插件经 `generic(sheet)` 声明（GenericVtable，零 ABI 变更），
+`sheet.<op>(args)` 即分发（19 op 词表逐字透传，词表外 `unknown_op` fail-fast）并解包
+docs/19 §3.4 响应信封（`ok` → resolve `result` 本体；`ok:false` → throw `Error`，
+`e.code` = `error.code`）。字节面：args 顶层 `Uint8Array`/`ArrayBuffer` 自动 base64
+（浅层；响应侧自行 `atob` 还原），内联 JSON 上限 256KiB（超限 `payload_too_large`），
+大件走 blob 键。typed SheetVtable 槽保留为探测面（无 JS 分发），与 `generic(sheet)`
+声明互斥（同现装配期整包拒载）；缺插件调用 fail loud（`unknown generic axis 'sheet'`）。
+api-manual §6「sheet 轴」改写 + 全局表两行更新，SKILL 陷阱两行更新，场景 92 新增；
+分发夹具 `tests/plugins/mini-sheet-axis` 随仓（JS e2e + loader 契约双跑）。
+
+v0.1.151 已落地部分：**P2 框架侧——blob chunk 通道 + probe-wasm/channel + pbkdf2
+keylen 闸**——① REQ-U5 chunk 通道：`blob.putStreamOpen(key, contentType?)` 返回
+**不透明 BigInt uploadId**（原样回传）→ `putStreamChunk(uploadId, bytes)` 逐笔追加
+（**8MiB/笔上限**，冻结文案 `blob put_stream_chunk: chunk exceeds 8MiB limit`，恰好
+8MiB 放行）→ `putStreamFinish` / `putStreamAbort`；**行为变更：local 后端 finish 后
+abort 由幂等成功改为 Err `already finished`**（不复写已转正对象，与 s3 NoSuchUpload
+同语义；已终结墓碑 FIFO 上限 1024，窗口外老 id 仍幂等成功；`multipartAbort` 幂等口径
+不变）；readChunks/writeChunks async helper（`for await` 消费、read 默认 4MiB/块短读
+即停、write 逐笔过 op 失败原样重抛）为框架内嵌 lazy 通道（`probe-channel` 钉语义），
+**业务 handler 面包装接线在后续任务**——业务代码今天用 putStream 族 + readRange 写
+等价循环（场景 89）。② REQ-U4 probe-wasm：`WebAssembly` 装载/实例化/线性内存两腿
+（手工字节模块 `run()===42` + `Memory.grow` 2 页）；**heap guard 不覆盖 wasm backing
+store** 登记为边界——堆闸只拦 JS 堆，线性内存页数预算消费侧自律，
+`--wasm-max-mem-pages` 进程级 flag 登记不启用。③ probe 扩六：`channel` 探针
+（4MiB×12=48MiB writeChunks/readChunks 往返 + FNV-1a 相等，判据绑 heap guard
+`heap_fired=false`——128MiB 预算内跑完，metrics
+`bytes`/`chunk_bytes`/`heap_limit`/`heap_fired`）。④ pbkdf2 keylen 1MiB 闸（P1a
+台账升级条件兑现；冻结文案 `pbkdf2: keylen exceeds 1MiB limit`，排除式 `>` 恰好
+1 MiB 放行）。api-manual 增 §6 blob putStream 族速查 + §11 探针表六探针（wasm/channel
+metrics 键）+ §13 四行（pbkdf2/8MiB/already finished/wasm 边界），scenarios 增场景 89，
+SKILL 增陷阱四行。
+
+v0.1.150 已落地部分：**P1a——worker 面 serve/exec/test 接线（解披露）+ node shim +
+heap 前置闸 + probe 扩四探针**——① Worker 面 v0.1.149 的「未接线」披露解除：`new Worker`
+在 `oj serve` / `oj exec` / `oj test` 三形态可用（manager 随 Backend 单例装配、`work:`
+配置段生效、跨热更代际存活 reload 换代 bump+sweep 清扫、嵌套 worker 计入同配额；
+裸嵌入式 Bridge 仍抛 `worker plane not configured`）；② REQ-U3 node shim：`node:crypto` /
+`node:buffer` / `node:zlib` 定向 shim（Rust 原语 + feross Buffer 6.0.3 vendor + loader
+映射：`node:` 精确名短路、裸名 node_modules 未命中回落、未承诺成员 throw 冻结文案、
+子路径与 `ojshim:` 直书拒绝）——承诺面表见 api-manual §5；③ heap 50% 前置闸：post
+overweight 阈值 = `min(max_message_bytes, 生效堆/2)`（缺省配置行为不变）；④ probe
+扩容：新探针 `nodecompat`（shim 承诺面 + 官方向量）共四探针，`worker` 探针补 OOM 回收
+与主 loop 延迟两腿成六腿。api-manual 增 §5「node: 内建 shim」节 + §6 Worker 章改可用态 +
+§13 限制表新增/更新多行，scenarios 增场景 88 + 场景 87 改可用态，SKILL 增陷阱六行。
+
+v0.1.149 已落地部分：**engine worker 全量内置 P0（上游需求包 `oj-office/docs/18`）**——
+① `oj probe runtime` 能力探针子命令（REQ-U8）：探针 `bundle`/`worker`/`budget` 三项裸跑
+（零 config/插件/后端），CI 契约冻结：退码 0=全过 / 1=任一 fail / 3=任一未豁免 skip
+（`--allow-missing` 豁免、clap 用法错占 2），`--format json` stdout 单行（键名冻结，
+只按 verdict 分流）；② worker isolate 执行体（REQ-U2）：`new Worker(spec,
+{heapLimitBytes?, budgetMs?})` 拉取式消息（post resolve 首条回报 / recv 拉缓冲 /
+terminate / onerror 死亡类）、错误信封 `{error:true,kind,message,data?}` 七 kind、配置
+`work:` 五键。**P0 交付面披露：serve/exec 的 `work:` 装配接线在后续任务——当前
+`oj serve` / `oj exec` 内 `new Worker` 抛 `worker plane not configured`，仅探针与测试
+可用**（契约形状已冻结，接线落地即生效）。api-manual 增 §6「Worker」章 + §11「
+`oj probe runtime`」命令 + §13 限制表八行，scenarios 增场景 86/87，SKILL 增陷阱七行。
+
+v0.1.148 已落地部分：**上游 REQ-G/REQ-H**——① REQ-H key 编码口径统一（方案 A）：
+s3 后端全部 blob API 统一接受/返回**原始逻辑 key**（中文/`%` 直写，勿自行
+encodeURIComponent），修复 put/list 与签名面双口径分裂，`list` 返回原始 key，ASCII
+行为不变；② REQ-G 3.1 站点级 CSP 配置 `server.content_security_policy`
+（connect_src_append 放行预签名直传源 / upgrade_insecure_requests 增删）；③ REQ-G 3.2
+同源分片代理 `PUT {base}/blob/{key}/part?uploadId=&partNumber=`（宿主预签 + 服务器侧
+转发，回 `{etag}`；local 后端 501）。api-manual 增 server 配置行 + 错误表三行，
+scenarios 增「CSP/CORS 拦截两条出路」场景，blob-guide 增 key 口径段 + 分片代理段 +
+陷阱两行，SKILL 增陷阱两行。
+
+v0.1.146 已落地部分：**auth 段 restart_pending 键粒度化（上游 no-restart-after-market-install
+提案方案 A）**——`server.reloadConfig` 的 `restart_pending` 对 `auth` 段从整段降为键粒度：
+仅 `auth.anonymous_paths` 变化归 `applied`（匿名清单自 v0.1.122 起随换代即时生效）；
+`jwt_secret`/`signing_method`/token 时长/`cookie` 任一冻结键变化仍整段 pending（oj-auth
+插件 cfg init 期冻结，混合变化 fail-closed）。市场首装给新模块接线匿名端点不再产生无谓
+重启要求；新模块路由本就随 reload 全量影子装配 + Router swap 即时生效（提案 §4.B 前提
+不成立，已更正口径）。devkit 四件同步 + SKILL 陷阱一行。
+
+v0.1.145 已落地部分：**预测执行与合规网关（REQ-PREDICT）**——`predict.run(opts)` 宿主侧
+网关：三闸（dataScope 白名单 **fail-closed、部分越界整体拒绝** / consent 授权表
+存在·未过期·scopes 覆盖 / 引擎在位 + `predict.timeout_ms` 有界 + ticket 回显契约），
+PREDICT_AUDIT / PREDICT_DENY 全程审计（U-9 同一出口，`audit.query` 可查；detail 零凭据、
+PQL 只出 sha256 前 12 hex）；引擎错误消息剥 PQL + 300 字符截断脱敏；引擎轴 `predict`
+装配期**收编**出 `axis()` 公开面（`mgmt.axes` 同款封堵）——只可经网关触达。插件
+`oj-predict` = 内置确定性 mock 引擎（sha256 播种、无外呼、不触租户数据，离线联调
+用）；外部引擎（KumoRFM 等）由部署侧按契约自备泛型轴插件（`docs/devkit/plugins/predict.md`
+引擎契约节）。合规边界成文：handler 自建 `fetch` 外呼预测服务 = 绕过合规治理；
+grants 是部署期静态治理非交互式 consent；dataScope 声明式不验 PQL 取数一致；平台
+fetch 无出站白名单（独立需求）。devkit 四件同步：api-manual §6「predict.run」+ 索引
+行 + §13 限制行、SKILL 陷阱两行、场景 85、README；sample/global.d.ts `PredictApi`。
+
+v0.1.144 已落地部分：**oj-db-jdbc 七方言覆盖（REQ-A4）**——Snowflake / Databricks /
+ClickHouse / Trino / Kyuubi / HeavyDB / DuckDB 经同一泛型 JDBC 桥接入（Java 侧零
+方言分支，Rust 侧 `vendor_of()` 诊断表 +7 臂，`db.dialect()` 恒 "jdbc" 门控语义
+不变）。随包三件套 `cargo xtask jdbc-drivers`（Trino 484 / ClickHouse 0.11.2
+**-all-dependencies** / Kyuubi 1.12.0 shaded，Apache-2.0，~45MB，幂等落位发行
+布局）；其余自备（矩阵与四步指引见 `docs/devkit/plugins/jdbc.md` 分发矩阵节）。实测钉死
+三处跨厂差异：ClickHouse `-all` classifier 缺 slf4j → 驱动全灭报 `No suitable
+driver`；DuckDB 全量内存无流式 + 约束冲突无 SQLState 落 `internal` 兜底 + DDL
+计数 -1；Trino 懒连接（connect 不开 TCP）。验证面：DuckDB 离线全链腿（零服务端，
+含 information_schema 摄取）+ 随包三件套驱动装载 smoke 腿（真 JVM 三驱动同目录
+共处注册）+ HeavyDB env-gated 可选腿。devkit 四件同步：api-manual jdbc 串 + §13
+限制行、SKILL 陷阱五行、场景 84、README。
+
+v0.1.143 已落地部分：**平台 SQL 解析服务 `sql.parse`（REQ-PARSE）**——handler 里同步调
+`sql.parse(sqlText, { dialect })` 拿 `{dialect, tables, columns, ctes, lineage, ast}`：
+vendored node-sql-parser 5.4.0（Apache-2.0，header 记 tarball URL + npm integrity，再 vendor
+五步见源码头注）经 deno_core lazy-ESM 内嵌进二进制（`createLazyLoader` 首次调用才编译进堆，
+冷启动零回归）；14 方言 + `pg`/`mssql` 别名、1 MiB 输入预算（解析前拒绝）、单语句契约（多语句
+`reason:"syntax"` + statements 计数）；lineage 诚实口径 = 单层 CTE/派生子查询穿透、链式 CTE
+停在边界名、多源裸列降级 `table:null`；DDL 只出 tables。错误 `OJ_SQL_PARSE` 按
+`reason ∈ input|dialect|budget|syntax|engine` 分流（engine 预留无触发路径）。见 api-manual
+§6「sql.parse」、场景 83、SKILL 陷阱三行、sample/global.d.ts `SqlApi`。
+
+v0.1.141 已落地部分：**泛型 JDBC 插件 `oj-db-jdbc`**——`jdbc:` DSN 接达梦/金仓/Oracle/H2
+（sidecar 架构：cdylib spawn Java 桥进程，NDJSON over stdio，目标机需 Java 11+，厂商 jar
+drop-in 进插件 `jdbc/drivers/`）。方言恒 `"jdbc"`：构造器/`listTables`/`nextSeq`/migrate/seed/
+`db.import` 结构化 `OJ_DB_UNSUPPORTED`（正解 = 裸 `db.query`/`db.exec` 的 `?` + `db.stream`；
+`db.export` 走流式泵不受门控照常可用）；DECIMAL 按 scale 分流（>0 → string 保精度）、达梦 INT
+经 scale==0 走整数族；`''` 读回驱动特定（达梦实测原样保留）；凭据范式 = config 静态 DSN 整串
+`oj secret seal`（信封内嵌 `ENC[...]` 不解密）；`.so` 与桥 jar 版本锁死须整目录同换。交付手册
+`docs/devkit/plugins/jdbc.md`，照抄场景 82，api-manual 能力表 jdbc 列 + §13 限制表 jdbc 行，SKILL
+陷阱表四行。达梦远程 e2e 主腿 1.8s 全绿（DM8 8.1.1.49 实测边界全量登记：MERGE INTO/序列可用，
+INSERT IGNORE/ON DUPLICATE KEY/RETURNING 不可用，mid-fetch cancel 结构性不可达）。
 
 v0.1.128 已落地部分：**SQL 构造器 `fromSelect().orIgnore()` 三方言闭环——幂等 `INSERT…SELECT`
 可移植（oj-module 需求 #4）**——此前 sqlite 构造期拒绝（v0.1.82）、mysql 组合渲染
@@ -540,3 +750,17 @@ v0.1.52 为评审修复版（无新 API）：`ws.broadcast` 收二进制（与 `
 可照抄的场景要进 `scenarios.md`。发布物 `bin/devkit/` 由 `cargo xtask build` 归置
 （含 `global.d.ts` 与 `oj-modules.d.ts` 两份类型声明），
 `cargo test --release -p xtask` 的 devkit 契约用例会校验产物与源文件一致。
+
+> v0.2.0 同步记录：`api-manual.md` 新增 `_system/config` CRUD（DSN 模式）语义与状态码表；
+> `scenarios.md` 新增场景 95（`config init` → supervisor 启动 → CRUD 与热换代）；
+> `SKILL.md` 陷阱速查新增 v0.2.0 `_system/config` 写路径条目。
+>
+> v0.2.1 同步记录：无用户可见 API / 行为变更（仅 Windows CI 测试探针与构建缓存修复），
+> `api-manual.md` / `scenarios.md` / `SKILL.md` 无需变更。
+>
+> v0.2.2 同步记录：`api-manual.md` CRUD 节「写门禁」补 **JWT payload 顶层 roles 角色契约**
+> （v0.2.2 显性化）与 403 自诊文案，v0.2 已知限制全表补契约行，v1 触发守卫段注明
+> **POST 触发收紧进 superadmin 门禁**（行为变更：非 superadmin 服务令牌调度需补 roles）；
+> `scenarios.md` 场景 95 补「写门禁的角色契约（踩坑必读）」小节（含 `jwt.sign` roles 签发
+> 示例与 403 文案）；`SKILL.md` 陷阱速查新增两行（superadmin 恒 403 的签发侧定位、
+> serve 空闲静默退出 U11 已修）。
