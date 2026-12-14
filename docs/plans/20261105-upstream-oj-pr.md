@@ -172,7 +172,7 @@ flowchart TD
     S --> X[exit 78]
     X --> SP[父进程 spawn 新 worker<br/>boot.seq+1 经 env 下发]
     SP --> BOOT
-    BOOT --> D{模块版本目录 / manifest.yaml 缺失? (US-4)}
+    BOOT --> D{"模块版本目录 / manifest.yaml 缺失? (US-4)"}
     D -->|缺失| SKIP[跳过该模块 + 点名 + /_system/config 标 degraded<br/>不全站拒启]
     D -->|解析失败 / name 不符 / version 错位| ERR[仍 Err fail-fast（构建错误不掩盖）]
     SKIP --> READY[新 worker ready（专用 fd JSON）<br/>（boot, generation）单调]

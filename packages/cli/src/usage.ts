@@ -45,6 +45,8 @@ export interface HelpEntry {
 	detail?: { zh: string, en: string }
 	/** 子命令详解（market / trust：--help 按匹配后 args[0] 注入对应条目） */
 	subs?: Record<string, SubHelp>
+	/** 带 subs 时父命令本身也是主操作（deploy）：顶层索引额外显示这一行的用法名 */
+	subsParent?: string
 	/** 放行未知选项（oj 透传五命令 / market 子命令自带解析器，raw 转发） */
 	allowUnknownOptions?: boolean
 }
@@ -85,18 +87,42 @@ export const HELP_GROUPS: HelpGroup[] = [
 				},
 			},
 			{
-				key: "upgrade",
-				name: "upgrade",
-				zh: "框架升级/空目录直接部署（评估 → 备份 → 换版 → vendor 覆盖 bin/ → cdn bundle 刷新，失败自动回滚；不做源码同步）",
-				en: "Framework upgrade / fresh deploy (assess → backup → switch versions → vendor overwrites bin/ → cdn bundle refresh, auto-rollback on failure; no source sync)",
+				key: "update",
+				name: "update [dir]",
+				zh: "更新脚手架为最新版本（源码同步 + dist 重编译）",
+				en: "Update the scaffold to the latest version (source sync + dist rebuild)",
 				options: [
-					{ raw: "--yes", zh: "非交互：评估后直接执行（无则只打印评估，零写入）", en: "Non-interactive: execute after assessment (without it, assessment only, zero writes)" },
+					{ raw: "--yes", zh: "非交互：评估后直接执行（无则仅评估后报错退出，退出码 2，零写入）", en: "Non-interactive: execute after assessment (without it, assessment only then error with exit code 2, zero writes)" },
 					{ raw: "--to <version>", zh: "钉目标版本（缺省 registry dist-tags.latest）", en: "Pin target version (default: registry dist-tags.latest)" },
-					{ raw: "--registry <url>", zh: "registry 地址（缺省 https://registry.npmjs.org；贯穿 pnpm add 与 vendor 子进程）", en: "Registry URL (default https://registry.npmjs.org; forwarded to pnpm add and the vendor subprocess)" },
+					{ raw: "--registry <url>", zh: "registry 地址（缺省 https://registry.npmjs.org；贯穿 pnpm add 与 ojm 子进程）", en: "Registry URL (default https://registry.npmjs.org; forwarded to pnpm add and ojm subprocesses)" },
 				],
 				detail: {
-					zh: "ojm upgrade [--yes] [--to <version>] [--registry <url>]\n  只升部署产物，不做源码同步：package.json 两个 devDep + node_modules + bin/（新 CLI\n  跑 ojm vendor 覆盖 oj 二进制——旧链路 init 跳过已有 bin/oj 且新 CLI 能力闸门拒旧\n  二进制，部署实例会卡死在旧二进制上）+ cdn/ 随站 bundle；src/（含保护根与自定义\n  模块）、config.yaml、dist/、站点 DB 不碰——内置模块源码同步（ojm init --yes）与\n  部署产物重建（ojm build）是升级后的显式手动步骤。\n  空目录（不存在或严格为空）= 直接部署：pnpm add 钉版 → 新 CLI init --yes 全量脚手架\n  （bin/ 与随站 bundle 由 init 落位）；失败清空回空目录。\n  执行前备份到 .ojm-upgrade/backup-<ts>/（sha256 清单，保留最近 3 份）；S3（pnpm\n  add）/ S4（vendor）失败自动回滚并报告阶段 + 原始错误 + 备份路径；S5（bundle 刷新）\n  是派生数据，失败仅警告；bin/ 前进-only 不回滚（新旧可共存）。",
-					en: "ojm upgrade [--yes] [--to <version>] [--registry <url>]\n  Upgrades deployment artifacts only, never syncs source: two devDeps in package.json +\n  node_modules + bin/ (the new CLI runs ojm vendor to overwrite the oj binary — the old\n  chain skipped an existing bin/oj while the new CLI's capability gate rejects stale\n  binaries, deadlocking deployed instances on old binaries) + cdn/ first-party bundles.\n  src/ (protected roots and custom modules), config.yaml, dist/ and the site DB are\n  untouched — builtin source sync (ojm init --yes) and artifact rebuild (ojm build) are\n  explicit manual follow-ups.\n  An empty target dir (missing or strictly empty) = fresh deploy: pnpm add pins the\n  version, then the new CLI runs init --yes for the full scaffold (bin/ and bundles\n  placed by init); on failure the dir is cleaned back to empty.\n  Backs up to .ojm-upgrade/backup-<ts>/ (sha256 manifest, keeps last 3) before executing;\n  S3 (pnpm add) / S4 (vendor) failures roll back and report stage + original error +\n  backup path; S5 (bundle refresh) is derived data — failure warns without rollback;\n  bin/ is forward-only, never rolled back (old and new coexist).",
+					zh: "ojm update [dir] [--yes] [--to <version>] [--registry <url>]\n  把已有脚手架工程更新到最新版本：评估（只读）→ 备份顶层文件 + src/ 整树 + dist/ 整树到\n  .ojm-upgrade/backup-<ts>/（sha256 清单，保留最近 3 份）→ pnpm add 换 cli/runtime →\n  新 CLI ojm vendor 覆盖 bin/ → ojm init --yes 同步内置模块源码（src/app、src/oj-market）\n  → ojm build 重编译 dist/ → cdn/ 随站 bundle 刷新（best-effort）。config.yaml、自定义模块、\n  站点 DB 不碰；S3/S4/S5/build 失败回滚备份（含 src/、dist/ 恢复）并补 pnpm install，\n  S7（bundle）失败仅警告；bin/ 前进-only 不回滚。\n  与产物面命令的分工：ojm deploy / ojm deploy update 只发布/升级编译产物与二进制，不碰\n  框架源码；ojm init 只搭建脚手架。空目录请用 ojm deploy 首装。",
+					en: "ojm update [dir] [--yes] [--to <version>] [--registry <url>]\n  Update an existing scaffold project to the latest version: assess (read-only) → back up\n  top-level files + the whole src/ tree + the whole dist/ tree to .ojm-upgrade/backup-<ts>/\n  (sha256 manifest, keeps last 3) → pnpm add the new cli/runtime → the new CLI runs ojm vendor\n  to overwrite bin/ → ojm init --yes syncs builtin module source (src/app, src/oj-market) →\n  ojm build rebuilds dist/ → cdn/ bundles refresh (best-effort). config.yaml, custom modules\n  and the site DB are untouched; S3/S4/S5/build failures roll back the backup (restoring src/\n  and dist/) and re-run pnpm install, S7 (bundle) failure only warns; bin/ is forward-only.\n  Split from the artifact commands: ojm deploy / ojm deploy update only publish/upgrade compiled\n  artifacts and binaries, never framework source; ojm init only scaffolds. Use ojm deploy for\n  an empty dir.",
+				},
+			},
+			{
+				key: "deploy",
+				name: "deploy [sub] [dir]",
+				subsParent: "deploy [dir]",
+				zh: "站点部署：空目录首装发布（二进制/编译产物/干净站点）/ update 升级站点并同步最新",
+				en: "Site deploy: fresh deploy into an empty dir (binaries/artifacts/clean site) / update an existing site to the latest",
+				options: [
+					{ raw: "--yes", zh: "非交互：评估后直接执行（无则仅评估后报错退出，退出码 2，零写入）", en: "Non-interactive: execute after assessment (without it, assessment only then error with exit code 2, zero writes)" },
+					{ raw: "--to <version>", zh: "钉目标版本（缺省 registry dist-tags.latest）", en: "Pin target version (default: registry dist-tags.latest)" },
+					{ raw: "--registry <url>", zh: "registry 地址（缺省 https://registry.npmjs.org；贯穿 pnpm add 与 ojm 子进程）", en: "Registry URL (default https://registry.npmjs.org; forwarded to pnpm add and ojm subprocesses)" },
+					{ raw: "--no-build", zh: "跳过 ojm build，不产出/重建 dist/（缺省构建）", en: "Skip ojm build; do not produce/rebuild dist/ (builds by default)" },
+				],
+				subs: {
+					update: {
+						short: { zh: "升级既有站点并同步最新版本（cli/runtime + bin/ + dist/ + cdn/）", en: "Upgrade an existing site and sync latest (cli/runtime + bin/ + dist/ + cdn/)" },
+						zh: "ojm deploy update [dir] [--yes] [--to <version>] [--registry <url>] [--no-build]\n  升级已有 ojm 工程并同步到目标版本：评估（只读）→ 备份顶层文件 + dist/ 整树到\n  .ojm-upgrade/backup-<ts>/（sha256 清单，保留最近 3 份）→ pnpm add 换 cli/runtime →\n  新 CLI ojm vendor 覆盖 bin/ → ojm build 重建 dist/ → cdn/ 随站 bundle 刷新（best-effort）。\n  不做源码同步：src/（保护根与自定义模块）、config.yaml、站点 DB 不碰；如需同步内置\n  模块源码到最新版本，请用 ojm update。\n  --no-build 跳过 dist/ 重建；S3/S4/build 失败回滚备份并补 pnpm install，S6（bundle）\n  失败仅警告；bin/ 前进-only 不回滚。空目录请用 ojm deploy 首装。",
+						en: "ojm deploy update [dir] [--yes] [--to <version>] [--registry <url>] [--no-build]\n  Upgrade an existing ojm project and sync to the target version: assess (read-only) →\n  back up top-level files + the whole dist/ tree to .ojm-upgrade/backup-<ts>/ (sha256\n  manifest, keeps last 3) → pnpm add the new cli/runtime → the new CLI runs ojm vendor\n  to overwrite bin/ → ojm build rebuilds dist/ → cdn/ bundles refresh (best-effort).\n  No source sync: src/ (protected roots and custom modules), config.yaml and the site DB\n  are untouched; use ojm update afterwards if builtin source sync to the latest version is needed.\n  --no-build skips dist/ rebuild; S3/S4/build failures roll back the backup and re-run\n  pnpm install, S6 (bundle) failure only warns; bin/ is forward-only. Use ojm deploy for\n  an empty dir.",
+					},
+				},
+				detail: {
+					zh: "ojm deploy [dir] [--yes] [--to <version>] [--registry <url>] [--no-build]\n  空目录（不存在或严格为空）直接部署：发布二进制 + 编译产物 + 干净站点。\n  流程：评估（只读）→ pnpm add 钉版 → 新 CLI init --yes 全量脚手架（src/、config.yaml、\n  证书、bin/ 二进制与 devkit、cdn/ 随站 bundle）→ pnpm install 补齐 devDeps → ojm build\n  产出 dist/。--no-build 跳过最后一步。\n  [dir] 可选，缺省当前目录；目标非空会拒绝（升级已有站点请用 ojm deploy update）。\n  无既有物不备份；任一阶段失败清空目标目录回空目录，并报告阶段 + 原始错误。\n  升级站点并同步最新版本见子命令 ojm deploy update。",
+					en: "ojm deploy [dir] [--yes] [--to <version>] [--registry <url>] [--no-build]\n  Fresh deploy into an empty (missing or strictly empty) dir: publish binaries + compiled\n  artifacts + a clean site.\n  Flow: assess (read-only) → pnpm add pins the version → the new CLI runs init --yes for\n  the full scaffold (src/, config.yaml, certs, bin/ binary + devkit, cdn/ bundles) →\n  pnpm install for merged devDeps → ojm build produces dist/. --no-build skips the last step.\n  [dir] is optional (defaults to the current dir); a non-empty target is rejected (use\n  ojm deploy update to upgrade an existing site).\n  No backup for an empty target; any stage failure clears the dir back to empty and\n  reports the stage + original error. See ojm deploy update to upgrade and sync a site.",
 				},
 			},
 			{
@@ -572,9 +598,12 @@ interface HelpSection { title?: string, body: string }
 function renderGroupBody(lang: Lang, entries: HelpEntry[]): string {
 	const cli = cac("ojm");
 	for (const e of entries) {
-		// 带子命令的命令（market）：索引按子命令展开一行一条，父命令本身不上索引
+		// 带子命令的命令（market）：索引按子命令展开一行一条，父命令本身不上索引；
+		// 父命令本身也是主操作（deploy）时用 subsParent 额外显示一行
 		if (e.subs) {
 			const prefix = e.name.split(" ")[0];
+			if (e.subsParent)
+				cli.command(`ojm ${e.subsParent}`, pick(e, lang));
 			for (const [sub, s] of Object.entries(e.subs)) {
 				const desc = s.short ? pick(s.short, lang) : pick(s, lang).split("\n")[0];
 				cli.command(`ojm ${prefix} ${sub}`, desc);

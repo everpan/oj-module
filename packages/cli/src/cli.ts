@@ -115,10 +115,21 @@ function makeAction(def: HelpEntry, projectRoot: string, lang: Lang, exit: (code
 				const { initProject } = await import("./init");
 				await initProject(dir ? path.resolve(dir) : projectRoot, { yes: !!opts.yes });
 			};
-		case "upgrade":
-			return async (opts: { yes?: boolean, to?: string, registry?: string } = {}) => {
-				const { upgradeProject } = await import("./upgrade");
-				await upgradeProject(projectRoot, { yes: !!opts.yes, to: opts.to, registry: opts.registry });
+		case "update":
+			return async (dir?: string, opts: { yes?: boolean, to?: string, registry?: string } = {}) => {
+				const { updateProject } = await import("./update");
+				await updateProject(dir ? path.resolve(dir) : projectRoot, { yes: !!opts.yes, to: opts.to, registry: opts.registry });
+			};
+		case "deploy":
+			return async (sub?: string, dir?: string, opts: { yes?: boolean, to?: string, registry?: string, build?: boolean } = {}) => {
+				const { deployProject, updateDeployment } = await import("./deploy");
+				const common = { yes: !!opts.yes, to: opts.to, registry: opts.registry, build: opts.build ?? true };
+				if (sub === "update") {
+					await updateDeployment(dir ? path.resolve(dir) : projectRoot, common);
+					return;
+				}
+				const target = sub ? path.resolve(sub) : (dir ? path.resolve(dir) : projectRoot);
+				await deployProject(target, common);
 			};
 		case "dev":
 			return async (port?: string) => {

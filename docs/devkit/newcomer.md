@@ -175,25 +175,43 @@ pnpm exec ojm build --bundle books      # 只打一份；同输入重复打包 s
 
 ## 6. 升级
 
-**A. 脚手架升级**（cli/runtime 必须同号动）：**首选 `pnpm exec ojm upgrade`**——
-评估 → 备份（.ojm-upgrade/，留 3 份）→ 换版 → 新 CLI 重跑 init --yes → 漂移检，
-失败自动回滚；只动 package.json 两个 devDep + node_modules + 保护根，
-config.yaml / 自定义模块 / 站点 DB 都不受影响（manual §10.1）。手动四步
-（upgrade 的内部语义，备查）：
+先分清要升的是**源码**还是**产物**（cli/runtime 都必须同号动）：
+
+- **A1. 更新脚手架源码 → `pnpm exec ojm update`**：评估 → 备份（.ojm-upgrade/，留 3 份，
+  含顶层文件 + `src/` 整树 + `dist/` 整树）→ 换版 → 新 CLI `vendor` 覆盖 bin/ → `init --yes`
+  把内置模块（`src/app`、`src/oj-market`）同步到上游新版 → `ojm build` 重编译 dist/ → cdn/
+  bundle 刷新；失败自动回滚（含 `src/`、`dist/` 恢复）。config.yaml / 自定义模块 / 站点 DB
+  不受影响；内置模块的本地修改会被 `init --yes` 覆盖，**先备份**。（manual §10.1）
+- **A2. 只升级编译产物 → `pnpm exec ojm deploy update`**：评估 → 备份（顶层文件 + `dist/` 整树）
+  → 换版 → `vendor` 覆盖 bin/ → `ojm build` 重建 dist/；**不做源码同步**（`src/` 保护根与自定义
+  模块都不碰）。适合只换二进制/产物、保留现有源码的场景。（manual §10.1）
+
+**升级前置判定（先判源码漂移，再选 A1 / A2）**：`ojm deploy update` 不碰 `src/` 内置模块源码；
+若目标版本改过 `src/app`、`src/oj-market`，`ojm build` 的「框架默认模块与上游模板不一致」门禁会
+拒绝构建并**整体回滚**（版本退回、备份保留、退出码 1，属正常 fail-safe）。所以跨版本升级前：
+
+1. 先跑不带 `--yes` 的评估，看 `保护根相对新版本模板漂移预览：modified=X missing=Y extra=Z`；
+2. 三项全 0 → 走 **A2**（`ojm deploy update`）；
+3. 任一非 0 → 先走 **A1**（`ojm update`，同步源码 + 重编译 dist），之后无需再 A2。
+
+实测 0.2.104 → 0.2.202 因 `session.ts` 跨版本漂移被拦并正确回滚，改跑 `ojm update` 后一次成功。
+
+空目录首装用 `ojm deploy`；旧命令 `ojm upgrade` 已移除。手动等价步骤（A1 的内部语义，备查）：
 
 ```bash
 pnpm up -D @oj-module/cli@<新版本> @oj-module/runtime@<新版本>   # 精确版本，勿用 latest/*
 pnpm install
-pnpm exec ojm init . --yes   # 同步模板默认模块（src/app、src/oj-market 本地改动会被覆盖——先提交）
+pnpm exec ojm vendor         # bin/ 覆盖到新 oj（低于 cli 门禁会被拦）
+pnpm exec ojm init . --yes   # 同步内置模块源码（src/app、src/oj-market，本地改动会被覆盖——先提交）
 pnpm exec ojm info           # 版本矩阵再核对：cli === runtime，oj ≥ MIN_OJ_VERSION
-pnpm exec ojm build          # 门禁零漂移才算升完
+pnpm exec ojm build          # 重编译 dist/（内置模块与上游一致，门禁零漂移才算升完）
 ```
 
-- oj 二进制：`pnpm exec ojm vendor`（低于 cli 门禁会被 init/vendor 拦）。
-- **老部署实战**：手写 `config-release.yaml` / 已装方案 release 布局的站点，升级前必须自备
-  完整快照（upgrade 的备份不含手写配置、trust 与 `dist/`）；跨 0.2.97 overlay 化升级还要
-  补 `sys_module_overlay` 行，否则重启后 `modules.json` 只剩 `app`。本地编译产物 + 私有
-  registry 的完整七步顺序见 manual §10.1「实战」小节。
+- oj 二进制：`pnpm exec ojm vendor`（低于 cli 门禁会被拦）。
+- **老部署实战**：手写 `config-release.yaml` / 已装方案 release 布局的站点，升级前仍须自备
+  完整快照（`update` / `deploy update` 的备份都不含手写配置与 trust）；跨 0.2.97 overlay 化
+  升级还要补 `sys_module_overlay` 行，否则重启后 `modules.json` 只剩 `app`。本地编译产物 +
+  私有 registry 的完整七步顺序见 manual §10.1「实战」小节。
 - 市场自身（oj-market 方案包）**随站 bundle 上拉**：出站 bundle 比已装新 → 自动升级；
   比已装旧 → 跳过不降级（降级唯一入口 = 站点回滚）。
 

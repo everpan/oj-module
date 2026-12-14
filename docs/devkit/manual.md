@@ -1952,39 +1952,94 @@ module-root 下数据源是「扫描 + `web.config.ts` 登记」并集（未登�
 `ojm init` 与 `ojm vendor` 都受最低版本门禁约束（`src/vendor.ts` 的 `MIN_OJ_VERSION`）——
 老版本 oj 装不上，保证与最新 oj 对齐。
 
-#### `ojm upgrade [--yes] [--to <version>] [--registry <url>]`
+> **命令面分工（必读）**：四命令按操作对象分成两对——
+> **源码面** `ojm init`（搭建脚手架）/ `ojm update`（更新脚手架到最新 + 源码同步 + dist 重编译）；
+> **产物面** `ojm deploy`（空目录首装发布二进制/编译产物/干净站点）/ `ojm deploy update`（升级站点编译产物，
+> **不碰框架源码**）。升级源码用 `ojm update`，只换产物用 `ojm deploy update`，不要混用。
+> **跨版本升级若目标版本改过内置模块源码，须先 `ojm update`（见下方「升级前置」判定），直接 `deploy update` 会被漂移门禁拦下并回滚。**
+>
+> **`--yes` 契约（三个执行类命令通用）**：不带 `--yes` 时只打印评估报告、**零写入**，并以
+> **退出码 2（`UsageError`）报错退出**，不会静默成功——CI/脚本若只评估会拿到非 0，避免把
+> 「什么都没执行」误当成部署成功。确认无误后加 `--yes` 才真正执行（退出码 0）。`ojm init` 的
+> `--yes` 语义不同（恢复/升级模式，见 §1.9）。
 
-**框架升级（脚手架升级的一站式入口）**：以已发布最新版本为准（用户侧不需要源码），
-按「评估 → 备份 → 换版 → 新 CLI 重跑 init --yes → 后置漂移检」五段执行，
-任一阶段失败自动回滚并报告失败阶段 + 原始错误 + 备份路径。
+#### `ojm update [dir] [--yes] [--to <version>] [--registry <url>]`
 
-- **改动面只有**：`package.json` 里 `@oj-module/cli` / `@oj-module/runtime` 两个
-  devDep（lockstep 精确版本）+ `node_modules` + 保护根（`src/app`、`src/oj-market`，
-  由新 CLI 的 `init --yes` 恢复）。
-- **不受影响（有边界）**：`config.yaml`、自定义模块、站点 DB 的**数据行**（已装方案及其
-  enabled 状态都在；迁移照常应用，schema 可能新增表/列）。**文档偏移修正**：升级备份的
-  `TOP_FILES` 只含 `config.yaml`——手写 release 部署的 `config-release.yaml`、`src/.ojm-builtin.json`、
-  `.solutions/trusted-keys.yaml`、`dist/` 都不在备份/回滚面；这些要在升级前自行快照。
-- S1 评估**只读**（拉 registry packument + 目标版本 tgz 解到临时目录做漂移预览），
-  零工程写入；S2 备份到 `.ojm-upgrade/backup-<ts>/`（sha256 清单，保留最近 3 份），
-  备份失败即中止（此时零改动）；S3-S5 失败回滚备份 + 补 `pnpm install`。
-- `--to`：锁目标版本（缺省追 `latest`；不在已发布版本里直接报错）。
-- `--registry`：私仓场景**显式**传才会转发给内部的 `pnpm add`——缺省尊重工程
-  自身的 registry 配置，不替你猜。
-- `bin/`（oj 二进制）不在回滚面：升级后 `ojm init --yes` 会按新 CLI 的
-  `MIN_OJ_VERSION` 门禁收敛 oj 版本。
-- 必须在**工程根**（package.json 所在目录）执行——projectRoot 取 cwd。
+**更新脚手架为最新版本（源码同步 + dist 重编译）**：把已有 ojm 工程的框架源码与二进制同步到
+目标版本。按「评估 → 备份 → 换版 → `vendor` 覆盖 `bin/` → `init --yes` 同步内置模块源码 →
+`ojm build` 重编译 `dist/` → `cdn/` bundle 刷新」执行；失败自动回滚并报告阶段 + 原始错误 +
+备份路径。
 
-升级完成后用 `ojm info` 核对版本矩阵（cli === runtime）、`ojm build` 零漂移收口。
-这同时就是 newcomer.md §6.A 的手动四步（`pnpm up` → `pnpm install` →
-`init --yes` → `info`/`build`）的自动化封装，手动步骤留作理解升级语义用。
+- **改动面**：`package.json` 两个 devDep（lockstep）+ `node_modules` + `bin/`（新 CLI 跑
+  `ojm vendor` 覆盖）+ `src/` 内置模块（`init --yes` 把 `src/app`、`src/oj-market` 恢复为上游新版，
+  会丢弃这两个目录的本地修改，先备份）+ `dist/`（`ojm build` 重编译）+ `cdn/` 随站 bundle。
+- **不受影响**：`config.yaml`（需手动合并新顶层键）、自定义模块（如 `src/<你的模块>`）、站点 DB
+  数据行——与 `ojm deploy update` 一致，源码同步范围严格限定为框架内置模块。
+- **备份**：`.ojm-upgrade/backup-<ts>/`，含顶层文件 sha256 清单 + `src/` 整树 + `dist/` 整树
+  （保留最近 3 份）。`src/` 整树纳入备份是因为 `init --yes` 会覆盖内置模块；`dist/` 整树是因为
+  `mergeShellSite` 会先 `rmSync dist/`。两者都保证 S3–S6 失败可完整回滚。
+- S3（`pnpm add`）/ S4（`vendor`）/ S5（`init --yes`）/ S6（`build`）失败回滚备份（含 `src/`、`dist/`
+  恢复）+ 补 `pnpm install`；S7（`cdn/` bundle）刷新失败仅警告。`bin/` 前进-only 不回滚。
+- `--to` 锁目标版本（缺省追 `latest`）。`--registry` 私仓场景显式传才转发给 `pnpm add` 并以
+  `NPM_CONFIG_REGISTRY` 贯穿 ojm 子进程。`[dir]` 可选，缺省当前目录。
+- 空目录请用 `ojm deploy` 首装；只升级编译产物、不同步源码请用 `ojm deploy update`。
+
+#### `ojm deploy [dir] [--yes] [--to <version>] [--registry <url>] [--no-build]`
+
+**空目录直接部署（发布二进制 + 编译产物 + 干净站点）**：目标目录不存在或严格为空时一次性
+部署；非空目录拒绝（升级已有站点用 `ojm deploy update`）。流程：评估（只读）→ `pnpm add`
+钉版 → 新 CLI `init --yes` 全量脚手架（`src/`、`config.yaml`、证书、`bin/` 二进制与 devkit、
+`cdn/` 随站 bundle）→ `pnpm install` → `ojm build` 产出 `dist/`。`--no-build` 跳过最后一步。
+
+- `[dir]` 可选，缺省当前目录；无既有物不备份，任一阶段失败清空目标目录回空并报告阶段
+  + 原始错误。
+- `--to` / `--registry` / `--yes` 语义同下方 `deploy update`。
+
+#### `ojm deploy update [dir] [--yes] [--to <version>] [--registry <url>] [--no-build]`
+
+**升级站点并同步最新版本**：以已发布最新版本为准，按「评估 → 备份 → 换版 → `vendor`
+覆盖 `bin/` → `ojm build` 重建 `dist/` → `cdn/` bundle 刷新」执行；失败自动回滚并报告
+阶段 + 原始错误 + 备份路径。
+
+- **改动面**：`package.json` 两个 devDep（lockstep）+ `node_modules` + `bin/`（新 CLI 跑
+  `ojm vendor` 覆盖）+ `dist/`（`ojm build` 重建，含站点静态与模块产物）+ `cdn/` 随站 bundle。
+- **不受影响**：`config.yaml`、自定义模块、站点 DB 数据行；`src/` 保护根不做源码同步——
+  如需把框架内置模块源码同步到最新版本，请用 `ojm update`（会覆盖保护根本地修改，先备份）。
+- **备份**：`.ojm-upgrade/backup-<ts>/`，含顶层文件 sha256 清单 + `dist/` 整树（保留最近
+  3 份）。`dist/` 整树纳入备份是因为 `mergeShellSite` 会先 `rmSync dist/`，build 失败必须
+  能恢复。手写 `config-release.yaml`、`src/.ojm-builtin.json`、`.solutions/trusted-keys.yaml`
+  仍不在备份面，升级前自行快照。
+- S3（`pnpm add`）/ S4（`vendor`）/ build 失败回滚备份 + 补 `pnpm install`；`cdn/` bundle
+  刷新失败仅警告。`bin/` 前进-only 不回滚。
+- `--to` 锁目标版本（缺省追 `latest`；不在已发布版本里直接报错）。`--registry` 私仓场景
+  **显式**传才转发给 `pnpm add` 并以 `NPM_CONFIG_REGISTRY` 贯穿 ojm 子进程。`--no-build`
+  跳过 `dist/` 重建。
+- `[dir]` 可选，缺省当前目录（旧 `ojm upgrade` 只认 cwd）。
+
+> **升级前置：先看内置模块源码漂移，必要时先 `ojm update`。** `ojm deploy update` 只换产物、
+> 不碰 `src/` 内置模块源码。若目标版本**改过框架内置模块**（`src/app`、`src/oj-market`），
+> `ojm build` 的「框架默认模块与上游模板不一致」门禁会**拒绝构建并整体回滚**（版本退回旧版、
+> `config.yaml`/`src/` 不变、备份保留、退出码 1）——这是正常 fail-safe，不是命令坏。跨版本升级前：
+> 1. 先跑不带 `--yes` 的评估，看输出里的 `保护根相对新版本模板漂移预览：modified=X missing=Y extra=Z`；
+> 2. 三项全 0 → 可直接 `ojm deploy update --yes`；
+> 3. 任一非 0 → **先 `ojm update --yes`**（同步内置模块源码 + 重编译 `dist/`，源码面升级即完成），
+>    之后无需再跑 `deploy update`（再跑只会 up-to-date 短路）。
+>
+> 实测 0.2.104 → 0.2.202 因 `src/app/api/auth/_shared/session.ts` 跨版本漂移被拦并正确回滚，
+> 改跑 `ojm update --yes` 后一次成功。只有源码未变的版本对才适合单独 `deploy update`。
+
+升级完成后用 `ojm info` 核对版本矩阵（cli === runtime）、确认 `dist/` 产物已更新。
+手动等价步骤见 newcomer.md §6.A。
+
+> 旧命令 `ojm upgrade` 已移除：空目录首装改用 `ojm deploy`，只升级站点编译产物改用
+> `ojm deploy update`，更新脚手架源码（同步内置模块 + 重编译 dist）改用 `ojm update`。
 
 **实战：release 站点从 0.2.95 升到 0.2.100（本仓编译产物 + 本地 registry）**
 
 真实部署（手写 `config-release.yaml`、MySQL、`dist/api/<name>-<ver>/` 布局、已装 wiz-pm /
 wiz-plant / oj-market）上的完整顺序；这是文档与实操的偏移清单，照做即可复现：
 
-1. **自备备份**：`ojm upgrade` 只备份 `TOP_FILES` + 保护根，不含手写 `config-release.yaml`、
+1. **自备备份**：`ojm deploy update` 只备份 `TOP_FILES` + `dist/` 整树，不含手写 `config-release.yaml`、
    `.solutions/trust`、`dist/web`、`manifests.yaml`。先整树快照到工程外（如 `/data/oj/_backups/`）。
 2. **本地编译发布，别直接装 npmjs 同号包**：npmjs 可能已有目标版本但**不含本仓未发修复**。
    用 `scripts/publish-verdaccio.mjs --publish`（runtime build + cli `build:shell` + 守卫测试 +
@@ -1995,8 +2050,8 @@ wiz-plant / oj-market）上的完整顺序；这是文档与实操的偏移清�
    `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 加新版本两条，外层用
    `PNPM_CONFIG_MINIMUM_RELEASE_AGE=0`（`npm_config_*` 不生效），否则 pnpm 12 供应链策略
    拒装刚发布的包。
-4. **驱动命令**：老实例自带 CLI 可能没有 `upgrade` 子命令——用新仓 CLI、以实例为 cwd：
-   `node <repo>/packages/cli/bin/ojm.mjs upgrade --to 0.2.100 --registry <本地> --yes`。
+4. **驱动命令**：老实例自带 CLI 可能没有 `deploy update` 子命令——用新仓 CLI、以实例为 cwd：
+   `node <repo>/packages/cli/bin/ojm.mjs deploy update --to 0.2.100 --registry <本地> --yes`。
    `bin/ojm.mjs` 自解析 tsx，不依赖 cwd 的 node_modules。先跑不带 `--yes` 的评估，确认
    `extra=0` 再执行。
 5. **`ojm build` 前恢复已装方案面**：`build` 会 `rmSync(dist/web)`，只从

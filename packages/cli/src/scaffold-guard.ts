@@ -247,7 +247,7 @@ function walkProjectFiles(projectRoot: string, root: string, visit: (rel: string
 
 /**
  * 收集工程默认模块相对当前 cli 模板的漂移。
- * 门禁未启用（无 `.ojm-builtin.json`）→ null；已启用 → 三类清单（可为空）。
+ * 门禁未启用（无 `.ojm-builtin.json`）→ null；无漂移 → null；有漂移 → 三类清单。
  */
 export function collectDefaultModuleDrift(projectRoot: string, templatesDir: string = templatesRoot()): ScaffoldDrift | null {
 	if (!guardEnabled(projectRoot))
@@ -275,7 +275,8 @@ export function collectDefaultModuleDrift(projectRoot: string, templatesDir: str
 		});
 	}
 	drift.extra.sort();
-	return drift;
+	// 无漂移返回 null：避免评估输出误导性的「modified=0，missing=0，extra=0」
+	return drift.modified.length === 0 && drift.missing.length === 0 && drift.extra.length === 0 ? null : drift;
 }
 
 /**
