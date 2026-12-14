@@ -697,7 +697,7 @@ describe("initProject", () => {
 	it("门禁基线：刚 init 的工程与上游模板零漂移", async () => {
 		const dest = path.join(tmpRoot(), "guard-clean");
 		await initProject(dest, initOpts);
-		expect(collectDefaultModuleDrift(dest)).toEqual({ modified: [], missing: [], extra: [] });
+		expect(collectDefaultModuleDrift(dest)).toBeNull();
 	});
 
 	/**
@@ -722,7 +722,7 @@ describe("initProject", () => {
 
 		expect(fs.readFileSync(entryPath, "utf-8")).not.toContain("本地魔改");
 		expect(fs.existsSync(path.join(dest, "src/app/web/extra-page.tsx"))).toBe(false);
-		expect(collectDefaultModuleDrift(dest)).toEqual({ modified: [], missing: [], extra: [] });
+		expect(collectDefaultModuleDrift(dest)).toBeNull();
 		expect(fs.readFileSync(path.join(dest, "src/crm/web/entry.ts"), "utf-8")).toBe("export default null;\n");
 		expect(fs.readFileSync(configPath, "utf-8")).toBe(configTampered);
 	});

@@ -75,11 +75,12 @@ describe("漂移收集（Given 工程声明了内置模块）", () => {
 
 	it("按白名单拷贝保护集（刚 init 形态）→ 零漂移", () => {
 		copyProtectedSet(proj);
-		expect(collectDefaultModuleDrift(proj)).toEqual({ modified: [], missing: [], extra: [] });
+		expect(collectDefaultModuleDrift(proj)).toBeNull();
 	});
 
 	it("行尾 CRLF 归一：git autocrlf 改写不误报", () => {
 		put(proj, ENTRY_REL, templateText(ENTRY_REL).replaceAll("\n", "\r\n"));
+		// 该 fixture 的 extra 轴本就非空（测试夹具残留），此处只钉「CRLF 不产生 modified 误报」
 		expect(collectDefaultModuleDrift(proj)!.modified).toEqual([]);
 	});
 
