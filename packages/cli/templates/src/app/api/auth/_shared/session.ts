@@ -2,7 +2,9 @@
 // deps 注入：crypto/jwt/bcrypt 是 oj 运行时全局，Node 测试侧 crypto 只读不可 stub（设计 §9.1），
 // 随机/哈希/签名/口令原语全部经构造注入，默认实现回落运行时全局（runtimeDeps）。
 // B4：access JWT 载 sub 与 tenant（tenant 经 claims.tenant 平铺进 JWT 顶层，强绑定下
-// 服务端只认 claim 里的 tenant；roles 走登录响应/资料接口，不进 claims）。
+// 服务端只认 claim 里的 tenant）；roles 随 payload 顶层面（oj v0.2.x `_system/config`
+// 写门禁按 payload roles 判 superadmin，2026-12-14 配置表演练实锤的跨仓契约）——业务判权
+// 仍走 DB 每请求查询（access.ts），故撤销时效上限 = access TTL（模板默认 2h）。
 // B3：refresh = 不透明随机串 + DB 存 SHA-256 哈希（sys_refresh_token，迁移 0008）；
 //     轮换作旧 + 滑动窗口（绝对 TTL 封顶 min(旧 exp, now+30d)）；reuse 检测全族吊销 + 审计。
 import { invalidateUser } from "#/_platform/_shared/service/infra/access";
@@ -14,7 +16,7 @@ const DEFAULT_TENANT = "default";
 export interface SessionDeps {
 	randomHex: (bytes: number) => string
 	sha256Hex: (s: string) => string
-	signAccess: (sub: string, tenant: string) => string | Promise<string>
+	signAccess: (sub: string, tenant: string, roles?: string[]) => string | Promise<string>
 	accessTtlSecs: number
 	refreshTtlSecs: number
 	bcryptHash: (pw: string) => Promise<string>
@@ -22,13 +24,13 @@ export interface SessionDeps {
 	now?: () => number
 }
 
-/** 默认实现：回落 oj 运行时全局；access JWT 经 claims.tenant 承载租户（强绑定下服务端只认 claim 的 tenant）。 */
+/** 默认实现：回落 oj 运行时全局；access JWT 经 claims.tenant 承载租户（强绑定下服务端只认 claim 的 tenant），roles 随 payload 顶层。 */
 export function runtimeDeps(): SessionDeps {
 	const g = globalThis as any;
 	return {
 		randomHex: (n: number) => g.crypto.randomHex(n),
 		sha256Hex: (s: string) => g.crypto.sha256Hex(s),
-		signAccess: (sub: string, tenant: string) => g.jwt.sign({ sub, claims: { tenant } }),
+		signAccess: (sub: string, tenant: string, roles: string[] = []) => g.jwt.sign({ sub, roles, claims: { tenant } }),
 		accessTtlSecs: g.jwt.accessDuration,
 		refreshTtlSecs: g.jwt.refreshDuration,
 		bcryptHash: (pw: string) => g.bcrypt.hash(pw),
@@ -88,7 +90,7 @@ export function createSession(deps: SessionDeps = runtimeDeps()) {
 			created_at: now(),
 		}).run();
 		return {
-			access_token: await deps.signAccess(String(uid), tenant),
+			access_token: await deps.signAccess(String(uid), tenant, user.roles),
 			refresh_token: refreshToken,
 			expires_in: deps.accessTtlSecs,
 			restricted: user.must_change,
@@ -145,7 +147,7 @@ export function createSession(deps: SessionDeps = runtimeDeps()) {
 			}).run();
 			const user = await profileOf(uid);
 			return {
-				access_token: await deps.signAccess(String(uid), String(row.tenant_id)),
+				access_token: await deps.signAccess(String(uid), String(row.tenant_id), user.roles),
 				refresh_token: refreshToken,
 				expires_in: deps.accessTtlSecs,
 				restricted: user.must_change,

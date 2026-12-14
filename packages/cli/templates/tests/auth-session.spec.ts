@@ -14,15 +14,17 @@ const g = globalThis as any;
 let clock: number;
 let signedSubs: string[];
 let signedTenants: string[];
+let signedRoles: string[][];
 let randomSeq: string[];
 
 function deps(): SessionDeps {
 	return {
 		randomHex: () => randomSeq.shift() ?? "rnd-fallback",
 		sha256Hex: (s: string) => `h(${s})`,
-		signAccess: (sub: string, tenant: string) => {
+		signAccess: (sub: string, tenant: string, roles: string[] = []) => {
 			signedSubs.push(sub);
 			signedTenants.push(tenant);
+			signedRoles.push(roles);
 			return `jwt(${sub})`;
 		},
 		accessTtlSecs: 900,
@@ -49,6 +51,7 @@ beforeAll(() => {
 	clock = 0;
 	signedSubs = [];
 	signedTenants = [];
+	signedRoles = [];
 	randomSeq = [];
 });
 
@@ -90,14 +93,26 @@ describe("B1/D14：本地登录顺序与统一 401", () => {
 			.toMatchObject({ status: 401, message: "invalid credentials" });
 	});
 
-	it("B4：signAccess 收到 (sub, tenant)，roles 不进 claims", async () => {
+	it("B4+UPG：signAccess 收到 (sub, tenant, roles)，roles 进 payload 供宿主写门禁", async () => {
 		signedSubs = [];
 		signedTenants = [];
+		signedRoles = [];
 		const uid = mkUser("s_dave", { pw: "secret1" });
 		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (?, 'admin')").run(uid);
-		await createSession(deps()).localLogin("s_dave", "secret1");
+		const s = createSession(deps());
+		randomSeq = ["rt-1"];
+		await s.localLogin("s_dave", "secret1");
 		expect(signedSubs).toEqual([String(uid)]);
 		expect(signedTenants).toEqual(["default"]); // 无租户上下文时回落 "default"
+		// roles 随 token payload（oj v0.2.x `_system/config` 写门禁按 payload roles 判 superadmin）；
+		// 业务判权仍走 DB 每请求查询（access.ts），撤销时效 ≤ access TTL。
+		expect(signedRoles[0]).toEqual(["admin"]);
+		// refresh 轮换同口径：新串签发同样携带最新 roles
+		randomSeq = ["rt-2"];
+		clock = 1000;
+		await s.refresh("rt-1");
+		expect(signedRoles[1]).toEqual(["admin"]);
+		expect(signedTenants[1]).toBe("default");
 	});
 });
 
