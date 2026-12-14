@@ -111,7 +111,7 @@ seed 行带 `'default'` 租户值——构造器 insert 自动注入当前租户
       自身相对路径。**绝不 import 框架源码路径**（读用户/角色走 `useUserStore` /
       `useAuthStore` / `AccessControl`；写走契约 client 或 runtime 导出的 `api/rbac` /
       `api/user`，动机见 `manual.md` §2.8）。后端 handler 的跨模块引用走
-      `#/<模块名>/…` 别名（不是相对路径），四红线见 `manual.md` §1.7。
+      `#/<模块名>/…` 别名（不是相对路径），五红线见 `manual.md` §1.7。
 - [ ] **i18n 双语齐备**：`locales/{zh-CN,en-US}.json` 都有；菜单标题用命名空间语法
       `"books:menu.books"`（ns = 模块名）。方案包的角色/权限 `title_key` 用
       `"<模块名>:role.<slug>"` / `"<模块名>:perm.<slug>"` 且双语都有（`manual.md` §11.5）。

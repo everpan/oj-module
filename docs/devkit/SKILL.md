@@ -92,14 +92,16 @@ description: 用 ojm 开发前后端一体工程时使用——新增/修改前�
   （与 schema 双向一致）。少一个就建不出表或启动失败。见手册 §1.5。
 - **`seed.sql` 每次启动都重放**，必须幂等（`INSERT OR IGNORE`）；它按 `;` 朴素切分，
   注释里不许出现分号字面量。
-- **handler 四红线（manual §1.7，oj 运行时实测）**：① 未捕获异常恒 500 不读
+- **handler 五红线（manual §1.7，oj 运行时实测）**：① 未捕获异常恒 500 不读
   `err.status`——业务错误必须经 `respond()` 收口 `json.fail`；② 跨模块引用走
   `#/<模块名>/…` 别名（相对 import 按**目录**解析，多一层 `../` 就 route error）；
   ③ 模块级状态分层：handler 每请求重建（单请求作用域），但 `import` 的
   `_shared/service/**` 在 isolate 内是 ESM 单例、跨请求常驻——service 层禁止模块级
   `Map/WeakMap/WeakSet`/可变 `let`/可变 `Set`，判权复用平台出口、请求内值以
   `http.user` 为 key（详见 `solution-selfcheck.md`）；跨请求状态必须落库；
-  ④ 模块级禁止触碰运行时全局（`jwt`/`axis`/`bcrypt`），`oj build` introspect 空沙箱会炸。
+  ④ 模块级禁止触碰运行时全局（`jwt`/`axis`/`bcrypt`），`oj build` introspect 空沙箱会炸；
+  ⑤ 路由入口 `api.ts` 不可被 import（oj ≥0.1.159 结构检查，`ojm api --check` 前置拦截），
+  共享逻辑下沉 `api/_shared/*.ts`。
 
 ## 重启边界（最容易卡住新人）
 
@@ -186,7 +188,7 @@ description: 用 ojm 开发前后端一体工程时使用——新增/修改前�
       解析落库（`sys_role.title` / `sys_permission.title_key`），缺失则存裸 key（不失败）
 - [ ] 有接口 → handler 动词挂了 `.schema`（入参）+ 平级 `.response`（出参，oj v0.1.72+）→ `oj openapi` + `ojm api` 跑过 → onInit 里 `create<Module>Client(ctx)`
 - [ ] 接管了某功能 → provider 方法数与类型定义**一个不差**
-- [ ] 有后端 → handler 四红线过一遍（manual §1.7：respond 收口 / import 深度 / service 层无模块级可变状态 / 无模块级运行时全局）；方案包再按 `solution-selfcheck.md` 跑一遍自查
+- [ ] 有后端 → handler 五红线过一遍（manual §1.7：respond 收口 / import 深度 / service 层无模块级可变状态 / 无模块级运行时全局 / 不 import api.ts）；方案包再按 `solution-selfcheck.md` 跑一遍自查
 - [ ] `pnpm dev` 起来后按 §8 五步排查全过
 
 ## 旧工程迁移（contract.ts / defineApi → 新流水线）
@@ -256,7 +258,7 @@ description: 用 ojm 开发前后端一体工程时使用——新增/修改前�
 
 ## 手册
 
-`manual.md`（同目录）共 14 章：1 工程结构（module-root 单树 / 两处产物根 / **§1.7 handler 四红线** /
+`manual.md`（同目录）共 14 章：1 工程结构（module-root 单树 / 两处产物根 / **§1.7 handler 五红线** /
 **§1.8 `#` 别名与 TS 投影**——oj 运行时实测钉出，后端 handler 必读）/ 2 写前端模块 /
 3 契约与代码生成 / 4 接管框架内置功能（provider）/ 5 布局与插槽 / 6 i18n 与样式 / 7 构建与发布 /
 8 排查 / 9 参考 / 10 CLI 子命令参考（ojm 原生命令 vs oj 透传命令的差异区分）/

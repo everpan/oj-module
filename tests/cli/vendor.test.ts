@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { isSupportedOjVersion, MIN_OJ_VERSION, NPM_PKG, probeOjRuntime, readLocalVersion, vendorCommand } from "../../packages/cli/src/vendor";
+import { isSupportedOjVersion, MIN_OJ_VERSION, NPM_PKG, probeOjRuntime, readLocalVersion, vendorCommand, warnIfOjOutdated } from "../../packages/cli/src/vendor";
 
 /**
  * ojm vendor 子命令（docs/prd/202609111926-vendor-npm-install-design.md）：
@@ -53,7 +53,7 @@ describe("vendorCommand（US-1..US-6 编排）", () => {
 	const ojBin = process.platform === "win32" ? "oj.exe" : "oj";
 
 	/** 假 npm：view 回版本；install 模拟 postinstall 在 <cwd>/bin/ 落盘 */
-	function setup(latest = "0.2.0") {
+	function setup(latest = MIN_OJ_VERSION) {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-vendor-cmd-"));
 		const calls: string[][] = [];
 		const run: NpmRun = (args, cwd) => {
@@ -79,25 +79,25 @@ describe("vendorCommand（US-1..US-6 编排）", () => {
 		expect(fs.readFileSync(path.join(bin, ojBin), "utf-8")).toContain("echo oj");
 		// plugins 一并拷贝（上游包内含 plugins/devkit）
 		expect(fs.existsSync(path.join(bin, "plugins", "db.so"))).toBe(true);
-		expect(fs.readFileSync(path.join(bin, ".oj-version"), "utf-8").trim()).toBe("v0.2.0");
+		expect(fs.readFileSync(path.join(bin, ".oj-version"), "utf-8").trim()).toBe(`v${MIN_OJ_VERSION}`);
 		if (process.platform !== "win32")
 			expect(fs.statSync(path.join(bin, ojBin)).mode & 0o111).not.toBe(0);
 		// 分步人话日志：查询 → 安装（含包@版本）→ 拷贝 → 完成
 		const joined = logs.join("\n");
 		expect(joined).toMatch(/查询最新版本/);
-		expect(joined).toMatch(new RegExp(`安装 ${NPM_PKG.replace("/", "\\/")}@0\\.2\\.0`));
+		expect(joined).toContain(`安装 ${NPM_PKG}@${MIN_OJ_VERSION}`);
 		expect(joined).toMatch(/拷贝/);
 		expect(joined).toMatch(/安装完成/);
 		// npm 调用形态：无 save/lock 副作用
 		const install = calls.find(c => c[0] === "install")!;
 		expect(install).toContain("--no-save");
 		expect(install).toContain("--no-package-lock");
-		expect(install.includes(`${NPM_PKG}@0.2.0`)).toBe(true);
+		expect(install.includes(`${NPM_PKG}@${MIN_OJ_VERSION}`)).toBe(true);
 		const after1 = calls.length;
 
 		await vendorCommand(dir, { force: false }, { run, log, probe: () => ({ ok: true, detail: "" }) }); // US-2
 		expect(calls.filter(c => c[0] === "install")).toHaveLength(1);
-		expect(logs.at(-1)).toMatch(/已是 v0\.2\.0/);
+		expect(logs.at(-1)).toBe(`[ojm] oj 已是 v${MIN_OJ_VERSION}，跳过。`);
 
 		await vendorCommand(dir, { force: true }, { run, log, probe: () => ({ ok: true, detail: "" }) }); // US-4
 		expect(calls.filter(c => c[0] === "install")).toHaveLength(2);
@@ -105,13 +105,30 @@ describe("vendorCommand（US-1..US-6 编排）", () => {
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
 
+	it("uPG-02a vendor 升级后同步刷新工程根 global.d.ts（旧版备份 .bak）", async () => {
+		const { dir, run: baseRun } = setup(MIN_OJ_VERSION);
+		const run: NpmRun = (args, cwd) => {
+			const out = baseRun(args, cwd);
+			if (args[0] === "install") {
+				fs.mkdirSync(path.join(cwd, "bin", "devkit"), { recursive: true });
+				fs.writeFileSync(path.join(cwd, "bin", "devkit", "global.d.ts"), "declare const vector: unknown;\n");
+			}
+			return out;
+		};
+		fs.writeFileSync(path.join(dir, "global.d.ts"), "// stale\n");
+		await vendorCommand(dir, { force: false }, { run, log: () => {}, probe: () => ({ ok: true, detail: "" }) });
+		expect(fs.readFileSync(path.join(dir, "global.d.ts"), "utf-8")).toBe("declare const vector: unknown;\n");
+		expect(fs.readFileSync(path.join(dir, "global.d.ts.bak"), "utf-8")).toBe("// stale\n");
+		fs.rmSync(dir, { recursive: true, force: true });
+	});
+
 	it("本地旧版 → 更新到最新（US-3）", async () => {
-		const { dir, bin, run } = setup("0.2.0");
+		const { dir, bin, run } = setup(MIN_OJ_VERSION);
 		fs.mkdirSync(bin, { recursive: true });
 		fs.writeFileSync(path.join(bin, ojBin), "old");
 		fs.writeFileSync(path.join(bin, ".oj-version"), "v0.1.0\n");
 		await vendorCommand(dir, { force: false }, { run, log: () => {}, probe: () => ({ ok: true, detail: "" }) });
-		expect(fs.readFileSync(path.join(bin, ".oj-version"), "utf-8").trim()).toBe("v0.2.0");
+		expect(fs.readFileSync(path.join(bin, ".oj-version"), "utf-8").trim()).toBe(`v${MIN_OJ_VERSION}`);
 		expect(fs.readFileSync(path.join(bin, ojBin), "utf-8")).toContain("echo oj");
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
@@ -129,7 +146,7 @@ describe("vendorCommand（US-1..US-6 编排）", () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-vendor-fail-"));
 		const run: NpmRun = (args) => {
 			if (args[0] === "view")
-				return "0.2.0\n";
+				return `${MIN_OJ_VERSION}\n`;
 			throw Object.assign(new Error("Command failed"), { stderr: Buffer.from("npm ERR! code ETARGET\nnpm ERR! No matching version") });
 		};
 		await expect(vendorCommand(dir, { force: false }, { run, log: () => {} }))
@@ -142,7 +159,7 @@ describe("vendorCommand（US-1..US-6 编排）", () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-vendor-fallback-"));
 		const run: NpmRun = (args, cwd) => {
 			if (args[0] === "view")
-				return "0.2.0\n";
+				return `${MIN_OJ_VERSION}\n`;
 			// 模拟 --ignore-scripts：包解开了但 postinstall 没跑
 			const pkgDir = path.join(cwd, "node_modules", "@oj-bin", "oj");
 			fs.mkdirSync(pkgDir, { recursive: true });
@@ -165,7 +182,7 @@ fs.writeFileSync(path.join(bin,${JSON.stringify(ojBin)}),"#!/bin/sh\\necho oj\\n
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-vendor-noplat-"));
 		const run: NpmRun = (args) => {
 			if (args[0] === "view")
-				return "0.2.0\n";
+				return `${MIN_OJ_VERSION}\n`;
 			return ""; // 什么都没落盘，也无 postinstall 可兜底
 		};
 		await expect(vendorCommand(dir, { force: false }, { run, log: () => {} }))
@@ -191,6 +208,27 @@ fs.writeFileSync(path.join(bin,${JSON.stringify(ojBin)}),"#!/bin/sh\\necho oj\\n
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
 
+	it("uPG-02b warnIfOjOutdated：本地 oj 低于门禁 → 输出 cli/runtime/oj 三元组与 vendor 指引；达标或缺标记静默", () => {
+		const { dir, bin } = setup(MIN_OJ_VERSION);
+		for (const pkg of ["cli", "runtime"]) {
+			fs.mkdirSync(path.join(dir, "node_modules", "@oj-module", pkg), { recursive: true });
+			fs.writeFileSync(path.join(dir, "node_modules", "@oj-module", pkg, "package.json"), `{"version":"0.2.201-${pkg}"}`);
+		}
+		const logs: string[] = [];
+		warnIfOjOutdated(dir, m => logs.push(m));
+		expect(logs).toEqual([]);
+
+		fs.mkdirSync(bin, { recursive: true });
+		fs.writeFileSync(path.join(bin, ojBin), "");
+		fs.writeFileSync(path.join(bin, ".oj-version"), "v0.1.158\n");
+		warnIfOjOutdated(dir, m => logs.push(m));
+		expect(logs[0]).toContain("0.2.201-cli");
+		expect(logs[0]).toContain("0.2.201-runtime");
+		expect(logs[0]).toContain("v0.1.158");
+		expect(logs[0]).toContain("ojm vendor");
+		fs.rmSync(dir, { recursive: true, force: true });
+	});
+
 	/**
 	 * 最低 oj 版本门禁：钉在当前最新发布版（ojm 以最新 oj 为准、不做兼容分支）。
 	 *
@@ -204,7 +242,11 @@ fs.writeFileSync(path.join(bin,${JSON.stringify(ojBin)}),"#!/bin/sh\\necho oj\\n
 	describe("最低 oj 版本门禁（MIN_OJ_VERSION）", () => {
 		it(`isSupportedOjVersion：${MIN_OJ_VERSION} 及以上通过，以下拒绝（数值比较非字符串）`, () => {
 			expect(isSupportedOjVersion(MIN_OJ_VERSION)).toBe(true);
-			expect(isSupportedOjVersion("0.2.0")).toBe(true);
+			expect(isSupportedOjVersion("v0.2.2")).toBe(true);
+			// 0.2.1 低于 0.2.2 底线：其 POST 触发未收紧进 superadmin 门禁（普通用户可触发 superadmin 暂存包）
+			expect(isSupportedOjVersion("v0.2.1")).toBe(false);
+			expect(isSupportedOjVersion("0.2.0")).toBe(false);
+			expect(isSupportedOjVersion("0.1.158")).toBe(false);
 			expect(isSupportedOjVersion("1.0.0")).toBe(true);
 			expect(isSupportedOjVersion("0.1.80")).toBe(false);
 			// 上一档门禁（0.1.120）：seed 方言件选择在 0.1.121 才落地
@@ -233,7 +275,7 @@ fs.writeFileSync(path.join(bin,${JSON.stringify(ojBin)}),"#!/bin/sh\\necho oj\\n
 		});
 
 		it("显式 --tag 低于门禁 → 同样拒绝（不做兼容分支）", async () => {
-			const { dir, run, calls } = setup("0.2.0");
+			const { dir, run, calls } = setup(MIN_OJ_VERSION);
 			await expect(vendorCommand(dir, { force: false, tag: "v0.1.11" }, { run, log: () => {}, probe: () => ({ ok: true, detail: "" }) }))
 				.rejects
 				.toThrowError(new RegExp(`${MIN_OJ_VERSION.replace(/\./g, "\\.")}|过低`));
@@ -261,17 +303,17 @@ fs.writeFileSync(path.join(bin,${JSON.stringify(ojBin)}),"#!/bin/sh\\necho oj\\n
 			expect(isSupportedOjVersion("0.1.129")).toBe(false);
 		});
 
-		it("0.1.134 是死版本（MCP 保留前缀致 oj-market 整站拒启）→ 门禁必须拒绝；当前发布底线 0.1.137", () => {
+		it("0.1.134 是死版本（MCP 保留前缀致 oj-market 整站拒启）→ 门禁必须拒绝；当前发布底线 0.2.2", () => {
 			// oj v0.1.134 把「MCP tool 净化名以 oj_ 开头」判为撞元工具并启动 fail-fast，
 			// 模板内建 oj-market 的 24 个 oj_market_* 工具全部撞线；该版本无逃生口
 			// （server.mcp.modules 白名单与 expose 三态均不豁免，只能关 mcp.enabled）。
 			// 0.1.135 按 migration/oj-requirement-mcp-reserved-prefix.md §5 落地 A+B 解除，
-			// 但当前 MIN_OJ_VERSION 已随 0.1.137 发布抬到最新发布版，0.1.134~0.1.136 一律低于底线。
+			// 但当前 MIN_OJ_VERSION 已随 0.2.2 发布抬到最新发布版，0.1.x 一律低于底线。
 			// 若有人把门禁降回 0.1.134，下游 ojm init 会装出一个起不来的工程。
 			expect(isSupportedOjVersion("0.1.134")).toBe(false);
 			expect(isSupportedOjVersion("0.1.135")).toBe(false);
 			expect(isSupportedOjVersion("0.1.136")).toBe(false);
-			expect(isSupportedOjVersion("0.1.137")).toBe(true);
+			expect(isSupportedOjVersion("0.1.137")).toBe(false);
 		});
 	});
 });

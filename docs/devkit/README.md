@@ -33,7 +33,7 @@
 |---|---|
 | `newcomer.md` | **新人上路线**（onboarding 主路径）：搭建脚手架 → 创建模块 → 模块自包含 → 编译 → 发布 → 升级；细节按章号指向 manual.md / publish-walkthrough.md |
 | `SKILL.md` | Claude Code 等 agent 的 skill 入口：工作流、红线、新模块 checklist、陷阱速查，按章节号引用手册 |
-| `manual.md` | 模块开发手册（14 章）：工程结构（module-root 单树 + 两处产物根；含 §1.7 handler 四红线——oj 运行时实测钉出，后端必读；§1.8 `#` 别名与 TS 投影）、写模块、契约与代码生成（含 §3.10 旧 contract.ts 工程迁移指南）、provider 接管（覆盖框架内置功能）、布局、i18n、构建发布、排查、CLI 子命令参考（含 §10.1 `ojm upgrade` 实战：本地编译 + 私有 registry + overlay 迁移；ojm 原生命令 vs oj 透传命令）、方案包打包与分发（含 §11.1.1 引用式方案）、签名与信任、§13.1.1 web.route_prefix 自定义根路径、**§14 组织架构与通讯录**（内置部门/成员底座 + 共享读面 7 端点 + `scope` 两级门禁 + 归属权四条规则 + 源适配器接点，选人与按部门算人都读它） |
+| `manual.md` | 模块开发手册（14 章）：工程结构（module-root 单树 + 两处产物根；含 §1.7 handler 五红线——oj 运行时实测钉出，后端必读；§1.8 `#` 别名与 TS 投影）、写模块、契约与代码生成（含 §3.10 旧 contract.ts 工程迁移指南）、provider 接管（覆盖框架内置功能）、布局、i18n、构建发布、排查、CLI 子命令参考（含 §10.1 `ojm upgrade` 实战：本地编译 + 私有 registry + overlay 迁移；ojm 原生命令 vs oj 透传命令）、方案包打包与分发（含 §11.1.1 引用式方案）、签名与信任、§13.1.1 web.route_prefix 自定义根路径、**§14 组织架构与通讯录**（内置部门/成员底座 + 共享读面 7 端点 + `scope` 两级门禁 + 归属权四条规则 + 源适配器接点，选人与按部门算人都读它） |
 | `publish-walkthrough.md` | 方案包发布全流程（**新手照做版**）：构建打包 → **拿发布身份（「发布管理」申请凭证 → `ojm keygen --credential`；无站点才用离线 `--id`）** → 签名 → `market publish` 远端签名推送 → verify/trial 验证 → install + TOFU，含多人并发推送纪律、yank 下线与失败速查（手册 §11/§12 的过程版） |
 | `framework-dev.md` | 框架贡献者路线（**仅框架仓库**）：改 `packages/runtime`、`packages/cli` 时的入口与红线 |
 | `module-dev-and-cdn-playground.md` | 教学文档：开发态 ≠ 分发态、「怎么安装自己的模块 / 会不会重复」、本地 CDN 市场链路跑通（setup → publish → verify → 安装） |
@@ -74,6 +74,9 @@
 | `api-manual.md` | 后端开发手册（13 章）：模块约定、全局对象 API、鉴权租户、测试、配置、构建发布 |
 | `scenarios.md` | 场景速查（照抄就能跑） |
 | `sql-builder-guide.md` | SQL 构造器专题指引（v0.1.82） |
+| `blob-guide.md` | 对象存储单册（v0.1.147 收敛）：配置、静态 JS 面、动态注册、枚举/批量/分片直传与错误码 |
+| `plugins/` | 第一方插件文档索引（v0.1.159 迁入）：12 个第一方 crate 的部署、配置与能力边界 |
+| `mcp-bot-guide.md` | MCP 机器人对接指导手册（v0.1.130）：选型、开通清单、凭据模型、轮换与上线检查单 |
 | `db-guide.md` | db 新人手册：配库 → 建表 → 增删改查 → 事务的上手路径与安全边界（逐 API 穷举仍以 api-manual 为准） |
 | `deploy-tunnel-recipe.md` | 部署级隧道 recipe：跳板机后的库在部署层打通的配方（平台不做进程内 SSH 隧道） |
 | `oj-test-guide.md` | `oj test` L1 测试专题指引 |
@@ -134,7 +137,7 @@ flowchart LR
   `.claude/skills/ojm-module-dev/` 再 init）。源文件只在仓库 `docs/devkit/` 顶层一处维护。
 - **oj 侧**：手册与 skill 随 oj 版本发布；升级 oj 后用新 `bin/devkit/` 覆盖旧拷贝。
   框架贡献者要把本仓快照同步到新版：从 `~/.local/share/oj/devkit/` 整目录覆盖
-  `docs/devkit/oj-api-dev/`（oj v0.1.130 起 13 个文件，保持逐字节一致以便对账）。
+  `docs/devkit/oj-api-dev/`（oj v0.2.1 起 14 个顶层文件 + `plugins/` 子目录，保持逐字节一致以便对账）。
 
 > 本目录顶层 15 个文件是**自包含**的：业务工程拿到即可读懂，不需要工程仓库里的
 > 其它文档。`oj-api-dev/` 子目录是 oj 侧快照，同样自包含（其自身 README 即索引），

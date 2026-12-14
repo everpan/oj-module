@@ -3,7 +3,8 @@ import type { HandlerRow } from "./handler-scan";
 import type { IrEndpoint } from "./ir";
 import type { OpenApiDoc } from "./openapi-ir";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import ts from "typescript";
 import { apiModuleRoots, apiModulesSrc, apiSrcOf, legacyApiModuleRoots, resolveConfigPath, tryResolveLayout } from "../layout";
 import { readOjAnonymousPaths } from "../oj-config";
 import { clientDirOf, loadClientOwners } from "./client-path";
@@ -27,7 +28,7 @@ import { findOpenapiJson, groupIrByModule } from "./run";
 
 export interface CheckViolation {
 	level: "error" | "warn"
-	kind: "artifact-stale" | "route-not-implemented" | "route-unregistered" | "route-params-mismatch" | "routes-js-drift" | "ws-anonymous-missing"
+	kind: "artifact-stale" | "route-not-implemented" | "route-unregistered" | "route-params-mismatch" | "routes-js-drift" | "ws-anonymous-missing" | "api-import-forbidden"
 	message: string
 	filePath?: string
 }
@@ -167,6 +168,78 @@ function checkWsAnonymous(roots: readonly ApiModuleRoot[], configPath: string): 
 			filePath: file,
 			message: `[ojm-api] WS 路由 ${path} 不在 auth.anonymous_paths——oj 0.1.30 起 WS 握手过鉴权守卫，未带凭据的客户端会握手 401（表现为「文件在却连不上」）。若该 WS 本就要求鉴权（客户端带 Bearer/Cookie）可忽略本提示；否则请在 config.yaml 的 auth.anonymous_paths 补上 ${path}。`,
 		}));
+}
+
+/** 递归收模块 api 根下的 .ts/.js 源码（S009 import 检查用） */
+function walkSourceFiles(dir: string, out: string[] = []): string[] {
+	if (!existsSync(dir))
+		return out;
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const p = join(dir, entry.name);
+		if (entry.isDirectory())
+			walkSourceFiles(p, out);
+		else if (/\.[cm]?[jt]s$/.test(entry.name))
+			out.push(p);
+	}
+	return out;
+}
+
+/**
+ * ⑤ S009 前置检查（对齐 oj ≥0.1.159 `oj build --check`）：import 路由入口 `api.ts`/`api.js`
+ * 会把 `.route` 与 handler 表拖进普通模块。覆盖静态 import/export 与动态 import 字面量，
+ * 支持相对路径、`#/<module>/...`、`#...`（本模块根）及 `?query`/`#frag` 后缀；npm 裸包
+ * `pkg/api` 不在守卫面。只解析存在的目标文件，不做全程序类型检查。
+ */
+function checkApiImports(roots: readonly ApiModuleRoot[]): CheckViolation[] {
+	const violations: CheckViolation[] = [];
+	const byName = new Map(roots.map(r => [r.name, r]));
+	for (const root of roots) {
+		for (const file of walkSourceFiles(root.dir)) {
+			const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+			const visit = (node: ts.Node): void => {
+				let spec: string | undefined;
+				if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier))
+					spec = node.moduleSpecifier.text;
+				else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0]))
+					spec = node.arguments[0].text;
+				if (spec) {
+					const qIdx = spec.indexOf("?");
+					const noQuery = qIdx === -1 ? spec : spec.slice(0, qIdx);
+					const hIdx = noQuery.indexOf("#", 1);
+					const clean = hIdx === -1 ? noQuery : noQuery.slice(0, hIdx);
+					let target: string | undefined;
+					if (clean.startsWith(".")) {
+						target = resolve(dirname(file), clean);
+					}
+					else if (clean.startsWith("#/")) {
+						const slash = clean.indexOf("/", 2);
+						const mod = byName.get(clean.slice(2, slash === -1 ? undefined : slash));
+						if (mod)
+							target = resolve(mod.dir, slash === -1 ? "" : clean.slice(slash + 1));
+					}
+					else if (clean.startsWith("#")) {
+						target = resolve(root.dir, clean.slice(1));
+					}
+
+					const base = target?.replace(/\.[cm]?[jt]s$/, "");
+					if (base?.endsWith(`${sep}api`)) {
+						const hit = [".ts", ".js"].map(ext => `${base}${ext}`).find(p => existsSync(p));
+						if (hit) {
+							violations.push({
+								level: "error",
+								kind: "api-import-forbidden",
+								filePath: file,
+								message: `[ojm-api] S009: api.ts 不可被 import（${spec} → ${relative(root.dir, hit)}）——路由入口只导出 handler，否则会把 .route 与 handler 表拖进普通模块；共享逻辑请下沉至 src/<module>/api/_shared/*.ts（经 #/<module>/_shared/x 或 #_shared/x 引用）。`,
+							});
+						}
+					}
+				}
+				ts.forEachChild(node, visit);
+			};
+			visit(sf);
+		}
+	}
+	return violations;
 }
 
 /** 路径段（去空串，忽略前导 /） */
@@ -370,6 +443,9 @@ export async function checkApi(opts: { cwd: string, exempt?: string }): Promise<
 
 	// ④ WS 路由鉴权对账（oj 0.1.30 起握手过鉴权守卫）
 	violations.push(...checkWsAnonymous(roots, resolveConfigPath(opts.cwd)));
+
+	// ⑤ S009：跨路由 api.ts import 前置拦截（对齐 oj ≥0.1.159 oj build --check）
+	violations.push(...checkApiImports(roots));
 
 	// ③ routes.js diff（release 路由表读 layout.apiDist；无布局工程回退同一约定 dist/api）
 	const distDir = tryResolveLayout(opts.cwd)?.apiDist ?? join(opts.cwd, "dist", "api");

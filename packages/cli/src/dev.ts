@@ -45,6 +45,7 @@ import { ensureDevCert } from "./oj-cert";
 import { readOjApiPrefix, readOjPort, readOjServerField } from "./oj-config";
 import { isPortOccupied } from "./port-check";
 import { createStaticHandler, decodeReqPath, listenOnFreePort } from "./static-handler";
+import { warnIfOjOutdated } from "./vendor";
 import { resolveShellDist } from "./versions";
 
 const DEFAULT_PORT = 5174;
@@ -110,6 +111,7 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 	// 反代前缀跟随 config 的 mounts:（api 挂载 prefix；F2：改前缀后硬编码 /api 会静默失效）
 	let apiBase = "/api";
 	if (!opts.frontendOnly && existsSync(configPath)) {
+		warnIfOjOutdated(projectRoot);
 		// dev 读源码树（保存即热更，不经产物）：module-root 布局给 `--module-root <root>/src`
 		// （oj 递归发现 manifest.yaml），历史布局给 `--api-path <root>/api/src`——两者互斥。
 		const moduleRoot = layout.kind === "module-root";

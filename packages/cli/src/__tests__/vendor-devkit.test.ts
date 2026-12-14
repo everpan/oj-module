@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { initProject } from "../init";
-import { syncOjDevkit } from "../vendor";
+import { syncOjDevkit, syncOjGlobalTypes } from "../vendor";
 
 /* eslint-disable test/prefer-lowercase-title -- 计划编号是验收锚点 */
 let root: string;
@@ -72,7 +72,7 @@ describe("ojm init 集成（注入 ojInstaller 模拟 vendor 落盘）", () => {
 			expect(existsSync(join(root, ".claude/skills/ojm-module-dev", name)), name).toBe(true);
 	});
 
-	it("R5 工程 global.d.ts 保模板变体：devkit 同名文件不覆盖（init/vendor 均不碰）", async () => {
+	it("UPG-02a 工程 global.d.ts 以 bin/devkit/global.d.ts 为单一真源：init 同步 + 旧版备份 .bak", async () => {
 		await initProject(root, {
 			yes: true,
 			seal: async () => "ENC[test]",
@@ -80,8 +80,43 @@ describe("ojm init 集成（注入 ojInstaller 模拟 vendor 落盘）", () => {
 				makeDevkit("v1", join(binDir, "devkit"));
 			},
 		});
-		const rootGlobal = readFileSync(join(root, "global.d.ts"), "utf-8");
-		expect(rootGlobal).not.toContain("// devkit v1");
-		expect(rootGlobal).toContain(".route");
+		// 下游手改/旧版 global.d.ts → 重跑 init 被 devkit 版覆盖刷新，旧版进 .bak
+		writeFileSync(join(root, "global.d.ts"), "// stale user copy\n");
+		await initProject(root, {
+			yes: true,
+			seal: async () => "ENC[test]",
+			ojInstaller: async (binDir) => {
+				makeDevkit("v1", join(binDir, "devkit"));
+			},
+		});
+		expect(readFileSync(join(root, "global.d.ts"), "utf-8")).toBe("// devkit v1\n");
+		expect(readFileSync(join(root, "global.d.ts.bak"), "utf-8")).toBe("// stale user copy\n");
+	});
+});
+
+describe("syncOjGlobalTypes（REQ-UPG-02a 单一真源）", () => {
+	it("devkit 比模板新 → 覆盖刷新 + .bak，并修补上游 StreamWriter.write 窄化签名", () => {
+		const binDir = join(root, "bin");
+		mkdirSync(join(binDir, "devkit"), { recursive: true });
+		writeFileSync(join(binDir, "devkit", "global.d.ts"), "declare const secret: { seal(): void };\ninterface StreamWriter {\n  write(chunk: string): void;\n}\n");
+		writeFileSync(join(root, "global.d.ts"), "// old template\n");
+
+		const r = syncOjGlobalTypes(root, binDir, () => {});
+		expect(r).toEqual({ ok: true, updated: true });
+		const out = readFileSync(join(root, "global.d.ts"), "utf-8");
+		expect(out).toContain("declare const secret");
+		expect(out).toContain("write(chunk: string | Uint8Array | ArrayBuffer): void;");
+		expect(readFileSync(join(root, "global.d.ts.bak"), "utf-8")).toBe("// old template\n");
+
+		// 幂等：再跑零写入、不覆盖 .bak
+		const r2 = syncOjGlobalTypes(root, binDir, () => {});
+		expect(r2).toEqual({ ok: true, updated: false });
+		expect(readFileSync(join(root, "global.d.ts.bak"), "utf-8")).toBe("// old template\n");
+	});
+
+	it("bin/devkit/global.d.ts 缺失 → ok:false，不动工程 global.d.ts", () => {
+		writeFileSync(join(root, "global.d.ts"), "// keep\n");
+		expect(syncOjGlobalTypes(root, join(root, "bin"), () => {})).toEqual({ ok: false, updated: false });
+		expect(readFileSync(join(root, "global.d.ts"), "utf-8")).toBe("// keep\n");
 	});
 });

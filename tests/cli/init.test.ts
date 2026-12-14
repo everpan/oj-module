@@ -470,9 +470,21 @@ describe("initProject", () => {
 
 		await initProject(dest, initOpts);
 
-		const template = fs.readFileSync(path.join(PROJECT_ROOT, "packages/cli/templates/global.d.ts"), "utf-8");
-		expect(fs.readFileSync(gPath, "utf-8")).toBe(template); // 刷新为当前模板版
+		// UPG-02a：单一真源为 bin/devkit/global.d.ts（fakeOjInstall 写入 "types\n"）
+		expect(fs.readFileSync(gPath, "utf-8")).toBe("types\n");
 		expect(fs.readFileSync(`${gPath}.bak`, "utf-8")).toBe(stale); // 旧版备份兜底
+	});
+
+	it("框架自治文件：bin/devkit/global.d.ts 比模板新 → init --yes 优先采用 devkit 版，不回退模板", async () => {
+		const dest = path.join(tmpRoot(), "proj");
+		await initProject(dest, initOpts);
+		const newer = "declare const jobs: { acquire(): void };\n";
+		fs.writeFileSync(path.join(dest, "bin/devkit/global.d.ts"), newer);
+		fs.writeFileSync(path.join(dest, "global.d.ts"), "// stale\n");
+
+		await initProject(dest, initOpts);
+
+		expect(fs.readFileSync(path.join(dest, "global.d.ts"), "utf-8")).toBe(newer);
 	});
 
 	it("框架自治文件：global.d.ts 与模板一致 → 重跑 init 零动作（不产生 .bak）", async () => {
@@ -803,14 +815,14 @@ describe("initProject 既有 bin/oj 能力闸门", () => {
 
 	it("版本够但 --module-root 缺失 → 抛错（声明新、能力旧）", async () => {
 		const dest = path.join(tmpRoot(), "caps-miss");
-		await preinstalledOj("0.2.0")(path.join(dest, "bin"));
+		await preinstalledOj(MIN_OJ_VERSION)(path.join(dest, "bin"));
 
 		await expect(initProject(dest, { yes: true })).rejects.toThrowError(/不接受 --module-root/);
 	});
 
 	it("版本够且有 --module-root → 放行，走幂等补缺", async () => {
 		const dest = path.join(tmpRoot(), "caps-ok");
-		await preinstalledOj("0.2.0", "      --module-root <MODULE_ROOT>  源码树根\n")(path.join(dest, "bin"));
+		await preinstalledOj(MIN_OJ_VERSION, "      --module-root <MODULE_ROOT>  源码树根\n")(path.join(dest, "bin"));
 
 		await initProject(dest, { yes: true });
 		expect(fs.existsSync(path.join(dest, "config.yaml"))).toBe(true);

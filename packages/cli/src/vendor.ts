@@ -27,7 +27,12 @@ export const NPM_PKG = "@oj-bin/oj";
  * 0.1.128 / 0.1.129，含实测依据）见 docs/devkit/sql-builder-missing-capabilities-pr.md。
  * 此处只留当前底线，不再逐档复述（多份历史必然漂移）。
  *
- * 当前底线 0.1.137（= 上游最新发布版，按「门禁钉最新发布版」策略同步抬高；oj 每发新版即抬此常量）：
+ * 当前底线 0.2.2（= 上游最新发布版，按「门禁钉最新发布版」策略同步抬高；oj 每发新版即抬此常量）：
+ * 0.2.0 引入 `_system/config` CRUD（DSN 模式；YAML 模式写路径仍走 POST 热更，语义不变），
+ * 0.2.1 仅含 Windows CI 探针与构建缓存修复，无用户可见 API 变更；
+ * 0.2.2 修 supervisor 空闲 2s 静默自退（U11，长驻站点必死级）+ 写门禁契约（403 自诊文案、
+ * POST 触发收紧进 superadmin——0.2.1 普通用户可触发 superadmin 暂存包，安全缺口不回升）。
+ * 提案：docs/migration/oj-requirement-supervisor-idle-exit.md；上游 aa8485de。
  * **0.1.134 是死版本**——它把「tool 名以 oj_ 开头」判为撞元工具并启动 fail-fast，本站内建
  * oj-market 派生的 24 个 oj_market_* 工具全部撞线，模板默认配置（server.mcp.enabled: true）
  * 零改动拒启，且无任何逃生口（白名单/expose 三态均不豁免）。0.1.135 按
@@ -38,7 +43,7 @@ export const NPM_PKG = "@oj-bin/oj";
  * （回归守卫 packages/cli/templates/tests/sql-builder-guard.spec.ts）。
  * 门禁须盖住 `ojm vendor` 分发链：允许 0.1.134（及更旧死版本）进来等于发一个起不来的工程。
  */
-export const MIN_OJ_VERSION = "0.1.137";
+export const MIN_OJ_VERSION = "0.2.2";
 
 /** 按段数值比较（字符串比较会把 0.1.9 判成大于 0.1.69）；非数字段按 0 处理 */
 export function isSupportedOjVersion(version: string): boolean {
@@ -78,8 +83,7 @@ export function ojBinName(platform: string = process.platform): string {
  * （@oj-bin/oj postinstall 落盘，与 bin/oj 同版本）→ 工程 `.claude/skills/oj-api-dev/`，
  * 全部 `.md` **覆盖**拷入——skill 文档始终与已装 oj 版本一致（vendor/init 共用出口）。
  * bin/devkit 缺失（旧版 oj/异常安装）→ ok:false，调用方记跳过、不失败。
- * global.d.ts 不在此同步：工程根那份以 cli 模板为真源，陈旧由 init 的框架自治文件
- * 刷新步骤覆盖+备份（见 init.ts FRAMEWORK_OWNED_FILES），不在 vendor 面重复处理。
+ * global.d.ts 由 syncOjGlobalTypes 同步（REQ-UPG-02a：运行期全局类型以已装 bin/devkit 为单一真源）。
  */
 export function syncOjDevkit(projectRoot: string, binDir: string, log: (msg: string) => void = () => {}): { ok: boolean, files: string[] } {
 	const devkitDir = path.join(binDir, "devkit");
@@ -96,6 +100,51 @@ export function syncOjDevkit(projectRoot: string, binDir: string, log: (msg: str
 	}
 	log(`[ojm] oj devkit 文档已同步 → .claude/skills/oj-api-dev/（${files.length} 个文件，与已装 oj 同版本）`);
 	return { ok: true, files };
+}
+
+/**
+ * 上游 oj 0.2.1 的 bin/devkit/global.d.ts 把 StreamWriter.write 误收窄为仅 string，
+ * 与同包 api-manual（Uint8Array/ArrayBuffer 走字节通道）及运行时矛盾——统一修补；
+ * 上游修复后此替换自然空转。
+ */
+export function normalizeOjGlobalDts(content: string): string {
+	return content.replace("write(chunk: string): void;", "write(chunk: string | Uint8Array | ArrayBuffer): void;");
+}
+
+/** 读取已装 oj 的全局类型（不存在 → null，调用方回退 cli 模板副本） */
+export function readDevkitGlobalDts(binDir: string): string | null {
+	const file = path.join(binDir, "devkit", "global.d.ts");
+	if (!fs.existsSync(file))
+		return null;
+	return normalizeOjGlobalDts(fs.readFileSync(file, "utf-8"));
+}
+
+/**
+ * REQ-UPG-02a：工程根 global.d.ts 以 bin/devkit/global.d.ts 为单一真源（vendor/init 共用）。
+ * 内容一致零写入；不一致时覆盖并备份 .bak（backup:false 用于 init 首装覆盖刚拷入的模板副本）。
+ */
+export function syncOjGlobalTypes(
+	projectRoot: string,
+	binDir: string,
+	log: (msg: string) => void = () => {},
+	opts: { backup?: boolean } = {},
+): { ok: boolean, updated: boolean } {
+	const content = readDevkitGlobalDts(binDir);
+	if (content === null)
+		return { ok: false, updated: false };
+	const dest = path.join(projectRoot, "global.d.ts");
+	let backedUp = false;
+	if (fs.existsSync(dest)) {
+		if (fs.readFileSync(dest, "utf-8") === content)
+			return { ok: true, updated: false };
+		if (opts.backup !== false) {
+			fs.copyFileSync(dest, `${dest}.bak`);
+			backedUp = true;
+		}
+	}
+	fs.writeFileSync(dest, content);
+	log(`[ojm] global.d.ts 已同步为已装 oj devkit 版本${backedUp ? "（旧版备份 global.d.ts.bak）" : ""}`);
+	return { ok: true, updated: true };
 }
 
 /**
@@ -131,6 +180,26 @@ export function readLocalVersion(binDir: string, platform: NodeJS.Platform = pro
 	if (!fs.existsSync(marker))
 		return null;
 	return fs.readFileSync(marker, "utf-8").trim() || null;
+}
+
+/**
+ * REQ-UPG-02b：build/dev 前置提示——本地 oj 低于 MIN_OJ_VERSION 时打印
+ * cli / runtime / oj 三元组与 `ojm vendor` 指引（只提示不阻断，防旧工程升级 cli 后沉默带病跑）。
+ */
+export function warnIfOjOutdated(projectRoot: string, log: (msg: string) => void = console.warn): void {
+	const local = readLocalVersion(path.join(projectRoot, "bin"));
+	const version = local?.replace(/^v/, "");
+	if (!version || isSupportedOjVersion(version))
+		return;
+	const pkgVersion = (name: string): string => {
+		try {
+			return JSON.parse(fs.readFileSync(path.join(projectRoot, "node_modules", "@oj-module", name, "package.json"), "utf-8")).version ?? "unknown";
+		}
+		catch {
+			return "unknown";
+		}
+	};
+	log(`[ojm] ⚠️ 工具链版本：cli ${pkgVersion("cli")} / runtime ${pkgVersion("runtime")} / oj ${local}（要求 oj >= v${MIN_OJ_VERSION}）——建议执行 \`ojm vendor\` 升级 oj`);
 }
 
 export interface OjProbeResult {
@@ -272,6 +341,8 @@ function installFromNpm(version: string, binDir: string, run: NpmRun, log: (msg:
 function syncDevkitOrSkip(projectRoot: string, binDir: string, log: (msg: string) => void): void {
 	if (!syncOjDevkit(projectRoot, binDir, log).ok)
 		log("[ojm] bin/devkit 缺失，跳过 oj devkit 文档同步（旧版 oj 或异常安装；skill 文档不更新）");
+	if (!syncOjGlobalTypes(projectRoot, binDir, log).ok)
+		log("[ojm] bin/devkit/global.d.ts 缺失，跳过 global.d.ts 同步（保留现有/模板类型）");
 }
 
 /**

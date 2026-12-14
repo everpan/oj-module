@@ -75,6 +75,7 @@ describe("devkit 目录结构（ojm 侧发货 + oj-api-dev 快照子目录）", 
 		"SKILL.md",
 		"README.md",
 		"api-manual.md",
+		"blob-guide.md",
 		"scenarios.md",
 		"mcp-bot-guide.md",
 		"sql-builder-guide.md",
@@ -86,6 +87,8 @@ describe("devkit 目录结构（ojm 侧发货 + oj-api-dev 快照子目录）", 
 		"db-guide.md",
 		"deploy-tunnel-recipe.md",
 	];
+	// oj v0.1.159 起 bin/devkit 新增 plugins/ 第一方插件手册子目录（仅本仓参考，不发货）
+	const SNAPSHOT_ENTRIES = [...SNAPSHOT_FILES, "plugins"];
 
 	it("docs/devkit/ 顶层文件恰为预期数量的 ojm 侧文件（快照不得平铺进同步源）", () => {
 		const top = readdirSync(join(ROOT, "docs/devkit"))
@@ -94,9 +97,9 @@ describe("devkit 目录结构（ojm 侧发货 + oj-api-dev 快照子目录）", 
 		expect(top).toEqual([...OJM_FILES].sort());
 	});
 
-	it("docs/devkit/oj-api-dev/ 恰为 13 个 oj 侧快照文件", () => {
+	it("docs/devkit/oj-api-dev/ 恰为 14 个 oj 侧快照文件 + plugins/ 子目录", () => {
 		const snap = readdirSync(join(ROOT, "docs/devkit/oj-api-dev")).sort();
-		expect(snap).toEqual([...SNAPSHOT_FILES].sort());
+		expect(snap).toEqual([...SNAPSHOT_ENTRIES].sort());
 	});
 
 	it("旧目录 docs/oj-api-dev/ 已删除（快照只在 devkit 子目录一处）", () => {
@@ -113,7 +116,7 @@ describe("devkit 目录结构（ojm 侧发货 + oj-api-dev 快照子目录）", 
 			expect(read(p), `${p} 未按实际写「顶层 ${OJM_FILES.length} 个文件」`).toContain(`顶层 ${OJM_FILES.length} 个文件`);
 		expect(read("docs/devkit/README.md")).toContain(`**ojm 侧的 ${OJM_FILES.length} 个文件**`);
 		for (const p of ["docs/devkit/framework-dev.md", "packages/cli/scripts/sync-devkit.mjs"])
-			expect(read(p), `${p} 未按实际写「${SNAPSHOT_FILES.length} 个文件」`).toContain(`${SNAPSHOT_FILES.length} 个文件`);
+			expect(read(p), `${p} 未按实际写「${SNAPSHOT_FILES.length} 个顶层文件」`).toContain(`${SNAPSHOT_FILES.length} 个顶层文件`);
 	});
 
 	/**

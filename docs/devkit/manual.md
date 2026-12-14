@@ -239,9 +239,9 @@ src/<模块>/api/<路径...>/api.ts   →   /api/<模块>/<路径...>
 > 直接删 `api/db.sqlite` 重启即可（dev 自动重跑迁移 + seed），本项目**不提供兼容 shim**。
 > 基线必须三方言同步：只写 sqlite 版会让同一模块在 mysql/pg 部署上建表失败。
 
-### 1.7 handler 四红线（oj 运行时实测钉出，2026-10-16 RBAC 阶段）
+### 1.7 handler 五红线（oj 运行时实测钉出，2026-10-16 RBAC 阶段；2026-12-14 补路由入口引用守卫）
 
-以下四条都是真机冒烟（`ojm init` + `ojm dev`/`build`）实测钉出的 oj 运行时行为，
+以下五条都是真机冒烟（`ojm init` + `ojm dev`/`build`）或上游结构检查实测钉出的 oj 行为，
 **dev 模式体感正常、一到构建/并发就炸**——vitest 直引 service 的测试结构性覆盖不到，
 提交前必查。逐条展开：
 
@@ -290,6 +290,17 @@ src/<模块>/api/<路径...>/api.ts   →   /api/<模块>/<路径...>
    直接炸构建：`introspect api.ts: Error: jwt not configured`。**红线**：handler 模块
    顶部只许 import 与纯常量声明；一切运行时全局的取用移进 handler 函数体内按需执行
    （无状态构造是纯闭包，每请求新建零成本）。
+5. **路由入口 `api.ts` 不可被 import（oj ≥0.1.159 结构检查）。** `api.ts` 是路由表（`routes.js`）
+   的聚合单元，被其它模块文件 import 会把 `.route` 声明与 handler 表拖进普通模块——
+   `oj build` / `oj build --check` 直接报「api.ts 不可被 import」（相对路径、`#/<模块>/…`、`#…`、`?query`/`#frag`
+   后缀均拦；npm 裸包 `pkg/api` 不受此限）。**红线**：共享逻辑下沉至
+   `src/<模块>/api/_shared/*.ts`（经 `#/<模块>/_shared/x` 或 `#_shared/x` 引用），路由入口只导出
+   handler。`ojm api --check` 已前置拦截（`api-import-forbidden`），不必等 `oj build` 才暴露。
+
+> **oj 0.1.159+ 平台新能力索引**（随 0.2.1 `bin/devkit` 分发，细节查同目录 `oj-api-dev/`）：
+> 向量检索 `vector.*`（REQ-HNSW）、后台池化任务 `manifest.yaml` `jobs:` + `jobs.*`（CQ-01）、
+> 外部数据源解析 `sql.parse`（duckdb + `sourcesRecursive`，PARSE）、元数据直查 `db.describe()`（A4）、
+> 预测取消 `predict.cancel`。附录 5 项上游缺口已由 oj 0.1.159 闭环，ojm 侧随 devkit 同步。
 
 ### 1.8 `#` 别名与 TS 投影（`tsconfig.paths.json`）
 
@@ -1801,9 +1812,10 @@ export default async (path: string, html: string) => {
 
 前后端一体工程脚手架。**幂等补缺**：重跑只补缺失文件，**永不覆盖已有文件**
 （config、用户代码、`.ojm-api-exempt.json` 都不动）。唯一日常例外：框架自治声明
-文件（`global.d.ts` / `env.d.ts` / `types/` 模板下发件）陈旧时覆盖刷新并备份
+文件（`env.d.ts` / `types/` 模板下发件）陈旧时覆盖刷新并备份
 `.bak`——这些文件属框架、不许手改（2026-12-04 下游实锤：陈旧 global.d.ts 让
-`typecheck:api` 整片报错）。
+`typecheck:api` 整片报错）。`global.d.ts` 以已装 `bin/devkit/global.d.ts` 为单一真源
+（缺失时回退 cli 模板副本），`ojm init` 与 `ojm vendor` 都会同步刷新并备份 `.bak`。
 
 - `dir`：目标目录（缺省 = 当前目录 `cwd`）。
 - `--yes`：跳过交互确认，直接补缺。
@@ -2718,7 +2730,7 @@ LDAP 侧改名 / 删人后，`origin='ldap'` 的行跟着变，而 `origin='weco
 
 | 章 | 内容 | 什么时候读 |
 |---|---|---|
-| §1 工程结构 | 脚手架产物（module-root 单树）、两处产物根、两个模块体系、目录镜像路由、重启边界、建表三件套、迁移与 seed、handler 四红线、`#` 别名与 TS 投影 | 新人第一遍；改后端目录结构 |
+| §1 工程结构 | 脚手架产物（module-root 单树）、两处产物根、两个模块体系、目录镜像路由、重启边界、建表三件套、迁移与 seed、handler 五红线、`#` 别名与 TS 投影 | 新人第一遍；改后端目录结构 |
 | §2 写前端模块 | 目录、两步注册、entry.ts 形状、路由 handle、import 红线、共享依赖钉版 | 加页面 / 加模块 |
 | §3 契约与代码生成 | `.schema` 入参 + 平级 `.response` 出参、生成物契约、命令、豁免清单、DDD 判据、**§3.10 旧 contract.ts 工程迁移** | 加接口；从旧工程迁移 |
 | §4 接管框架内置功能 | provider 机制、通知 / 上传 / 菜单三案例 | 接管通知铃、头像上传、动态菜单 |

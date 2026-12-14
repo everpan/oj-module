@@ -32,7 +32,7 @@ import {
 	cliRoot as resolveCliRoot,
 	templatesRoot,
 } from "./scaffold-guard";
-import { isSupportedOjVersion, MIN_OJ_VERSION, resolveOjBin, syncOjDevkit, vendorCommand } from "./vendor";
+import { isSupportedOjVersion, MIN_OJ_VERSION, readDevkitGlobalDts, resolveOjBin, syncOjDevkit, syncOjGlobalTypes, vendorCommand } from "./vendor";
 import { readHostVersions } from "./versions";
 
 export interface InitOptions {
@@ -207,14 +207,14 @@ export async function initProject(destDir: string, opts: InitOptions = {}): Prom
 
 	// 4) devkit 分发：agent skill（与 vendor 同一同步出口 syncOjDevkit：bin/devkit 全量
 	//    .md **覆盖**进 .claude/skills/oj-api-dev——文档随 oj 版本同步，见计划 20261103-1020）
-	//    + 全局类型（模板已落则 copyIfAbsent 跳过；陈旧刷新见步骤 1d 框架自治文件）
+	//    + 全局类型（UPG-02a：bin/devkit/global.d.ts 为单一真源，覆盖+备份 .bak；
+	//    首装刚由模板拷入的 global.d.ts 直接替换，不产无意义 .bak；bin/devkit 缺失时保留模板副本）
 	const devkitStatus = syncOjDevkit(destDir, binDir);
 	if (devkitStatus.ok)
 		report.created.push(`.claude/skills/oj-api-dev（oj devkit 文档已同步 ${devkitStatus.files.length} 个文件）`);
 	else
 		report.skipped.push(".claude/skills/oj-api-dev（bin/devkit 缺失，跳过）");
-	if (fs.existsSync(path.join(binDir, "devkit", "global.d.ts")))
-		copyIfAbsent(path.join(binDir, "devkit", "global.d.ts"), path.join(destDir, "global.d.ts"), report);
+	syncOjGlobalTypes(destDir, binDir, undefined, { backup: !report.created.includes("global.d.ts") });
 
 	// 4b) ojm 模块开发 skill 分发：从 cli 包内置 devkit（prepack 同步的
 	//     docs/devkit）拷到 .claude/skills/ojm-module-dev/；已存在则幂等跳过。
@@ -523,12 +523,13 @@ function refreshFrameworkOwnedFiles(destDir: string, templatesDir: string, place
 		// 缺失由模板拷贝面补缺（白名单内），这里只管陈旧
 		if (!fs.existsSync(src) || !fs.existsSync(dest))
 			continue;
-		const rendered = renderTemplate(src, placeholders);
+		const devkitDts = rel === "global.d.ts" ? readDevkitGlobalDts(path.join(destDir, "bin")) : null;
+		const rendered = devkitDts ?? renderTemplate(src, placeholders);
 		if (fs.readFileSync(dest, "utf-8") === rendered)
 			continue;
 		fs.copyFileSync(dest, `${dest}.bak`);
 		fs.writeFileSync(dest, rendered);
-		report.created.push(`${rel}（框架声明已刷新为当前模板版，旧版备份 ${rel}.bak）`);
+		report.created.push(`${rel}（框架声明已刷新，旧版备份 ${rel}.bak）`);
 		report.warnings.push(`${rel} 属框架自治文件，本次已覆盖刷新；用户扩展请移到 types/ 目录（init 永不触碰），旧版见 ${rel}.bak`);
 	}
 }

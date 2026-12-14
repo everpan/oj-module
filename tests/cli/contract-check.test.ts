@@ -74,6 +74,42 @@ describe("checkApi ④WS 路由鉴权对账", () => {
 	});
 });
 
+describe("checkApi S009：跨路由 api.ts import 前置拦截（REQ-UPG-04）", () => {
+	it("别名 #/m/api、#item/api、相对路径与动态 import → error api-import-forbidden（含 _shared 指引）", async () => {
+		const cwd = makeProject();
+		mkdirSync(join(cwd, "api/src/order/search"), { recursive: true });
+		mkdirSync(join(cwd, "api/src/order/consumer"), { recursive: true });
+		mkdirSync(join(cwd, "api/src/count"), { recursive: true });
+		writeFileSync(join(cwd, "api/src/order/manifest.yaml"), "name: order\nversion: 0.1.0\n");
+		writeFileSync(join(cwd, "api/src/order/_shared.ts"), "export const ok = 1;\n");
+		writeFileSync(join(cwd, "api/src/order/search/api.ts"), "export default { get() { json.ok([]); } };\n");
+		writeFileSync(join(cwd, "api/src/order/consumer/api.ts"), "const m = await import(\"#search/api#frag\");\nexport default { get() { json.ok(m); } };\n");
+		writeFileSync(join(cwd, "api/src/count/api.ts"), [
+			"import { x } from \"#/order/search/api\";",
+			"export * from \"../order/search/api?raw\";",
+			"export default { get() { json.ok([x]); } };",
+		].join("\n"));
+
+		const { violations } = await checkApi({ cwd });
+		const hits = violations.filter(v => v.kind === "api-import-forbidden");
+		expect(hits).toHaveLength(3);
+		expect(hits.every(v => v.level === "error" && v.message.includes("_shared"))).toBe(true);
+	});
+
+	it("仅 import _shared 或 npm 裸包 pkg/api → 不报 api-import-forbidden", async () => {
+		const cwd = makeProject();
+		mkdirSync(join(cwd, "api/src/order/_shared"), { recursive: true });
+		writeFileSync(join(cwd, "api/src/order/_shared/x.ts"), "export const x = 1;\n");
+		writeFileSync(join(cwd, "api/src/order/api.ts"), [
+			"import { x } from \"#/order/_shared/x\";",
+			"import y from \"some-pkg/api\";",
+			"export default { get() { json.ok(x); } };",
+		].join("\n"));
+		const { violations } = await checkApi({ cwd });
+		expect(violations.filter(v => v.kind === "api-import-forbidden")).toEqual([]);
+	});
+});
+
 describe("checkApi（AC-D10 三重校验）", () => {
 	it("全通过：ojm api 生成后 check 零违规", async () => {
 		const cwd = makeProject();
