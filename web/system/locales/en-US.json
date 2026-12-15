@@ -61,7 +61,11 @@
 		"externalLinkUrl": "External Link URL",
 		"parentMenu": "Parent Menu",
 		"oplog": "Operation Log",
-		"settings": "Settings"
+		"settings": "Settings",
+		"config": "Config Management"
+	},
+	"config": {
+		"title": "Config Management"
 	},
 	"dept": {
 		"name": "Department Name",

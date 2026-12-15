@@ -1,6 +1,6 @@
 import type { AppRouteRecordRaw, ModuleDefinition } from "@oj-module/runtime";
 
-import { ApartmentOutlined, FileSearchOutlined, MenuOutlined, SettingOutlined, TeamOutlined, UserOutlined } from "@ant-design/icons";
+import { ApartmentOutlined, ControlOutlined, FileSearchOutlined, MenuOutlined, SettingOutlined, TeamOutlined, UserOutlined } from "@ant-design/icons";
 import { createElement, lazy } from "react";
 
 const User = lazy(() => import("./pages/user"));
@@ -9,6 +9,7 @@ const Role = lazy(() => import("./pages/role"));
 const Menu = lazy(() => import("./pages/menu"));
 const Oplog = lazy(() => import("./pages/oplog"));
 const Settings = lazy(() => import("./pages/settings"));
+const Config = lazy(() => import("./pages/config"));
 
 const routes: AppRouteRecordRaw[] = [
 	{
@@ -94,6 +95,16 @@ const routes: AppRouteRecordRaw[] = [
 				handle: {
 					icon: createElement(SettingOutlined),
 					title: "system:menu.settings",
+					roles: ["admin"],
+				},
+			},
+			{
+				path: "/system/config",
+				Component: Config,
+				handle: {
+					icon: createElement(ControlOutlined),
+					title: "system:menu.config",
+					// P0 探针①：GET /system/config 200 开放，与兄弟页同用 admin（非 superadmin-only）
 					roles: ["admin"],
 				},
 			},

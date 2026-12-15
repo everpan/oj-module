@@ -61,7 +61,11 @@
 		"externalLinkUrl": "外链地址",
 		"parentMenu": "上级菜单",
 		"oplog": "操作日志",
-		"settings": "系统设置"
+		"settings": "系统设置",
+		"config": "配置管理"
+	},
+	"config": {
+		"title": "配置管理"
 	},
 	"dept": {
 		"name": "部门名称",
