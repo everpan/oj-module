@@ -29,10 +29,31 @@ export function useConfigEditor(doc: Record<string, unknown>): ConfigEditor {
 		return m;
 	}, [doc]);
 
+	const restore = useCallback((section: string, path: string) => {
+		setEdits((prev) => {
+			const paths = { ...prev[section] };
+			if (!(path in paths))
+				return prev;
+			delete paths[path];
+			const next = { ...prev };
+			if (Object.keys(paths).length === 0)
+				delete next[section];
+			else
+				next[section] = paths;
+			return next;
+		});
+	}, []);
+
 	const setEdit = useCallback((section: string, path: string, value: unknown) => {
 		// undefined 禁入 edits：JSON 序列化丢键 = 静默删键/删密钥（T6 评审钉）
 		if (value === undefined)
 			throw new TypeError(`config edit ${section}.${path}: undefined 值会被 JSON 序列化丢弃（静默删键），拒绝写入 edits`);
+		// null = 删键哨兵，仅对基准存在的键登记；无基准叶（新增键）的 null 等价还原——
+		// 否则留下无 UI 出口的幻影 null edit（脏态卡死 + no-op patch，T11 修复轮1）
+		if (value === null && !base.get(section)?.has(path)) {
+			restore(section, path);
+			return;
+		}
 		setEdits((prev) => {
 			const leaf = base.get(section)?.get(path);
 			const paths = { ...prev[section] };
@@ -48,22 +69,7 @@ export function useConfigEditor(doc: Record<string, unknown>): ConfigEditor {
 				next[section] = paths;
 			return next;
 		});
-	}, [base]);
-
-	const restore = useCallback((section: string, path: string) => {
-		setEdits((prev) => {
-			const paths = { ...prev[section] };
-			if (!(path in paths))
-				return prev;
-			delete paths[path];
-			const next = { ...prev };
-			if (Object.keys(paths).length === 0)
-				delete next[section];
-			else
-				next[section] = paths;
-			return next;
-		});
-	}, []);
+	}, [base, restore]);
 
 	const clearEdits = useCallback(() => setEdits({}), []);
 

@@ -274,6 +274,59 @@ describe("保存暂存（动作条矩阵，§4.2）", () => {
 	});
 });
 
+describe("修复轮1（评审钉）", () => {
+	it("添加键后删键 Then 行消失、段徽标归零、本地脏态清零（无幻影 null edit 卡死）", async () => {
+		await openVars();
+		fireEvent.change(screen.getByPlaceholderText(zhCN.config.newKeyPlaceholder), { target: { value: "FEATURE_Y" } });
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.addKey }));
+		expect(rowOf("FEATURE_Y")).toBeTruthy();
+		fireEvent.click(within(rowOf("FEATURE_Y")).getByRole("button", { name: zhCN.config.deleteKey }));
+		expect(screen.queryByTestId("config-leaf-FEATURE_Y")).toBeNull();
+		expect(screen.queryByText("vars (1)")).toBeNull();
+		expect(screen.queryByText("1 项本地修改未暂存")).toBeNull();
+		expect((screen.getByRole("button", { name: zhCN.config.saveStage }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it("只看已修改点干净段 Then 不弹回脏段（Empty + 清除过滤，同搜索零命中）；点脏段 Then 首个脏行 scrollIntoView 定位", async () => {
+		Element.prototype.scrollIntoView = vi.fn();
+		await openVars();
+		await editTo("RELEASE", "r1", "r2");
+		clickSection(/^⚠ server/);
+		fireEvent.click(screen.getByRole("checkbox", { name: zhCN.config.onlyModified }));
+		// server 无脏项：停留本段渲染 Empty，不自动弹回脏段 vars
+		expect(screen.getByText(zhCN.config.noMatch)).toBeTruthy();
+		expect(screen.queryByTestId("config-leaf-RELEASE")).toBeNull();
+		expect(screen.getByRole("menuitem", { name: /^⚠ server/ }).className).toContain("ant-menu-item-selected");
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.clearSearch }));
+		expect(screen.getByTestId("config-leaf-port")).toBeTruthy();
+		// 再开启并切到脏段：首个脏行定位滚动
+		fireEvent.click(screen.getByRole("checkbox", { name: zhCN.config.onlyModified }));
+		vi.mocked(Element.prototype.scrollIntoView).mockClear();
+		clickSection(/^vars/);
+		expect(screen.getByTestId("config-leaf-RELEASE")).toBeTruthy();
+		expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+	});
+
+	it("保存成功后重 GET 失败 Then 黄条「已暂存」不回退（202 已真暂存，乐观置位下轮 GET 修正）", async () => {
+		vi.mocked(fetchSystemConfig).mockResolvedValueOnce({ ...BASE }).mockRejectedValue(new Error("network down"));
+		await openVars();
+		await editTo("RELEASE", "r1", "r2");
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.saveStage }));
+		await waitFor(() => expect(screen.getByText(zhCN.config.stagedBanner)).toBeTruthy());
+		expect((screen.getByDisplayValue("r1") as HTMLInputElement).value).toBe("r1");
+	});
+
+	it("masked 输入 focus Then 全选打码形态（键入即整值替换，无打码前缀残余）", async () => {
+		renderView();
+		await waitFor(() => expect(screen.getByText("vars")).toBeTruthy());
+		clickSection(/^⚠ auth/);
+		const secret = screen.getByDisplayValue("******") as HTMLInputElement;
+		fireEvent.focus(secret);
+		expect(secret.selectionStart).toBe(0);
+		expect(secret.selectionEnd).toBe(secret.value.length);
+	});
+});
+
 describe("只读门（非 superadmin）", () => {
 	it("动作条与添加键 UI 不渲染、输入禁用（T9 门保持）", async () => {
 		roles = ["admin"];

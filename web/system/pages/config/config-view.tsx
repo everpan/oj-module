@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, stageSystemConfig, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { filterLeaves, mergedLeaves } from "./config-filter";
@@ -58,8 +58,10 @@ function statusColor(status: string): string {
 	return "default";
 }
 
-// GET 探测式加载：错误归一为状态对象（404/形态异常归空态消费，页面不抛 toast）
+// GET 探测式加载：错误归一为状态对象（404/形态异常归空态消费，页面不抛 toast）；
+// 重 GET 失败保留上一份好数据（黄条失败窗口，修复轮1）——首轮失败仍进错误态
 function useConfigLoad(): { state: LoadState | null, loading: boolean } {
+	const queryClient = useQueryClient();
 	const { data, isLoading } = useQuery({
 		queryKey: ["system-config"],
 		staleTime: Infinity,
@@ -74,6 +76,9 @@ function useConfigLoad(): { state: LoadState | null, loading: boolean } {
 				const status = (err as { response?: { status?: number } })?.response?.status;
 				if (status === 404)
 					return { kind: "yaml" };
+				const prev = queryClient.getQueryData<LoadState>(["system-config"]);
+				if (prev?.kind === "ok")
+					return prev;
 				return { kind: "error", msg: status === 403 ? await serverMsg(err) : String((err as Error)?.message ?? err) };
 			}
 		},
@@ -132,6 +137,8 @@ function LeafRow({ leaf, query = "", editable, edit, onEdit, onRestore, onDelete
 					value={String(edit ?? leaf.value)}
 					className="w-56"
 					aria-label={leaf.path}
+					// focus 全选打码形态：键入即整值替换，无打码前缀残余（T11 修复轮1）
+					onFocus={e => (e.target as HTMLInputElement).select()}
 					onChange={e => onEdit(e.target.value)}
 				/>
 			);
@@ -144,6 +151,7 @@ function LeafRow({ leaf, query = "", editable, edit, onEdit, onRestore, onDelete
 					value={edit === undefined ? displayValue(leaf) : String(edit)}
 					className="w-56"
 					aria-label={leaf.path}
+					onFocus={leaf.kind === "credential" ? e => (e.target as HTMLInputElement).select() : undefined}
 					onChange={e => onEdit(e.target.value)}
 				/>
 			);
@@ -194,9 +202,8 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 
 // §4.2 动作条：两个独立脏态（本地未保存 / 服务端已暂存）分条呈现；
 // reload / 撤销暂存 / 回滚上一版本任务仅渲染矩阵禁用态（逻辑 T12/13 接线）
-function ActionBar({ data, isLocalDirty, localCount, staging, onStage }: { data: SystemConfigData, isLocalDirty: boolean, localCount: number, staging: boolean, onStage: () => void }) {
+function ActionBar({ data, staged, isLocalDirty, localCount, staging, onStage }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, onStage: () => void }) {
 	const { t } = useTranslation();
-	const staged = data.apply_status === "staged";
 	return (
 		<div className="flex flex-col gap-1 pt-2">
 			{isLocalDirty && <Alert type="warning" showIcon message={t("system:config.localDirtyBanner", { n: localCount })} />}
@@ -225,6 +232,10 @@ export default function ConfigView() {
 	const [onlyModified, setOnlyModified] = useState(false);
 	const [newKey, setNewKey] = useState("");
 	const [staging, setStaging] = useState(false);
+	// 保存暂存成功后的乐观置位：202 即真暂存，重 GET 失败不回退黄条（修复轮1），下轮 GET 修正
+	const [stagedHint, setStagedHint] = useState(false);
+	// §4 点击定位到段+项：切段后滚动到段内首个脏行（ref 挂载即滚；stable 回调防每渲染重触发）
+	const scrollFirstDirty = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: "center" }), []);
 	const data = state?.kind === "ok" ? state.data : undefined;
 	const editor = useConfigEditor(data?.doc ?? {});
 	const { edits, setEdit, restore, sectionDirtyCount, isLocalDirty, localDirtyCount, getDirtyPaths, clearEdits } = editor;
@@ -245,12 +256,11 @@ export default function ConfigView() {
 	const counts = query.trim()
 		? Object.fromEntries(sections.map(s => [s, filterLeaves(mergedLeaves(flattenLeaves(doc[s]), edits[s] ?? {}), query).length]))
 		: undefined;
-	// 选中段零命中且他段有命中 → 自动落首个命中段；只看已修改且选中段无脏项 → 自动落首个脏段
+	// 选中段零命中且他段有命中 → 自动落首个命中段（仅搜索态；「只看已修改」不弹回脏段，
+	// 干净段渲染 Empty + 清除过滤，与搜索零命中一致——修复轮1 定位语义）
 	let showSection = active;
 	if (counts && counts[active] === 0 && Object.values(counts).some(n => n > 0))
 		showSection = sections.find(s => (counts[s] ?? 0) > 0)!;
-	else if (onlyModified && (dirtyMap.get(showSection)?.size ?? 0) === 0 && dirtyMap.size > 0)
-		showSection = dirtyMap.keys().next().value!;
 	const sectionEdits = edits[showSection] ?? {};
 	// F1（T10 移交钉）：onlyModified × query = 交集——filterLeaves 后再取脏项
 	let leaves = mergedLeaves(flattenLeaves(doc[showSection]), sectionEdits);
@@ -259,6 +269,8 @@ export default function ConfigView() {
 	if (onlyModified)
 		leaves = leaves.filter(l => (dirtyMap.get(showSection)?.has(l.path)) ?? false);
 	const filtered = Boolean(query.trim()) || onlyModified;
+	// §4 点击定位到段+项：切段后滚动到段内首个脏行（ref 挂载即滚，stable 回调防每渲染重触发）
+	const firstDirtyIdx = onlyModified ? leaves.findIndex(l => (dirtyMap.get(showSection)?.has(l.path)) ?? false) : -1;
 	function clearFilters(): void {
 		setQuery("");
 		setOnlyModified(false);
@@ -281,9 +293,16 @@ export default function ConfigView() {
 					patch[section] = merged;
 			}
 			await stageSystemConfig(patch);
-			// 成功后本地态并入「服务端已暂存」：清草稿 + 重新 GET（apply_status 以服务端为真源）
+			// 成功后本地态并入「服务端已暂存」：清草稿 + 重新 GET（apply_status 以服务端为真源）；
+			// 乐观置位防「重 GET 失败停在 idle」的黄条失败窗口（202 已真暂存），下轮 GET 修正
 			clearEdits();
+			setStagedHint(true);
+			const before = queryClient.getQueryData<LoadState>(["system-config"]);
 			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			const after = queryClient.getQueryData<LoadState>(["system-config"]);
+			// 仅信真·新 GET（fallback 保留旧对象时恒等）——fresh 且 idle 才撤黄条
+			if (after && after !== before && after.kind === "ok")
+				setStagedHint(after.data.apply_status === "staged");
 		}
 		catch {
 			// 写动词非 silentError：400/409 已由全局 toast 报告（§4.5），页面保留草稿不重复弹
@@ -330,17 +349,18 @@ export default function ConfigView() {
 								<Button onClick={clearFilters}>{t("system:config.clearSearch")}</Button>
 							</Empty>
 						)
-						: leaves.map(leaf => (
-							<LeafRow
-								key={leaf.path}
-								leaf={leaf}
-								query={query}
-								editable={isSuper}
-								edit={sectionEdits[leaf.path]}
-								onEdit={v => setEdit(showSection, leaf.path, v)}
-								onRestore={() => restore(showSection, leaf.path)}
-								onDelete={showSection === "vars" ? () => setEdit(showSection, leaf.path, null) : undefined}
-							/>
+						: leaves.map((leaf, i) => (
+							<div key={leaf.path} ref={i === firstDirtyIdx ? scrollFirstDirty : undefined}>
+								<LeafRow
+									leaf={leaf}
+									query={query}
+									editable={isSuper}
+									edit={sectionEdits[leaf.path]}
+									onEdit={v => setEdit(showSection, leaf.path, v)}
+									onRestore={() => restore(showSection, leaf.path)}
+									onDelete={showSection === "vars" ? () => setEdit(showSection, leaf.path, null) : undefined}
+								/>
+							</div>
 						))}
 					{showSection === "vars" && isSuper && (
 						<div className="mt-2 flex items-center gap-2" data-testid="config-add-key">
@@ -358,7 +378,7 @@ export default function ConfigView() {
 			</div>
 			{/* 动作条插槽：只读层不渲染（§3 只读门）；保存暂存 T11 接线，其余 T12/13 */}
 			<div id="config-actionbar-slot">
-				{isSuper && <ActionBar data={state.data} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} onStage={() => handleStage()} />}
+				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} onStage={() => handleStage()} />}
 			</div>
 		</div>
 	);
