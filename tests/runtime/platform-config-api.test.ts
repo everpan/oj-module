@@ -3,6 +3,7 @@ import type { SystemConfigData } from "#src/api/platform-config";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	fetchConfigAuditList,
+	fetchServerConfigAudit,
 	fetchSystemConfig,
 	recordConfigAudit,
 	revertSystemConfig,
@@ -234,5 +235,44 @@ describe("配置审计 API（T16，T15 线格式 + 老站点 404 静默容错）
 		const entry = { action: "stage" as const, generation: 3, sha256Before: "a", sha256After: "", patchKeys: ["vars.RELEASE"], docSnapshot: { vars: { RELEASE: "r2" } } };
 		await expect(recordConfigAudit(entry)).rejects.toMatchObject({ response: { status: 404 } });
 		expect(postMock).toHaveBeenCalledWith("system/config-audit", { json: entry, silentError: true });
+	});
+});
+
+// 服务端审计流水（UP-1，设计 §2.1）：oj >= 0.2.3 新端点，探测式——任何不可用（404 老站 /
+// 409 YAML 模式 / 网络错）与非数组 data 一律 resolve null，绝不 reject（抽屉静默回退页面侧留痕）。
+describe("fetchServerConfigAudit（GET _system/config/audit，oj >= 0.2.3）", () => {
+	it("GET _system/config/audit?limit=N 带 silentError: true；200 且 data 数组 → 原样返回（新→旧不重排）", async () => {
+		const rows = [{ action: "stage", actor: "http_put:1", generation: 4 }, { action: "rollback", generation: 3 }];
+		getMock.mockReturnValueOnce(ok(rows));
+
+		const r = await fetchServerConfigAudit(200);
+
+		expect(getMock).toHaveBeenCalledWith("_system/config/audit", { searchParams: { limit: 200 }, silentError: true });
+		expect(r).toEqual(rows);
+		expect(r?.[0].action).toBe("stage");
+	});
+
+	it("缺省 limit=200", async () => {
+		getMock.mockReturnValueOnce(ok([]));
+		await fetchServerConfigAudit();
+		expect(getMock).toHaveBeenCalledWith("_system/config/audit", { searchParams: { limit: 200 }, silentError: true });
+	});
+
+	it("404（老站）/ 409（YAML 模式）/ 网络异常 → null 且不抛出", async () => {
+		getMock.mockReturnValueOnce(rejectsOf(Object.assign(new Error("404"), { response: { status: 404 } })));
+		await expect(fetchServerConfigAudit()).resolves.toBeNull();
+		getMock.mockReturnValueOnce(rejectsOf(Object.assign(new Error("409"), { response: { status: 409 } })));
+		await expect(fetchServerConfigAudit()).resolves.toBeNull();
+		getMock.mockReturnValueOnce(rejectsOf(new TypeError("network error")));
+		await expect(fetchServerConfigAudit()).resolves.toBeNull();
+	});
+
+	it("data 非数组（对象 / null / 缺位）→ null", async () => {
+		getMock.mockReturnValueOnce(ok({ rows: [] }));
+		await expect(fetchServerConfigAudit()).resolves.toBeNull();
+		getMock.mockReturnValueOnce(jsonOf({ code: 0, data: null }));
+		await expect(fetchServerConfigAudit()).resolves.toBeNull();
+		getMock.mockReturnValueOnce(jsonOf({ code: 0 }));
+		await expect(fetchServerConfigAudit()).resolves.toBeNull();
 	});
 });
