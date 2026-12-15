@@ -109,7 +109,7 @@ describe("配置管理浏览视图（T9）", () => {
 		expect(screen.getByText("idle")).toBeTruthy();
 	});
 
-	it("given 各段 When 切换 Then 按 §4.1 类型映射渲染（全部禁用）", async () => {
+	it("given 各段 When 切换 Then 按 §4.1 类型映射渲染（superadmin 受控可编辑，T11 反转只读门）", async () => {
 		renderView();
 		await waitFor(() => expect(screen.getByText("vars")).toBeTruthy());
 
@@ -127,8 +127,8 @@ describe("配置管理浏览视图（T9）", () => {
 
 		fireEvent.click(screen.getByText("⚠ tenant"));
 		expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
-		// 只读浏览：所有输入禁用（编辑态是 T11 的事）
-		expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
+		// superadmin 只读门反转（T11）：输入受控可编辑
+		expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(false);
 
 		fireEvent.click(screen.getByText("⚠ db"));
 		// 凭据型 DSN 打码（修复轮1，Ruling D）：userinfo → ***，页面不出现明文凭据
@@ -136,7 +136,7 @@ describe("配置管理浏览视图（T9）", () => {
 		expect(document.body.textContent?.includes("user:pass")).toBe(false);
 		// 无 userinfo 的 DSN 原样显示
 		expect(screen.getByDisplayValue("sqlite://db.sqlite")).toBeTruthy();
-		expect((screen.getByDisplayValue("postgres://***@dbhost:5432/app") as HTMLInputElement).disabled).toBe(true);
+		expect((screen.getByDisplayValue("postgres://***@dbhost:5432/app") as HTMLInputElement).disabled).toBe(false);
 
 		// 修复轮2：scheme 大小写不敏感（RFC 3986）
 		expect(screen.getByDisplayValue("Postgres://***@dbhost/legacy")).toBeTruthy();
@@ -153,13 +153,15 @@ describe("配置管理浏览视图（T9）", () => {
 		await waitFor(() => expect(screen.getByText(zhCN.config.generation)).toBeTruthy());
 	});
 
-	it("given 非 superadmin When 打开 Then 顶部只读 Alert + 输入禁用 + 站点信息折叠区不渲染", async () => {
+	it("given 非 superadmin When 打开 Then 顶部只读 Alert + 输入禁用 + 站点信息折叠区与动作条不渲染", async () => {
 		roles = ["admin"];
 		renderView();
 		await waitFor(() => expect(screen.getByDisplayValue("0.0.0.0")).toBeTruthy());
 		expect(screen.getByText(zhCN.config.readonlyNotice)).toBeTruthy();
 		expect((screen.getByDisplayValue("0.0.0.0") as HTMLInputElement).disabled).toBe(true);
 		expect(screen.queryByText(zhCN.config.siteInfo)).toBeNull();
+		expect(screen.queryByRole("button", { name: zhCN.config.saveStage })).toBeNull();
+		expect(screen.queryByRole("button", { name: zhCN.config.reload })).toBeNull();
 	});
 
 	it("given superadmin When 展开站点信息 Then 显示 generation/sha256/loaded_at(本地时间)/workers/config_path", async () => {
@@ -207,11 +209,13 @@ describe("配置管理浏览视图（T9）", () => {
 		expect(document.querySelector(".ant-message-notice")).toBeNull();
 	});
 
-	it("浏览视图不渲染动作条（P4 的事），仅预留插槽", async () => {
+	it("superadmin 动作条渲染于插槽（T11）：idle 且不脏时保存暂存/reload/撤销暂存禁用、回滚启用（矩阵 §4.2）", async () => {
 		renderView();
 		await waitFor(() => expect(screen.getByText("vars")).toBeTruthy());
 		expect(document.getElementById("config-actionbar-slot")).toBeTruthy();
-		expect(screen.queryByRole("button", { name: /reload/i })).toBeNull();
-		expect(screen.queryByRole("button", { name: /回滚/ })).toBeNull();
+		expect((screen.getByRole("button", { name: zhCN.config.saveStage }) as HTMLButtonElement).disabled).toBe(true);
+		expect((screen.getByRole("button", { name: zhCN.config.reload }) as HTMLButtonElement).disabled).toBe(true);
+		expect((screen.getByRole("button", { name: zhCN.config.revert }) as HTMLButtonElement).disabled).toBe(true);
+		expect((screen.getByRole("button", { name: zhCN.config.rollback }) as HTMLButtonElement).disabled).toBe(false);
 	});
 });

@@ -1,5 +1,5 @@
 // 纯函数层（设计 §5/§8）：段级替换语义为 P0 探针②定稿——整段值 = GET 段值 + edits 深合并。
-export type LeafKind = "string" | "boolean" | "number" | "masked" | "composite";
+export type LeafKind = "string" | "boolean" | "number" | "masked" | "composite" | "credential";
 
 export interface FlatLeaf {
 	path: string
@@ -28,6 +28,17 @@ export interface SystemConfigData {
 
 const MASK = "******";
 
+// 凭据型 DSN 判定（§4.1，runtime 单一来源）：scheme:// 前缀（RFC 3986 scheme
+// 大小写不敏感）且 userinfo 带 @；密码含未编码 @ 时以最后一个 @ 为界（单 @ 结果不变）
+const DSN_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+function isCredentialDsn(raw: string): boolean {
+	if (!DSN_PREFIX_RE.test(raw))
+		return false;
+	const schemeEnd = raw.indexOf("://") + 3;
+	return raw.lastIndexOf("@") > schemeEnd;
+}
+
 function leafKind(value: unknown): LeafKind {
 	if (value === MASK)
 		return "masked";
@@ -36,8 +47,19 @@ function leafKind(value: unknown): LeafKind {
 	if (typeof value === "number")
 		return "number";
 	if (typeof value === "string")
-		return "string";
+		return isCredentialDsn(value) ? "credential" : "string";
 	return "composite";
+}
+
+// 展示值单源（T9 parked 项收敛至 runtime）：composite JSON 串；credential 打码
+// userinfo（凭据不回显，按判定式而非 kind 标注——手工构造叶亦安全）；其余 String 原样
+export function displayValue(leaf: FlatLeaf): string {
+	const raw = String(leaf.value);
+	if (leaf.kind === "composite")
+		return JSON.stringify(leaf.value);
+	if (isCredentialDsn(raw))
+		return `${raw.slice(0, raw.indexOf("://") + 3)}***${raw.slice(raw.lastIndexOf("@"))}`;
+	return raw;
 }
 
 export function flattenLeaves(sectionDoc: unknown, prefix?: string): FlatLeaf[] {

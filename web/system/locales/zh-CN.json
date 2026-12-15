@@ -81,7 +81,19 @@
 		"searchPlaceholder": "搜索配置项",
 		"onlyModified": "只看已修改",
 		"noMatch": "无匹配配置项",
-		"clearSearch": "清除搜索"
+		"clearSearch": "清除搜索",
+		"modified": "已修改",
+		"deleted": "已删除",
+		"restore": "还原",
+		"deleteKey": "删键",
+		"addKey": "添加键",
+		"newKeyPlaceholder": "新键名（string）",
+		"localDirtyBanner": "{{n}} 项本地修改未暂存",
+		"stagedBanner": "有已暂存未生效的修改",
+		"saveStage": "保存暂存",
+		"reload": "reload 生效",
+		"revert": "撤销暂存",
+		"rollback": "回滚上一代"
 	},
 	"dept": {
 		"name": "部门名称",

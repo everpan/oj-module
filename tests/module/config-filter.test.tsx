@@ -148,9 +148,13 @@ describe("搜索与只看已修改（T10）", () => {
 		expect(screen.queryByText(zhCN.config.noMatch)).toBeNull();
 	});
 
-	it("「只看已修改」开关 Then 渲染可切换；脏项来源 T11 前恒空集，开启即空态、关闭恢复", async () => {
-		// 预留接口钉：编辑态（T11）落地前恒空
-		expect(getDirtyPaths().size).toBe(0);
+	it("「只看已修改」开关 Then 渲染可切换；无编辑态时恒空，开启即空态、关闭恢复", async () => {
+		// F2（T10 移交钉）：getDirtyPaths 新签名——edits 跨段聚合为 段→路径集 Map
+		expect(getDirtyPaths({ vars: { RELEASE: "r2" }, auth: { token_ttl: "4h" }, empty: {} })).toEqual(new Map([
+			["vars", new Set(["RELEASE"])],
+			["auth", new Set(["token_ttl"])],
+		]));
+		expect(getDirtyPaths({}).size).toBe(0);
 		renderView();
 		await waitFor(() => expect(screen.getByText("⚠ server")).toBeTruthy());
 		const box = screen.getByRole("checkbox", { name: zhCN.config.onlyModified });

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	buildSectionPatch,
+	displayValue,
 	flattenLeaves,
 	isDirtyLeaf,
 	parseStagedEnvelope,
@@ -108,6 +109,33 @@ describe("isDirtyLeaf", () => {
 		expect(isDirtyLeaf(leaf("r1", "string"), "r1")).toBe(false);
 		expect(isDirtyLeaf(leaf("r1", "string"), "r2")).toBe(true);
 		expect(isDirtyLeaf(leaf(8080, "number"), 8080)).toBe(false);
+	});
+});
+
+describe("credential DSN 叶（T11：kind 升级 + displayValue 收敛 runtime 单一来源）", () => {
+	it("flattenLeaves：带 userinfo 的 DSN 记 credential；无 userinfo 记 string", () => {
+		expect(flattenLeaves({
+			dsn: "postgres://user:pass@dbhost:5432/app",
+			plain: "sqlite://db.sqlite",
+			upper: "Postgres://user:pass@dbhost/legacy",
+		})).toEqual([
+			{ path: "dsn", value: "postgres://user:pass@dbhost:5432/app", kind: "credential" },
+			{ path: "plain", value: "sqlite://db.sqlite", kind: "string" },
+			{ path: "upper", value: "Postgres://user:pass@dbhost/legacy", kind: "credential" },
+		]);
+	});
+
+	it("displayValue：credential 打码 userinfo（真值不回显）；多 @ 密码以最后一个 @ 为界；composite JSON；其余原样", () => {
+		expect(displayValue({ path: "d", value: "postgres://user:pass@dbhost:5432/app", kind: "credential" })).toBe("postgres://***@dbhost:5432/app");
+		expect(displayValue({ path: "d", value: "Postgres://user:pass@dbhost/legacy", kind: "credential" })).toBe("Postgres://***@dbhost/legacy");
+		expect(displayValue({ path: "d", value: "postgres://admin:p@ss@dbhost:5432/x", kind: "credential" })).toBe("postgres://***@dbhost:5432/x");
+		expect(displayValue({ path: "d", value: "sqlite://db.sqlite", kind: "string" })).toBe("sqlite://db.sqlite");
+		expect(displayValue({ path: "m", value: { notes: "b" }, kind: "composite" })).toBe(JSON.stringify({ notes: "b" }));
+	});
+
+	it("credential 整值替换语义（无打码回填，§4.1）：同值不脏、异值脏", () => {
+		expect(isDirtyLeaf(leaf("postgres://user:pass@h/db", "credential"), "postgres://user:pass@h/db")).toBe(false);
+		expect(isDirtyLeaf(leaf("postgres://user:pass@h/db", "credential"), "postgres://u2:p2@h2/db2")).toBe(true);
 	});
 });
 

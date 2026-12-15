@@ -1,25 +1,14 @@
-// 配置搜索纯函数（T10，设计 §4）：与 config-view 同域拆出（react-refresh 要求非组件导出独立文件）。
+// 配置搜索与编辑纯函数（T10/T11，设计 §4/§8）：与 config-view 同域拆出（react-refresh 要求非组件导出独立文件）。
 import type { FlatLeaf } from "@oj-module/runtime";
 
-// Ruling D（T9 修复轮1）：凭据型 DSN 叶打码——scheme 保留、userinfo 段替换 ***、host/db 保留；
-// 无 userinfo（如 sqlite://db.sqlite）原样显示。该类叶编辑语义 = 整值替换（T11 落）。
-// RFC 3986 scheme 大小写不敏感（修复轮2：加 i flag）
-const DSN_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
+import { displayValue, flattenLeaves } from "@oj-module/runtime";
 
-export function displayValue(leaf: FlatLeaf): string {
-	const raw = String(leaf.value);
-	if (leaf.kind === "composite")
-		return JSON.stringify(leaf.value);
-	if (leaf.kind === "string" && DSN_PREFIX_RE.test(raw) && raw.includes("@")) {
-		const schemeEnd = raw.indexOf("://") + 3;
-		// 修复轮2：userinfo 以最后一个 @ 为界——密码含未编码 @ 时残余不回显（单 @ 结果不变）
-		const at = raw.lastIndexOf("@");
-		// "@" 在 scheme 之前（异常形态）不打码，原样透出
-		if (at > schemeEnd)
-			return `${raw.slice(0, schemeEnd)}***${raw.slice(at)}`;
-	}
-	return raw;
-}
+/** 编辑态形状：段 → (段内叶路径 → 编辑值)；null = 删键哨兵（裁定 A：整段替换下 omit 即删） */
+export type ConfigEdits = Record<string, Record<string, unknown>>;
+
+// displayValue 实现已收敛至 runtime 单一来源（T9 parked 项，T11 落地），本文件仅复用
+
+// Ruling D（T9 修复轮1）已被 kind: "credential" + runtime displayValue 取代（T11）。
 
 // §4 搜索源：masked 值不作源（防 ****** 误命中且不泄露）；DSN 叶按打码后形态匹配
 // （明文凭据段不可搜）；composite 以 JSON 串为源（页面本就明文展示）
@@ -37,7 +26,25 @@ export function filterLeaves(leaves: FlatLeaf[], query: string): FlatLeaf[] {
 	return leaves.filter(leaf => leaf.path.toLowerCase().includes(q) || searchSource(leaf).toLowerCase().includes(q));
 }
 
-// T11 预留：本地脏项来源接口；编辑态落地前恒空集，「只看已修改」恒空结果，逻辑 T11 接线
-export function getDirtyPaths(): Set<string> {
-	return new Set();
+// F2（T10 移交钉，裁定新签名）：本地脏项跨段聚合——段 → 段内脏路径集，
+// 「只看已修改」据此跨段聚合、目录徽标计数与段定位
+export function getDirtyPaths(edits: ConfigEdits): Map<string, Set<string>> {
+	const out = new Map<string, Set<string>>();
+	for (const [section, paths] of Object.entries(edits)) {
+		const keys = Object.keys(paths);
+		if (keys.length > 0)
+			out.set(section, new Set(keys));
+	}
+	return out;
+}
+
+// §8 数据表（编辑后的段视图）：删键（edit=null）行内保留高亮为可还原项（§4.3）；
+// 新增键（无基准叶、值非 null）并入行集按其值类型渲染
+export function mergedLeaves(base: FlatLeaf[], edits: Record<string, unknown>): FlatLeaf[] {
+	const rows = [...base];
+	for (const [path, value] of Object.entries(edits)) {
+		if (value !== null && !base.some(l => l.path === path))
+			rows.push(...flattenLeaves({ [path]: value }));
+	}
+	return rows;
 }

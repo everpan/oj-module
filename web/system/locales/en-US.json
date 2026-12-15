@@ -81,7 +81,19 @@
 		"searchPlaceholder": "Search config",
 		"onlyModified": "Only modified",
 		"noMatch": "No matching config items",
-		"clearSearch": "Clear search"
+		"clearSearch": "Clear search",
+		"modified": "Modified",
+		"deleted": "Deleted",
+		"restore": "Restore",
+		"deleteKey": "Delete key",
+		"addKey": "Add key",
+		"newKeyPlaceholder": "New key (string)",
+		"localDirtyBanner": "{{n}} local change(s) not staged",
+		"stagedBanner": "Staged changes not yet applied",
+		"saveStage": "Save & stage",
+		"reload": "reload to apply",
+		"revert": "Revert staged",
+		"rollback": "Roll back previous gen"
 	},
 	"dept": {
 		"name": "Department Name",
