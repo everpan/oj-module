@@ -45,10 +45,47 @@ import { ensureDevCert } from "./oj-cert";
 import { readOjApiPrefix, readOjPort, readOjServerField } from "./oj-config";
 import { isPortOccupied } from "./port-check";
 import { createStaticHandler, decodeReqPath, listenOnFreePort } from "./static-handler";
-import { warnIfOjOutdated } from "./vendor";
+import { resolveOjBin, warnIfOjOutdated } from "./vendor";
 import { resolveShellDist } from "./versions";
 
 const DEFAULT_PORT = 5174;
+
+/**
+ * 配置表（DSN）模式开关解析（设计稿 20261216-0038 §1）：undefined/false = 无开关
+ * （YAML 模式，现状零变化）；true/空串 = 缺省 sqlite 库（cac 可选值选项的裸旗标给 ""）；
+ * 字符串 = 自定 DSN 原样透传（sqlite:// / mysql:// / postgres://）。
+ */
+export function resolveConfigTableDsn(projectRoot: string, opt: string | boolean | undefined): string | undefined {
+	if (opt === undefined || opt === false)
+		return undefined;
+	if (opt === true || opt === "")
+		return `sqlite://${join(projectRoot, ".ojm-dev-config.sqlite")}`;
+	return opt;
+}
+
+/**
+ * 终端打印脱敏（设计稿行为 4）：`scheme://user:pass@host/…` → `scheme://user:******@host/…`；
+ * 无口令形态（含 sqlite:// 纯路径）原样。
+ */
+export function maskDsnForLog(dsn: string): string {
+	return dsn.replace(/^(\w+:\/\/[^@/:]+:)[^@]*@/, "$1******@");
+}
+
+/**
+ * 配置表模式首启导入（设计稿行为 2）：`oj config init --dsn <DSN> --from <tmp yaml>`
+ * 把 dev 合并配置离线导入目标库（port/base 与 yaml 一致）。oj 侧幂等，每次启动都跑；
+ * 失败由调用方仅告警不阻断（首装收敛同款容错哲学）。
+ */
+async function defaultConfigInit(projectRoot: string, dsn: string, fromYaml: string): Promise<void> {
+	const ojBin = resolveOjBin(projectRoot);
+	await new Promise<void>((resolvePromise, reject) => {
+		const child = spawn(ojBin, ["config", "init", "--dsn", dsn, "--from", fromYaml], { stdio: "inherit" });
+		child.on("error", reject);
+		child.on("close", code => code === 0
+			? resolvePromise()
+			: reject(new Error(`oj config init 退出码 ${code}`)));
+	});
+}
 
 export interface DevOptions {
 	port?: number
@@ -68,6 +105,10 @@ export interface DevOptions {
 	convergeTrigger?: (port: number, apiBase: string) => void
 	/** 注入浏览器打开实现（测试）；默认按平台 spawn open/xdg-open */
 	openBrowser?: (url: string) => void
+	/** 配置表（DSN）模式开关（设计稿 20261216-0038）：true/空串 = 缺省 sqlite 库；字符串 = 原样透传；缺省 = YAML 模式不变 */
+	configTable?: string | boolean
+	/** 注入 config init 实现（测试）；默认 spawn `<ojBin> config init --dsn <dsn> --from <tmp yaml>` */
+	configInitRunner?: (dsn: string, fromYaml: string) => Promise<void> | void
 }
 
 export async function devServer(projectRoot: string, opts: DevOptions = {}): Promise<http.Server> {
@@ -151,7 +192,20 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 		await ensureDevCert(effectiveConfigPath);
 		const fallbackStarter = (cfg: string, b: string, apiSrc: string | string[]) => startOj(cfg, b, apiSrc);
 		const starter: NonNullable<DevOptions["ojStarter"]> = opts.ojStarter ?? fallbackStarter;
-		oj = starter(effectiveConfigPath, apiBase, apiSource);
+		// 配置表（DSN）模式（设计稿 20261216-0038）：tmp yaml 派生链照常（端口预检/健康
+		// 检查/初始 doc 来源都读它），只把 oj serve 的 -c 实参换成 DSN。首启导入每次跑
+		// （oj config init 幂等），失败仅告警不阻断。
+		const dsn = resolveConfigTableDsn(projectRoot, opts.configTable);
+		if (dsn !== undefined) {
+			console.log(`[ojm] 配置表模式 DSN：${maskDsnForLog(dsn)}`);
+			try {
+				await (opts.configInitRunner ?? ((d: string, from: string) => defaultConfigInit(projectRoot, d, from)))(dsn, effectiveConfigPath);
+			}
+			catch (error) {
+				console.warn(`[ojm] ⚠️ config init 失败（不阻断启动；若为全新库请检查 DSN 可达性）：${error instanceof Error ? error.message : String(error)}`);
+			}
+		}
+		oj = starter(dsn ?? effectiveConfigPath, apiBase, apiSource);
 		try {
 			await oj.ready; // 失败人话报错（stderr 尾部），fail-fast
 		}
