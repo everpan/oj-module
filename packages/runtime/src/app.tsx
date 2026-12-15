@@ -3,7 +3,7 @@ import { enUSIntl, ProConfigProvider, zhCNIntl } from "@ant-design/pro-component
 import { theme as antdTheme, ConfigProvider } from "antd";
 import dayjs from "dayjs";
 import { Suspense, useCallback, useEffect } from "react";
-import { RouterProvider } from "react-router";
+import { RouterProvider } from "react-router/dom";
 
 import { AntdApp } from "#src/components/antd-app";
 import { JSSThemeProvider } from "#src/components/jss-theme-provider";

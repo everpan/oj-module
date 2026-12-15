@@ -101,6 +101,18 @@ describe("resolveLoginRoute：内外 login 去重（P3）", () => {
 		const effective = resolveLoginRoute(baseRoutes, [fake], router as any, rootRoute);
 		expect(effective.some(isInternalLogin)).toBe(true);
 	});
+
+	it("react-router 7.18 HMR 树回归：有外部 login 时其余模块深链仍可匹配（不冻结 branches）", async () => {
+		const { router, rootRoute } = createTestRouter();
+		const cfgRoute: AppRouteRecordRaw = {
+			path: "/system/config",
+			handle: { title: "配置管理", layout: "container" },
+			Component: () => null,
+		};
+		resolveLoginRoute(baseRoutes, [moduleLoginRoute(), cfgRoute], router as any, rootRoute);
+		await router.navigate("/system/config");
+		expect(router.state.matches.some(m => m.route.path === "/system/config")).toBe(true);
+	});
 });
 
 describe("getRedirectPath：redirect 解析出口（P3）", () => {

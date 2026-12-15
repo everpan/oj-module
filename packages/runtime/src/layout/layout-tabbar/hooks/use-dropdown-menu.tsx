@@ -50,6 +50,7 @@ export function useDropdownMenu() {
 		closeRightTabs,
 		closeOtherTabs,
 		closeAllTabs,
+		runBeforeClose,
 		setIsRefresh,
 	} = useTabsStore();
 	const { refresh } = useKeepAliveContext();
@@ -107,7 +108,11 @@ export function useDropdownMenu() {
 	 * 定义菜单操作与对应的处理函数
 	 */
 	const actions = useMemo(() => ({
-		[TabActionKeys.REFRESH]: (currentPath: string) => {
+		[TabActionKeys.REFRESH]: async (currentPath: string) => {
+			// §4.4 离开守卫：刷新丢弃 KeepAlive 缓存节点（页面 unmount 丢页面态），
+			// 与关闭同受页签 beforeClose 把关（复用 tabs store 的同一守卫）
+			if (!(await runBeforeClose(currentPath)))
+				return;
 			// 刷新 KeepAlive 缓存的页面
 			refresh(currentPath);
 			// 重新渲染页面
@@ -118,7 +123,7 @@ export function useDropdownMenu() {
 		[TabActionKeys.CLOSE_LEFT]: closeLeftTabs,
 		[TabActionKeys.CLOSE_OTHERS]: closeOtherTabs,
 		[TabActionKeys.CLOSE_ALL]: closeAllTabs,
-	}), [refresh, setIsRefresh, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs]);
+	}), [refresh, setIsRefresh, runBeforeClose, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs]);
 
 	/**
 	 * 处理菜单点击事件

@@ -53,6 +53,39 @@ export const schemas = {
 	"audit_rows": z.number()
 }),
 	},
+	"systemConfigAuditGet": {
+		query: z.object({
+	"page": z.number().min(1).optional(),
+	"size": z.number().min(1).optional()
+}),
+		data: z.object({
+	"rows": z.array(z.object({
+	"id": z.number(),
+	"username": z.string(),
+	"action": z.enum(["stage", "reload", "rollback", "revert", "restore"]),
+	"generation": z.number(),
+	"sha256_before": z.string(),
+	"sha256_after": z.string(),
+	"patch_keys": z.array(z.string()),
+	"doc_snapshot": z.unknown(),
+	"created_at": z.number()
+})),
+	"total": z.number()
+}),
+	},
+	"systemConfigAuditPost": {
+		body: z.object({
+	"action": z.enum(["stage", "reload", "rollback", "revert", "restore"]),
+	"generation": z.number().min(0),
+	"sha256Before": z.string().optional(),
+	"sha256After": z.string().optional(),
+	"patchKeys": z.array(z.string()).optional(),
+	"docSnapshot": z.unknown()
+}),
+		data: z.object({
+	"ok": z.boolean()
+}),
+	},
 	"systemDepartmentsDelete": {
 		query: z.object({
 	"id": z.number()

@@ -1,6 +1,6 @@
 import type { AppRouteRecordRaw, ModuleDefinition } from "@oj-module/runtime";
 
-import { ApartmentOutlined, FileSearchOutlined, MenuOutlined, SettingOutlined, TeamOutlined, UserOutlined } from "@ant-design/icons";
+import { ApartmentOutlined, ControlOutlined, FileSearchOutlined, MenuOutlined, SettingOutlined, TeamOutlined, UserOutlined } from "@ant-design/icons";
 import { createElement, lazy } from "react";
 
 const User = lazy(() => import("./pages/user"));
@@ -9,6 +9,7 @@ const Role = lazy(() => import("./pages/role"));
 const Menu = lazy(() => import("./pages/menu"));
 const Oplog = lazy(() => import("./pages/oplog"));
 const Settings = lazy(() => import("./pages/settings"));
+const Config = lazy(() => import("./pages/config"));
 
 const routes: AppRouteRecordRaw[] = [
 	{
@@ -18,7 +19,7 @@ const routes: AppRouteRecordRaw[] = [
 			title: "system:menu.system",
 			// 负 order = 底部固定区：系统管理 pin 在侧边栏底部（2026-10-20 序轴约定）
 			order: -100,
-			roles: ["admin"],
+			roles: ["admin", "superadmin"],
 			layout: "container",
 		},
 		children: [
@@ -97,6 +98,16 @@ const routes: AppRouteRecordRaw[] = [
 					roles: ["admin"],
 				},
 			},
+			{
+				path: "/system/config",
+				Component: Config,
+				handle: {
+					icon: createElement(ControlOutlined),
+					title: "system:menu.config",
+					// P0 探针①：GET /system/config 200 开放，与兄弟页同用 admin（非 superadmin-only）
+					roles: ["admin", "superadmin"],
+				},
+			},
 		],
 	},
 ];
@@ -111,7 +122,7 @@ const mod: ModuleDefinition = {
 		"en-US": () => import("./locales/en-US.json"),
 	},
 	config: {
-		requiredRoles: ["admin"],
+		requiredRoles: ["admin", "superadmin"],
 	},
 };
 

@@ -1,0 +1,12 @@
+-- 0012__config_audit（mysql 方言）：TEXT 列禁字面量 DEFAULT，sha 收窄 VARCHAR(64)，快照用 MEDIUMTEXT。
+CREATE TABLE sys_config_audit (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(128) NOT NULL,
+  action VARCHAR(32) NOT NULL,
+  generation BIGINT NOT NULL DEFAULT 0,
+  sha256_before VARCHAR(64) NOT NULL DEFAULT '',
+  sha256_after VARCHAR(64) NOT NULL DEFAULT '',
+  patch_keys TEXT NOT NULL,
+  doc_snapshot MEDIUMTEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

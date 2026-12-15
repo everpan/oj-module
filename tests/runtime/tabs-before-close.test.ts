@@ -162,6 +162,20 @@ describe("tabs beforeClose 守卫", () => {
 		expect(useTabsStore.getState().openTabs.size).toBe(0);
 	});
 
+	it("runBeforeClose：无守卫放行 true；守卫否决 false 且页签/activeKey 不动（T14 tabbar 刷新复用）", async () => {
+		setup();
+		await expect(useTabsStore.getState().runBeforeClose("/a")).resolves.toBe(true);
+		useTabsStore.getState().addTab("/a", { beforeClose: async () => false });
+		await expect(useTabsStore.getState().runBeforeClose("/a")).resolves.toBe(false);
+		expect(useTabsStore.getState().openTabs.has("/a")).toBe(true);
+		expect(useTabsStore.getState().activeKey).toBe("/a");
+	});
+
+	it("runBeforeClose 不存在的 key → true（无守卫即放行）", async () => {
+		setup();
+		await expect(useTabsStore.getState().runBeforeClose("/nope")).resolves.toBe(true);
+	});
+
 	it("removeTab 不存在的 key 无副作用", async () => {
 		setup();
 		await expect(useTabsStore.getState().removeTab("/nope")).resolves.toBeUndefined();

@@ -9,6 +9,7 @@
 | `user.fake.ts`         | 用户信息接口           |
 | `async-routes.fake.ts` | 动态路由接口           |
 | `constants.ts`         | 常量化数据             |
+| `platform-config.fake.ts` | 配置管理接口（`_system/config` 状态机：暂存/触发/回滚/撤销 + 审计流水） |
 | ...                    | ...                    |
 
 ## fake 文件说明
