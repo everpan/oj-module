@@ -1,6 +1,6 @@
 import type { ConfigAuditRow, SystemConfigData } from "@oj-module/runtime";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 // BDD：配置审计抽屉 + 快照恢复 + 写动作留痕（T16，设计 §6 / 计划 Task 16）。
 //
 // 流水渲染（username/动作/毫秒时间/gen/patch_keys/sha 前后 + §6.4 页面侧留痕提示）；
@@ -86,6 +86,11 @@ const ROWS: ConfigAuditRow[] = [
 ];
 
 beforeAll(() => {
+	// RTL waitFor 检测 vitest fake timers 后走 jest.advanceTimersByTime 分支（同 config-reload.test.tsx）
+	(globalThis as Record<string, unknown>).jest = {
+		advanceTimersByTime: vi.advanceTimersByTime.bind(vi),
+		advanceTimersToNextTimer: vi.advanceTimersToNextTimer.bind(vi),
+	};
 	if (!i18n.isInitialized) {
 		i18n.use(initReactI18next).init({
 			lng: "zh-CN",
@@ -316,5 +321,162 @@ describe("写动作留痕（各成功动作恰好 record 一次）", () => {
 		fireEvent.click(okBtn());
 		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
 		expect(recordConfigAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: "rollback", patchKeys: [] }));
+	});
+});
+
+describe("修复轮 1：时序 / 陈旧缓存 / 复核基线 / 分页 / 负向零留痕", () => {
+	it("恢复时序：抽屉 refetch 等待延迟 resolve 的审计 POST 落定后才发起", async () => {
+		let releaseAudit!: () => void;
+		vi.mocked(recordConfigAudit).mockImplementation(() => new Promise((resolve) => {
+			releaseAudit = () => resolve({ ok: true });
+		}));
+		renderView();
+		await openDrawer();
+		const restoreBtns = await screen.findAllByRole("button", { name: new RegExp(zhCN.config.restoreSnapshot) });
+		fireEvent.click(restoreBtns[0]);
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.restoreTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(fetchConfigAuditList).toHaveBeenCalledTimes(1); // 仅首开那次，审计未落定前不 refetch
+		releaseAudit();
+		await waitFor(() => expect(fetchConfigAuditList).toHaveBeenCalledTimes(2));
+	});
+
+	it("写后重 GET 失败回退旧缓存：restore 快照取 row.doc_snapshot，rollback 代际取动词返回值", async () => {
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce(structuredClone(BASE))
+			.mockResolvedValueOnce(structuredClone(BASE))
+			.mockRejectedValue(new Error("network down"));
+		renderView();
+		await openDrawer();
+		const restoreBtns = await screen.findAllByRole("button", { name: new RegExp(zhCN.config.restoreSnapshot) });
+		fireEvent.click(restoreBtns[1]);
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.restoreTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).toHaveBeenLastCalledWith(expect.objectContaining({
+			action: "restore",
+			generation: 3,
+			sha256After: "",
+			docSnapshot: SNAPSHOT_DOC,
+		}));
+
+		cleanup();
+		document.body.innerHTML = "";
+		vi.clearAllMocks();
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce(structuredClone(BASE))
+			.mockRejectedValue(new Error("network down"));
+		vi.mocked(rollbackSystemConfig).mockResolvedValue({ rolled_back: true, generation: 4 });
+		renderView();
+		await waitFor(() => expect(screen.getByRole("button", { name: new RegExp(zhCN.config.rollback) })).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.rollback) }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.rollbackTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).toHaveBeenLastCalledWith(expect.objectContaining({
+			action: "rollback",
+			generation: 4,
+			sha256After: "",
+		}));
+	});
+
+	it("reload 确认并发 mismatch 后：sha256Before 取复核 fresh.sha256；收敛超时回退触发前 doc 与目标 gen", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			// 首屏 gen 3 / sha abc123；reload 前复核 fresh gen 4 / sha fresh-sha；后续 GET 网络失败
+			vi.mocked(fetchSystemConfig)
+				.mockResolvedValueOnce({ ...structuredClone(BASE), apply_status: "staged" })
+				.mockResolvedValueOnce({ ...structuredClone(BASE), apply_status: "staged", generation: 4, sha256: "fresh-sha" })
+				.mockRejectedValue(new Error("network down"));
+			renderView();
+			await waitFor(() => expect(screen.getByRole("button", { name: /reload 生效/ })).toBeTruthy());
+			fireEvent.click(screen.getByRole("button", { name: /reload 生效/ }));
+			await waitFor(() => expect(screen.getAllByText(zhCN.config.mismatchTitle).length).toBeGreaterThan(0));
+			fireEvent.click(okBtn());
+			await waitFor(() => expect(screen.getAllByText(zhCN.config.reloadTitle).length).toBeGreaterThan(0));
+			fireEvent.click(okBtn());
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(16000);
+			});
+			await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+			expect(recordConfigAudit).toHaveBeenLastCalledWith({
+				action: "reload",
+				generation: 4,
+				sha256Before: "fresh-sha",
+				sha256After: "",
+				patchKeys: [],
+				docSnapshot: BASE.doc,
+			});
+		}
+		finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("抽屉分页复位：停留第 2 页时恢复成功回到第 1 页展示新 restore 行", async () => {
+		const manyRows = Array.from({ length: 21 }, (_, i) => ({ ...ROWS[0], id: 100 - i, username: `u${100 - i}` }));
+		let page1Rows = manyRows.slice(0, 20);
+		vi.mocked(fetchConfigAuditList).mockImplementation(async (page = 1) => ({
+			rows: structuredClone(page === 1 ? page1Rows : manyRows.slice(20)),
+			total: 21,
+		}));
+		vi.mocked(recordConfigAudit).mockImplementation(async (entry) => {
+			page1Rows = [{ ...ROWS[0], ...entry, id: 101, username: "admin", created_at: Date.now(), sha256_before: "", sha256_after: "", patch_keys: [], doc_snapshot: entry.docSnapshot }, ...page1Rows.slice(0, 19)];
+			return { ok: true };
+		});
+		renderView();
+		await openDrawer();
+		fireEvent.click(await screen.findByTitle("2"));
+		await waitFor(() => expect(screen.getByText("u80")).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.restoreSnapshot) }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.restoreTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(screen.getByText("admin")).toBeTruthy());
+		expect(fetchConfigAuditList).toHaveBeenLastCalledWith(1, 20);
+	});
+
+	it("负向零留痕：stage / trigger / revert / rollback reject 或确认取消均不记审计", async () => {
+		const err = new Error("write failed");
+		// stage reject
+		vi.mocked(stageSystemConfig).mockRejectedValueOnce(err);
+		renderView();
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: /^vars/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("menuitem", { name: /^vars/ }));
+		fireEvent.change(await screen.findByDisplayValue("r1"), { target: { value: "r2" } });
+		await waitFor(() => expect(screen.getByText("1 项本地修改未暂存")).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.saveStage) }));
+		await waitFor(() => expect(stageSystemConfig).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).not.toHaveBeenCalled();
+		cleanup();
+		document.body.innerHTML = "";
+
+		// reload trigger reject
+		vi.mocked(fetchSystemConfig).mockResolvedValue({ ...structuredClone(BASE), apply_status: "staged" });
+		vi.mocked(triggerSystemConfig).mockRejectedValueOnce(err);
+		renderView();
+		await waitFor(() => expect(screen.getByRole("button", { name: /reload 生效/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: /reload 生效/ }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.reloadTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(triggerSystemConfig).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).not.toHaveBeenCalled();
+		cleanup();
+		document.body.innerHTML = "";
+
+		// revert 取消 + rollback reject
+		vi.mocked(fetchSystemConfig).mockResolvedValue({ ...structuredClone(BASE), apply_status: "staged" });
+		renderView();
+		await waitFor(() => expect(screen.getByRole("button", { name: new RegExp(zhCN.config.revert) })).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.revert) }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.revertTitle).length).toBeGreaterThan(0));
+		fireEvent.click(lastBtn(/取\s*消/));
+		expect(revertSystemConfig).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.rollback) }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.rollbackTitle).length).toBeGreaterThan(0));
+		vi.mocked(rollbackSystemConfig).mockRejectedValueOnce(err);
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(rollbackSystemConfig).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).not.toHaveBeenCalled();
 	});
 });

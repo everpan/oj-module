@@ -71,8 +71,8 @@ const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
 
 // §6.2/§6.4 页面侧留痕：老站点无 /system/config-audit（404）或网络失败均静默吞掉，
 // 绝不让审计失败拖垮已成功的写动作（API 层 silentError 免全局 toast）
-function recordAudit(entry: ConfigAuditInput): void {
-	void recordConfigAudit(entry).catch(() => {});
+function recordAudit(entry: ConfigAuditInput): Promise<{ ok: true } | undefined> {
+	return recordConfigAudit(entry).catch(() => undefined);
 }
 
 // GET 探测式加载：错误归一为状态对象（404/形态异常归空态消费，页面不抛 toast）；
@@ -397,14 +397,16 @@ export default function ConfigView() {
 			// 整份回写立即生效（非暂存），清本地草稿与 staged 乐观信念
 			clearEdits();
 			setStagedHint(false);
-			const fresh = (await refetchConfig())?.data;
-			recordAudit({
+			const res = await refetchConfig();
+			// await 吞错后的审计 POST：抽屉收到 true 后再 refetch 才能读到刚写入的 restore 行
+			await recordAudit({
 				action: "restore",
-				generation: fresh?.generation ?? cfg.generation,
+				generation: res?.isFresh ? res.data.generation : cfg.generation,
 				sha256Before,
-				sha256After: fresh?.sha256 ?? "",
+				sha256After: res?.isFresh ? res.data.sha256 : "",
 				patchKeys: [],
-				docSnapshot: fresh?.doc ?? row.doc_snapshot,
+				// 重 GET 失败时缓存仍是恢复前旧 doc，快照回退为本次恢复的 row.doc_snapshot
+				docSnapshot: res?.isFresh ? res.data.doc : row.doc_snapshot,
 			});
 			message.success(t("system:config.restoreDone"));
 			return true;
@@ -455,7 +457,7 @@ export default function ConfigView() {
 	// §4.4 收敛轮询：trigger 后轮询 GET（1.5s 间隔 / 10 轮上限 ~15s）至 workers 全等
 	// 目标代 → 撤黄条转绿 message；单 worker 落后或超时 → 保持「worker N 未跟上代」警示。
 	// 轮询 GET 发现非预期代际（≠ 目标代）且本地有草稿 → 外部代际变化弹窗（§4.4）
-	async function pollConvergence(target: number): Promise<void> {
+	async function pollConvergence(target: number): Promise<boolean> {
 		setReloading(true);
 		let lagging: string[] = [];
 		for (let round = 0; round < POLL_MAX_ROUNDS; round++) {
@@ -474,7 +476,7 @@ export default function ConfigView() {
 					setGen409(false);
 					setStagedHint(false); // 黄条转绿
 					message.success(t("system:config.reloadConverged"));
-					return;
+					return true;
 				}
 				setGenLagging(lagging);
 			}
@@ -484,6 +486,7 @@ export default function ConfigView() {
 		setReloading(false);
 		if (lagging.length === 0)
 			setGen409(true);
+		return false;
 	}
 	// §4.2/§4.3 reload：确认框清单含本地脏项 + pending 实际内容；stage-then-trigger →
 	// 收敛轮询（workers 逐 worker generation）；409「reload in progress」→ 头部换代进行中态
@@ -517,7 +520,10 @@ export default function ConfigView() {
 		if (!(await confirms.confirmReload({ doc, edits, dirtyPaths: dirtyMap, pending: fresh.pending, generation: fresh.generation, mismatch })))
 			return;
 		try {
-			const sha256Before = cfg.sha256;
+			// 并发 mismatch 经用户确认放行时，以本次复核的 fresh 为 reload 前基线（而非旧闭包 cfg）
+			const sha256Before = fresh.sha256;
+			const baseGen = fresh.generation;
+			const baseDoc = fresh.doc;
 			// 改动键集：本地草稿叶路径；纯服务端暂存 reload 则取 fresh.pending 叶路径
 			const patchKeys = isLocalDirty
 				? [...dirtyMap].flatMap(([s, paths]) => [...paths].map(p => `${s}.${p}`))
@@ -530,20 +536,22 @@ export default function ConfigView() {
 			}
 			const result = await triggerSystemConfig();
 			// §4.4 restart_pending：段级待重启徽标（基线 = 触发前页面 loaded_at）
-			restartBaselineRef.current = cfg.loaded_at;
+			restartBaselineRef.current = fresh.loaded_at;
 			setRestartPending(result?.restart_pending ?? []);
 			message.success(t("system:config.reloadTriggered"));
-			await pollConvergence(result?.generation ?? cfg.generation + 1);
-			// pollConvergence 末轮已 invalidate 刷新缓存，直接读缓存避免多发一次 GET
+			const targetGen = result?.generation ?? baseGen + 1;
+			const converged = await pollConvergence(targetGen);
+			// pollConvergence 末轮已 invalidate 刷新缓存，直接读缓存避免多发一次 GET；
+			// 未收敛或代际仍非目标代时不把旧/半生效缓存冒充 reload 后快照
 			const cached = queryClient.getQueryData<LoadState>(["system-config"]);
-			const after = cached?.kind === "ok" ? cached.data : undefined;
+			const after = converged && cached?.kind === "ok" && cached.data.generation === targetGen ? cached.data : undefined;
 			recordAudit({
 				action: "reload",
-				generation: after?.generation ?? result?.generation ?? cfg.generation,
+				generation: after?.generation ?? targetGen,
 				sha256Before,
 				sha256After: after?.sha256 ?? "",
 				patchKeys,
-				docSnapshot: after?.doc ?? doc,
+				docSnapshot: after?.doc ?? baseDoc,
 			});
 		}
 		catch (err) {
@@ -584,14 +592,14 @@ export default function ConfigView() {
 		try {
 			const sha256Before = cfg.sha256;
 			const res = await rollbackSystemConfig();
-			const fresh = (await refetchConfig())?.data;
+			const post = await refetchConfig();
 			recordAudit({
 				action: "rollback",
-				generation: fresh?.generation ?? res?.generation ?? cfg.generation,
+				generation: post?.isFresh ? post.data.generation : (res?.generation ?? cfg.generation),
 				sha256Before,
-				sha256After: fresh?.sha256 ?? "",
+				sha256After: post?.isFresh ? post.data.sha256 : "",
 				patchKeys: [],
-				docSnapshot: fresh?.doc ?? cfg.doc,
+				docSnapshot: post?.isFresh ? post.data.doc : cfg.doc,
 			});
 			message.success(t("system:config.rollbackDone"));
 		}

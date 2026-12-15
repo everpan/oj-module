@@ -266,13 +266,15 @@ describe("confirmRestore 快照恢复占位（T16 接数据）", () => {
 		const { result } = renderHook(() => useConfigConfirms(), { wrapper: HookWrapper });
 		let confirmed: boolean | undefined;
 		act(() => {
-			void result.current.confirmRestore({ operator: "alice", time: 1700604800, generation: 7 }).then((v) => {
+			void result.current.confirmRestore({ operator: "alice", time: 1700604800000, generation: 7 }).then((v) => {
 				confirmed = v;
 			});
 		});
 		await waitFor(() => expect(modalTitle(zhCN.config.restoreTitle)).toBeTruthy());
 		expect(screen.getByText(zhCN.config.restoreDesc)).toBeTruthy();
+		// created_at 为 epoch 毫秒（T15/T16 契约）：格式化须为 2023 年而非 1970
 		expect(screen.getByText(/alice/).textContent).toContain("7");
+		expect(screen.getByText(/alice/).textContent).toContain(new Date(1700604800000).toLocaleString());
 		fireEvent.click(cancelBtn());
 		await waitFor(() => expect(confirmed).toBe(false));
 	});

@@ -33,11 +33,21 @@ export default function ConfigAuditDrawer({ open, onClose, onRestore }: {
 		retry: false,
 	});
 
+	function handleClose(): void {
+		setPage(1);
+		onClose();
+	}
+
 	async function handleRestore(row: ConfigAuditRow): Promise<void> {
 		setRestoringId(row.id);
 		try {
-			if (await onRestore(row))
-				await refetch();
+			if (await onRestore(row)) {
+				// 回到第 1 页展示最新 restore 行；已在第 1 页则原地 refetch
+				if (page === 1)
+					await refetch();
+				else
+					setPage(1);
+			}
 		}
 		finally {
 			setRestoringId(undefined);
@@ -45,7 +55,7 @@ export default function ConfigAuditDrawer({ open, onClose, onRestore }: {
 	}
 
 	return (
-		<Drawer title={t("system:config.auditTitle")} open={open} onClose={onClose} size={760}>
+		<Drawer title={t("system:config.auditTitle")} open={open} onClose={handleClose} size={760}>
 			<Alert className="mb-3" type="info" showIcon message={t("system:config.auditLimitNotice")} />
 			{isLoading && <div className="flex justify-center py-12"><Spin /></div>}
 			{!isLoading && isError && (

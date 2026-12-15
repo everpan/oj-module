@@ -360,6 +360,11 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | 写动作留痕 | stage/reload/revert/rollback 各成功一次 | 执行动作 | 各 record 一次（action/前后 sha/patchKeys 符合契约） |
 | 审计失败静默 | record reject 404 | stage 成功 | stage 照常成功、无全局错误 toast |
 | 只读门 | 非 superadmin | 渲染配置页 | 无「审计与快照」按钮 |
+| 恢复留痕时序（修复轮1） | 审计 POST 延迟 resolve | 恢复此版本成功 | 抽屉 refetch 等审计 POST 落定后才触发 |
+| 陈旧缓存回退（修复轮1） | 写后重 GET 失败回退旧缓存 | restore / rollback / reload | 不拿旧缓存冒充写后状态（restore 用 row.doc_snapshot；rollback/reload 用动词返回 gen；reload 超时回退触发前 doc 与空 shaAfter） |
+| reload 复核基线（修复轮1） | reload 前 GET 代际变化并确认继续 | 确认 reload | sha256Before 取复核 fresh.sha256 |
+| 抽屉分页复位（修复轮1） | 抽屉停留第 2 页 | 恢复成功 / 重开抽屉 | 页码复位第 1 页以展示最新 restore 行 |
+| 写失败/取消零留痕（修复轮1） | 四写动词 reject 或确认取消 | 执行动作 | recordConfigAudit 零调用；confirmRestore 时间按毫秒渲染非 1970 |
 
 - [x] **Step 1: 写失败测试**：抽屉渲染流水（username/action/键集/sha 前后）；「恢复此版本」→ 确认框 → 调 rewriteSystemConfigDoc(doc_snapshot) → 审计列表新增 restore 行（mock 断言）；reload/rollback/revert/stage 成功后 record 被调一次
 - [x] **Step 2: 跑红 → 实现 → 跑绿**
@@ -369,6 +374,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - **关键过程**：先落 BDD 用例表与 API/抽屉失败测试（跑红），再实现 runtime `fetchConfigAuditList`/`recordConfigAudit`（双 `silentError: true`，调用方 `.catch(() => {})` 静默容错老站点 404）、`RUNTIME_STUB_SOURCE` 同步、`audit-drawer.tsx`（分页 Table + §6.4 限制 Alert + 内联错误态）与 `config-view.tsx` 四写动作留痕及快照恢复流。`confirmRestore` 与 dev fake 审计统一对齐 T15 毫秒时间戳与 camelCase POST 线格式。
 - **排障与连带修复**：① 发现 TanStack Query structuralSharing 在深等数据下复用旧引用（`after === before` 既可能是重 GET 失败回退，也可能是数据未变），`refetchConfig` 返回 `{ data, isFresh }` 兼顾黄条乐观置位与审计读取；② reload 收敛后不再多发冗余 GET（直接读 `pollConvergence` 末轮缓存），避免干扰 T13 `loaded_at` 重启探测时序；③ 补齐 T14 遗漏的 `config-editing.test.tsx` / `config-filter.test.tsx` data-router 包装（原 HEAD 即红）。
 - **耗时**：约 30 分钟（含红绿循环、reload 回归排查与静态门禁）。
+- **修复轮 1**：`recordAudit` 返回吞错 Promise 并在 restore 返回前 await（修抽屉 refetch 竞态）；写后重 GET 失败（`isFresh=false`）时 restore/rollback/reload 分别回退 `row.doc_snapshot` / 动词返回 gen / 触发前 doc 与目标 gen；reload 跨 mismatch 基线改用复核 `fresh`；抽屉关闭与跨页恢复复位第 1 页；补四写动词失败/取消零留痕负向用例与毫秒时间断言。
 
 ### Task 17: i18n 补全与一致性
 
