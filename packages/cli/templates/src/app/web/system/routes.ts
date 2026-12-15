@@ -20,6 +20,7 @@ const WecomAdmin = lazy(() => import("./pages/wecom"));
 const Mcp = lazy(() => import("./pages/mcp"));
 const Bot = lazy(() => import("./pages/bot"));
 const Menus = lazy(() => import("./pages/menus"));
+const Config = lazy(() => import("./pages/config"));
 
 /**
  * `/system` 根的角色门禁（对齐后端 assertSystemAdmin，access.ts:87）——
@@ -114,6 +115,13 @@ export const routes: AppRouteRecordRaw[] = [
 						handle: { title: "system:menu.bot", roles: SYSTEM_ROLES },
 					},
 				],
+			},
+			{
+				// 平台配置管理（20261216-0008 真机缺陷回填：模板此前漏声明本路由，任何角色
+				// 都看不到菜单；与仓库 web/system 同构移植，admin/superadmin 双角色可见）
+				path: "/system/config",
+				Component: Config,
+				handle: { title: "system:menu.config", roles: SYSTEM_ROLES },
 			},
 		],
 	},
