@@ -249,6 +249,20 @@ describe("rollback / revert 确认流（§4.3 文案要素）", () => {
 		await waitFor(() => expect(rollbackSystemConfig).toHaveBeenCalledTimes(1));
 	});
 
+	it("终审 F1：rollback 成功 Then 清本地草稿与暂存信念（草稿/黄条均消失）", async () => {
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce({ ...BASE, apply_status: "staged", pending: { vars: { RELEASE: "r9" } } })
+			.mockResolvedValue({ ...BASE });
+		await openVars();
+		await editTo("RELEASE", "r1", "r2");
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.rollback }));
+		await waitFor(() => expect(screen.getAllByText(rollbackDescText()).length > 0).toBe(true));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(rollbackSystemConfig).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(screen.queryByText("1 项本地修改未暂存")).toBeNull());
+		await waitFor(() => expect(screen.queryByText(zhCN.config.stagedBanner)).toBeNull());
+	});
+
 	it("revert Then 文案含「本地编辑」；确认则调用并清空本地草稿", async () => {
 		vi.mocked(fetchSystemConfig).mockResolvedValue({ ...BASE, apply_status: "staged" });
 		await openVars();

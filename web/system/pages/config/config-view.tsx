@@ -607,6 +607,9 @@ export default function ConfigView() {
 		try {
 			const sha256Before = cfg.sha256;
 			const res = await rollbackSystemConfig();
+			// 终审 F1：oj 0.2.2 实测 rollback 同时清空服务端 pending——本地草稿与暂存信念同步清（对齐 handleRevert）
+			clearEdits();
+			setStagedHint(false);
 			const post = await refetchConfig();
 			recordAudit({
 				action: "rollback",

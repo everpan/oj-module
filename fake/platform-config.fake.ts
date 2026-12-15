@@ -121,6 +121,7 @@ export default defineFakeRoute([
 				if (!prev)
 					return ojOk({ rolled_back: false, generation });
 				doc = prev;
+				pending = {}; // oj 0.2.2 实测：rollback 同时清空 pending（终审 F1 对齐真机语义）
 				generation += 1; // 回滚也换代：generation 继续递增
 				return ojOk({ rolled_back: true, generation });
 			}

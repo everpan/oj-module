@@ -13,6 +13,8 @@ import {
 } from "#src/api/platform-config";
 import { request } from "#src/utils/request";
 
+import fakeRoutes from "../../fake/platform-config.fake";
+
 // 配置管理域 api（Task 6，BDD）：request 打桩，断言 URL/方法/silentError/202 解析/调用序。
 // 202 形变钉（设计 §5）：暂存响应 payload 在 msg 的 JSON 串里、data 缺位——
 // 误用通用 put<T>（解包 env.data）staged 必为 undefined，专用解析不可替换。
@@ -186,6 +188,29 @@ describe("调用序（暂存 → 触发换代）", () => {
 		await triggerSystemConfig();
 
 		expect(putMock.mock.invocationCallOrder[0]).toBeLessThan(postMock.mock.invocationCallOrder[0]);
+	});
+});
+
+// 终审 F1：fake 状态机对齐 oj 0.2.2 实测——rollback 清空 pending（apply_status 由 pending 推导回 idle）
+describe("fake 状态机（rollback 清 pending）", () => {
+	interface FakeCtx { query: Record<string, string>, body?: unknown }
+	function route(method: "get" | "put" | "post") {
+		const routes = fakeRoutes as Array<{ url: string, method: string, response: (ctx: FakeCtx) => unknown }>;
+		return routes.find(r => r.url === "/_system/config" && r.method === method)!.response;
+	}
+
+	it("stage → trigger → 再 stage → rollback Then pending 清空、apply_status 回 idle", () => {
+		const get = route("get");
+		const put = route("put");
+		const post = route("post");
+		put({ query: { wait: "0" }, body: { patch: { vars: { RELEASE: "rX" } } } });
+		post({ query: {} });
+		put({ query: { wait: "0" }, body: { patch: { vars: { RELEASE: "rY" } } } });
+		const rollbackRes = post({ query: { rollback: "1" } }) as { data: { rolled_back: boolean, generation: number } };
+		expect(rollbackRes.data.rolled_back).toBe(true);
+		const snap = (get({ query: {} }) as { data: { pending: Record<string, unknown>, apply_status: string } }).data;
+		expect(snap.pending).toEqual({});
+		expect(snap.apply_status).toBe("idle");
 	});
 });
 
