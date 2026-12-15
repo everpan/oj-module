@@ -1,4 +1,4 @@
-import type { ConfigAuditRow, SystemConfigData } from "@oj-module/runtime";
+import type { ConfigAuditRow, ServerConfigAuditRow, SystemConfigData } from "@oj-module/runtime";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 // BDD：配置审计抽屉 + 快照恢复 + 写动作留痕（T16，设计 §6 / 计划 Task 16）。
@@ -7,12 +7,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 // 「恢复此版本」→ confirmRestore → precheckWrite → rewriteSystemConfigDoc(doc_snapshot)
 // → 清草稿 + invalidate + 记录 restore 行 + 抽屉刷新；stage/reload/revert/rollback 成功后
 // 各 recordConfigAudit 一次；审计 404 静默吞错不拖垮已成功的写动作。
+// 双模式（UP-2）：打开先探测 fetchServerConfigAudit——非 null 服务端流水渲染，null 静默
+// 回退页面侧留痕（现状零变化）。
 import { App as AntdApp } from "antd";
 import i18n from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import enUS from "../../web/system/locales/en-US.json";
 import zhCN from "../../web/system/locales/zh-CN.json";
 
 vi.mock("@oj-module/runtime", async (importOriginal) => {
@@ -27,6 +30,7 @@ vi.mock("@oj-module/runtime", async (importOriginal) => {
 		rewriteSystemConfigDoc: vi.fn(),
 		fetchConfigAuditList: vi.fn(),
 		recordConfigAudit: vi.fn(),
+		fetchServerConfigAudit: vi.fn(),
 	};
 });
 
@@ -39,6 +43,7 @@ const {
 	rewriteSystemConfigDoc,
 	fetchConfigAuditList,
 	recordConfigAudit,
+	fetchServerConfigAudit,
 	useUserStore,
 } = await import("@oj-module/runtime");
 const { default: ConfigView } = await import("../../web/system/pages/config/config-view");
@@ -115,6 +120,8 @@ beforeEach(() => {
 	vi.mocked(rewriteSystemConfigDoc).mockResolvedValue({ unchanged: false, generation: 4 });
 	vi.mocked(fetchConfigAuditList).mockResolvedValue({ rows: structuredClone(ROWS), total: ROWS.length });
 	vi.mocked(recordConfigAudit).mockResolvedValue({ ok: true });
+	// 缺省探测为 null（老站点）：绝大多数既有用例跑页面侧回退模式
+	vi.mocked(fetchServerConfigAudit).mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -142,9 +149,9 @@ function lastBtn(re: RegExp): HTMLElement {
 }
 const okBtn = () => lastBtn(/确\s*定/);
 
-async function openDrawer() {
+async function openDrawer(server = false) {
 	fireEvent.click(await screen.findByRole("button", { name: new RegExp(zhCN.config.auditButton) }));
-	await waitFor(() => expect(screen.getByText(zhCN.config.auditLimitNotice)).toBeTruthy());
+	await waitFor(() => expect(screen.getByText(server ? zhCN.config.serverAuditSource : zhCN.config.auditLimitNotice)).toBeTruthy());
 }
 
 // 终审 F3：审计快照脱敏——基线打码键（****** / 凭据 DSN）与密钥名键落快照前替换为 ******，
@@ -542,5 +549,57 @@ describe("修复轮 1：时序 / 陈旧缓存 / 复核基线 / 分页 / 负向�
 		fireEvent.click(okBtn());
 		await waitFor(() => expect(rollbackSystemConfig).toHaveBeenCalledTimes(1));
 		expect(recordConfigAudit).not.toHaveBeenCalled();
+	});
+});
+
+// 服务端审计流水双模式（UP-2，设计 §3）：探测非 null → 服务端渲染；null（404 老站 /
+// 409 YAML 模式同路径）→ 页面侧回退现状零变化。
+describe("服务端审计流水模式（UP-2）", () => {
+	const LONG = "x".repeat(300);
+	const SERVER_ROWS: ServerConfigAuditRow[] = [
+		{ action: "stage", actor: "http_put:1", sections: ["vars"], generation: 4, sha256_before: "0123456789abcdef", sha256_after: "", patch: { vars: { RELEASE: "r2" } }, created_at: 1700604800000 },
+		{ action: "revert", actor: "http_post:1", generation: 4, sha256_before: "0123456789abcdef", sha256_after: "fedcba9876543210", patch: null, created_at: 1700604810000 },
+		{ action: "rollback", actor: "http_post:1", sections: ["vars", "auth"], generation: 3, sha256_before: "fedcba9876543210", sha256_after: "0123456789abcdef", patch: { big: LONG }, created_at: 1700604820000 },
+		{ action: "import", sections: "vars, auth" },
+	];
+
+	it("服务端端点可用：来源提示条 + action 徽标/actor/sections/generation；rollback patch 截断 120 加省略号；stage sha256_after 空显「—」；created_at 缺位「—」；页面侧流水不再调用", async () => {
+		vi.mocked(fetchServerConfigAudit).mockResolvedValue(structuredClone(SERVER_ROWS));
+		renderView();
+		await openDrawer(true);
+		expect(fetchServerConfigAudit).toHaveBeenCalledWith(200);
+		expect(fetchConfigAuditList).not.toHaveBeenCalled();
+		expect(screen.getByText("stage", { selector: ".ant-tag" })).toBeTruthy();
+		expect(screen.getByText("http_put:1")).toBeTruthy();
+		expect(screen.getAllByText("gen 4").length).toBe(2);
+		// sections 两种形态：数组 join（rollback 行）与原样字符串（import 行）
+		expect(screen.getAllByText("vars, auth").length).toBe(2);
+		// rollback 行 patch=上一代整份 doc（大字段）：JSON 序列化截断前 120 字符 + …
+		const full = JSON.stringify({ big: LONG });
+		expect(full.length).toBeGreaterThan(120);
+		expect(screen.getByText(`${full.slice(0, 120)}…`)).toBeTruthy();
+		// stage 行 sha256_after 空 → 「—」；revert 行前后 sha 各取前 8
+		expect(screen.getByText("01234567 → —")).toBeTruthy();
+		expect(screen.getByText("01234567 → fedcba98")).toBeTruthy();
+		// revert 行 patch=null → 「—」；import 行 created_at 缺位 → 「—」
+		const importRow = screen.getByText("import", { selector: ".ant-tag" }).closest("tr");
+		expect(importRow?.textContent).toContain("vars, auth");
+		expect(importRow?.textContent).not.toContain(new Date(1700604800000).toLocaleString());
+	});
+
+	it("老站点回退（探测 null；0.2.2/409 同路径）：无错误提示，回退页面侧留痕列表，渲染与分页不变", async () => {
+		renderView();
+		await openDrawer();
+		expect(fetchServerConfigAudit).toHaveBeenCalledWith(200);
+		expect(await screen.findByText("alice")).toBeTruthy();
+		expect(screen.getByText("bob")).toBeTruthy();
+		expect(fetchConfigAuditList).toHaveBeenCalledWith(1, 20);
+	});
+
+	it("i18n：服务端模式新键 zh-CN / en-US 双语齐全", () => {
+		for (const key of ["serverAuditSource", "auditSections", "auditPatch"]) {
+			expect((zhCN.config as Record<string, string>)[key]).toBeTruthy();
+			expect((enUS.config as Record<string, string>)[key]).toBeTruthy();
+		}
 	});
 });
