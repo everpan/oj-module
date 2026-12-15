@@ -88,8 +88,8 @@ export function fetchServerConfigAudit(limit?: number): Promise<ServerConfigAudi
 
 | # | 任务 | 交付 |
 | --- | --- | --- |
-| UP-1 | runtime `fetchServerConfigAudit` + 单测（TDD 红绿） | `platform-config/index.ts` + `tests/runtime/platform-config-api.test.ts` |
-| UP-2 | 抽屉双模式接线 + 服务端行渲染 + i18n + 组件测试 | `audit-drawer.tsx` / locales / `tests/module/config-audit-drawer.test.tsx` |
+| UP-1 | runtime `fetchServerConfigAudit` + 单测（TDD 红绿）✅ `97b691c` | `platform-config/index.ts` + `tests/runtime/platform-config-api.test.ts` |
+| UP-2 | 抽屉双模式接线 + 服务端行渲染 + i18n + 组件测试 ✅ `c759db88` | `audit-drawer.tsx` / locales / `tests/module/config-audit-drawer.test.tsx` |
 | UP-3 | 门禁（lint/typecheck/全量测试）→ 计划勾选 → 并入 feat/ojm | commit 链 + merge |
 
 分支：`feat/config-server-audit`（自 feat/ojm 切出）；commitlint conventional、CJK 开头、禁 Co-Authored-By。
@@ -97,3 +97,4 @@ export function fetchServerConfigAudit(limit?: number): Promise<ServerConfigAudi
 ## 5. 变更记录
 
 - 2026-12-15 22:48 初版：探针事实回填（migration §4 同源）、双模式设计、UP-1..3 分解。
+- 2026-12-15 23:50 UP-1/UP-2 实现完成（`97b691c` / `c759db88`），验收三闸门全绿，详见实现报告 `20261215-2248-config-server-audit-report.md`。
