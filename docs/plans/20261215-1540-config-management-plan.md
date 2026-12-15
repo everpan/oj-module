@@ -445,10 +445,10 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 
 ### Task 20: 并入 feat/ojm
 
-- [ ] **Step 1**: `git checkout feat/ojm && git merge --no-ff feat/config-management`（冲突按 feat/ojm 优先）
-- [ ] **Step 2**: 合并后门禁复跑：`pnpm lint && pnpm typecheck && pnpm test`
-- [ ] **Step 3**: 删除特性分支 `git branch -d feat/config-management`
-- [ ] **Step 4**: 本计划收尾：任务状态全勾 + 总结段落（关键过程与耗时）+ Commit `docs(plan): 配置管理全阶段收尾总结`
+- [x] **Step 1**: `git checkout feat/ojm && git merge --no-ff feat/config-management`（合并 8ded352c，52 files +6160/-157，ort 零冲突）
+- [x] **Step 2**: 合并后门禁复跑全绿：根仓 175 文件 1281 例（+1 skipped）+ 模板 72 文件 1361 例 + lint 0 error + typecheck/typecheck:api 0 error + circ 0
+- [x] **Step 3**: 删除特性分支 `git branch -d feat/config-management`
+- [x] **Step 4**: 本计划收尾：任务状态全勾 + 总结段落（关键过程与耗时）+ Commit `docs(plan): 配置管理全阶段收尾总结`
 
 ---
 
@@ -476,12 +476,13 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P5 | T17 i18n 补全 | - [x] |
 | P6 | T18 静态门禁 | - [x] |
 | P6 | T19 真机验收 | - [x] |
-| P7 | T20 并入 feat/ojm | - [ ] |
+| P7 | T20 并入 feat/ojm | - [x] |
 
 ## 变更记录
 
 - 2026-12-15 15:40 初版（v2 设计稿对齐；P0 三探针含暂存跨重启必答项）。
 - 2026-12-15 P0 回填：Global Facts 补 GET 实测字段全集与段级替换事实；Task 5/6/9/13/19 断言与文案按六条裁定（A-F）同步；T1-4 勾选；追加 Phase P0 小结。
+- 2026-12-15 22:20 T20 收尾：终审修复轮（F1–F6 六 commits + Minor #1 加固 f9dcd8a6）经复审 CLEAN 后 `--no-ff` 并入 feat/ojm（8ded352c），合并后全量门禁绿；任务状态全勾，Phase P7 小结与全阶段总结入档。
 - 2026-12-15 P2 闭环：T5/T6/T7 勾选；追加 Phase P2 小结。
 - 2026-12-15 P3 闭环：T8/T9/T10/T10.5 勾选；追加 Phase P3 小结。
 
@@ -524,3 +525,28 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - **T16 runtime 审计 API + 抽屉与快照恢复**（456e3300→25313aa3，review clean，fix×1）：`fetchConfigAuditList` / `recordConfigAudit`（双 `silentError` + 调用方静默吞错容错老站点 404）；`audit-drawer.tsx` 分页流水 + §6.4 限制提示 + 内联错误态；stage/reload/revert/rollback/restore 五动作留痕与快照整份回写。修复轮1 闭环审计 POST 竞态、`refetchConfig` `isFresh` 防陈旧缓存冒充写后状态、reload 跨 mismatch 基线取复核 fresh、抽屉分页复位与写失败零留痕负向钉。
 - **T17 i18n 补全与危险键 ⓘ**（本提交）：既有 80 个 `system:config.*` 键审计零缺失，新增动态 `c()` 键与双语全量齐套回归测试；落 §4.3 危险键行内 ⓘ 风险说明（5 键 × 双语）；清理 T16 写动作测试 `recordConfigAudit` 未 mock 导致的 `ECONNREFUSED` stderr 噪声。
 - **耗时**：T15 约 10 分钟，T16 约 30 分钟，T17 约 8 分钟（不含各轮评审等待）。
+
+## Phase P7 小结（2026-12-15）
+
+- **终审**：全分支终审（opus，范围 `7c713180..ac9c746f` 28 commits）verdict "With fixes"（0 Critical / 4 Important / 5 Minor）。裁定：4 Important 全修（回滚清草稿+fake pending 对齐 / `{staged:false}` 拦截 / 审计快照脱敏+恢复密钥不回退提示 / 暂存黄条展开 pending 明细），Minor #1 写防重入、#2 空 workers 收敛兜底、#5 upstream 诉求文档顺手修；Minor #3 维持 T12 裁定（reload 确认框已列全量清单）、#4 维持 parked。
+- **修复轮**：单轮修复 F1–F6 六 commits（`8b4cd825..91ce32c2`，先红后绿），范围化复审 verdict CLEAN（6/6 ADDRESSED、无 Important 级新破坏）；复审 Minor #1（DSN 模式 reload/revert/rollback/restore 审计快照行落明文 DSN——终审 Important #3 同族）裁定顺手修（`f9dcd8a6` 四处一行级包 `maskAuditSnapshot` + 文档缓解表述校正）；Minor #2（no-op 回滚清草稿）parked（真机不可达）。修复轮 1 因上游配额 429 零副作用夭折，重派轮 2 完成。
+- **合并与门禁**：`--no-ff` 并入 feat/ojm（merge `8ded352c`，52 files +6160/-157，ort 零冲突）；合并后全量门禁绿——根仓 175 文件 1281 例（+1 skipped，较基线 +15 为修复轮新增）+ 模板 72 文件 1361 例 + lint 0 error（7 warning 既有）+ typecheck / typecheck:api 0 error + circ 0。特性分支已删。
+- **耗时**：约 1.2h（21:10–22:20，含 429 中断重派与两轮评审等待）。
+
+## 全阶段总结（2026-12-15）
+
+**交付**：系统管理新增「配置管理」——VS Code 风格左段目录+搜索+右侧单段表单；只读基准层 + 管理员暂存覆盖层（reload 换代生效、可回滚）；浏览/搜索/编辑/暂存/触发/回滚/审计抽屉/快照恢复全链；`#src/api/platform-config` 六函数域 + 段级替换纯函数层 + fake 状态机；模板侧 `sys_config_audit` 三方言迁移 + `system/config-audit` 双端点。合计 52 files +6160/-157、35 个特性 commit，ojm 0.2.204（runtime dist + shell-dist 已随 bump 重建，lockstep 产物就绪）。
+
+**耗时**（2026-12-15 15:27 设计稿起 → 22:20 并入完成，约 6.9h，不含各轮评审等待）：P0 探针约 40min（含环境排障）→ P2 T7 约 25min → P3 T10 约 15min → P4 T14 约 30min（含 429 中断控制器接手）→ P5 T15/16/17 约 10/30/8min → P6 真机验收约 3.7h → P7 终审修复+合并约 1.2h；T5/T6/T8/T9/T11–T13 耗时见各任务报告。
+
+**关键过程与教训**：
+- 先探针后编码：P0 三探针产出六条裁定（A–F），段级替换、GET 开放含 pending、暂存跨重启持久、generation 进程内计数等真机事实直接改写设计，避免按假设实现后返工。
+- 「单测全绿 ≠ 真机可用」（P6 核心教训）：RR 7.18 `_internalSetRoutes` HMR 分支冻结致全站动态路由 404、superadmin 单角色不匹配、0.2.2 缺 `loaded_at`、worker 代际独立递增四处缺陷均只在真机暴露——TDD 全绿后仍需真机验收兜底。
+- 终审闭环：全分支终审 4 Important 全修 + 复审 CLEAN + 同族安全 Minor 一并加固；安全语义（明文凭据不得落审计表任何一行）作为修复口径由修复者同形外推到全部审计行。
+
+**裁定链**：Ruling A–L 共 12 条，全程记于 SDD 账本（`.superpowers/sdd/20261215-1540-config-management-plan/progress.md`，workspace 已按流程清理后以本节与本变更记录为准）。
+
+**遗留（parked / upstream）**：
+- no-op 回滚清草稿+记审计：真机 oj 生命周期内不可达（回滚仅限本 supervisor 生命周期且有 prev），确认框文案已声明——parked。
+- `maskAuditSnapshot` 单层叶子口径：嵌套对象内密钥名键不在范围，当前契约无此形态，上游扩展时需同步。
+- oj upstream 三缺口（服务端配置审计持久化 / GET DSN 凭据脱敏 / GET 读门禁开放）：已记 `docs/migration/oj-requirement-config-audit-and-masking.md` 含当前缓解与建议采纳形态。
