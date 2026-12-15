@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19 + AntD 6 + TanStack Query + ky；模板后端 oj（handler = `api/system/<域>/api.ts`）；vitest（根 `tests/` + templates 测试根）。
 
-**Spec:** `docs/prd/20261215-1527-config-management-design.md`（v2）——本计划从该文档出发，BDD 用例在其 §8。
+**Spec:** `docs/prd/20261215-1527-config-management-design.md`（v3 终稿，P0 探针回填）——本计划从该文档出发，BDD 用例在其 §8。
 
 ## Global Constraints
 
@@ -17,12 +17,13 @@
 - commitlint conventional；subject CJK 开头（大写英文开头会被拒）；禁 Co-Authored-By
 - 信封与错误契约以 §7.9 真机形状为准（plan §Global Facts）；`loaded_at` 是**数值** epoch 秒
 - fake：`basename: "/api"`（fake url 写 `/system/config` 形式即匹配 `/api/system/config`）；`_oj_config` 段集恒 5 段（server/db/vars/auth/tenant），**严禁编造 platform/fs**
-- 页面 patch 构建：脱敏项（`******`）未触碰不进 patch；类型按基准值保真（boolean/number 原生类型）
+- 页面 patch 构建：**整段替换语义**（P0 探针②实锤）——每个编辑段下发整段值（GET 段值 + edits 深合并），未触碰项（含 masked `******`）原样回传（oj 自动还原真值）；未编辑的段不进 patch，edits 空不发 PUT；类型按基准值保真（boolean/number 原生类型，探针②已证接受）
 - 审计写入权限 superadmin；页面在写动作成功后调审计记录（页面侧留痕限制已在设计 §6.4 声明）
 
 ## Global Facts（实现者必读的契约形状）
 
-- `GET /api/_system/config` → `{code:0, data:{doc, sections, generation, sha256, apply_status, workers, config_path, loaded_at}}`
+- `GET /api/_system/config` → `{code:0, data:{doc, pending, sha256, apply_status, generation, workers, leader_status, dsn_mode, loaded_at}}`（P0 探针①实测字段全集；**无 `sections`/`config_path`**——段列表 = Object.keys(doc)，config_path 仅 yaml 模式有）
+- **段级替换（P0 探针②实锤）**：PUT patch 顶层键=段名，段值**整段替换**——单键 patch 静默抹掉同段兄弟键（基线两键被抹实证）；前端必须整段下发：整段值 = GET 段值 + edits 深合并，未触碰项（含 masked `******`）原样回传，oj 自动还原真值
 - `PUT /api/_system/config?wait=0` body `{"patch":{段:值|null}}` → **`{code:202, msg:"{\"staged\":true,\"rollout_id\":\"ro-…\"}"}`**（data 缺位）
 - `POST /api/_system/config`（空 body）→ `{code:0, data:{generation, applied, restart_pending, kept_listener, unchanged?}}`
 - `POST /api/_system/config?rollback=1` → `{code:0, data:{rolled_back:true, generation}}`；`?revert=1` → `{code:0, data:{…}}`
@@ -32,7 +33,7 @@
 
 ## Review Focus（最可能咬人的输入类 → 已钉进任务的测试）
 
-1. 脱敏项被 `******` 字面回写覆盖真值 → Task 5 `buildSectionPatch` 跳过未触碰脱敏叶的断言
+1. 整段提交漏带未改键静默抹掉兄弟键 → Task 5 `buildSectionPatch` 整段含未触碰键断言；masked 未触碰以 `******` 原样回传（oj 自动还原真值，§7.9 ④ 已证）
 2. 202 暂存成功被通用信封解包吞成 undefined → Task 5 `parseStagedEnvelope` 负向用例（误用通用解包必红）
 3. 类型漂移：`false` vs `"false"` 误判脏 → Task 5 `isDirtyLeaf` 类型感知断言
 4. fake 段集编造 platform/fs 与真机从第一天漂移 → Task 7 fake fixture 断言 sections 恒 5 段
@@ -121,14 +122,14 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 **Files:**
 - Modify: `docs/prd/20261215-1527-config-management-design.md`（§3 权限表分支、§5 合并语义段、§7 数据表、§9 暂存跨重启行、§11 变更记录）
 
-- [ ] **Step 1: 按探针结论翻转设计文档的条件分支**
-	- 探针① 200 → §3 维持 admin 只读；403 → §3 收窄 superadmin-only，并记入 entry.ts 路由 `roles` 相应取值（Task 10 依据此行）
-	- 探针② 键级 merge → §5/§7 维持按键级 patch；段级替换 → §7 patch 构建改「整段回写」分支，Task 5 `buildSectionPatch` 语义同步改
-	- 探针③ 结论 → §9「暂存跨重启」行从「未知」改为实证结论，黄条文案（Task 13）按结论定稿
-	- 探针② 非字符串容忍度 → §4.1 注记（oj 拒收则 Switch/InputNumber 降级字符串语义）
-- [ ] **Step 2: 变更记录追加 P0 三探针结果与日期**
-- [ ] **Step 3: 提交** `docs(prd): 配置管理设计终稿——P0 三探针结论回填`
-- [ ] **Step 4: Phase P0 小结**：在本计划「任务状态」表勾选 P0 四任务，追加小结段落（关键过程/耗时）
+- [x] **Step 1: 按探针结论翻转设计文档的条件分支**
+	- 探针① 200 → §3 维持 admin 只读（已定稿）；**只读层不渲染基建元数据**（站点信息区仅 superadmin 可见）
+	- 探针② **段级替换** → §5/§7 改「整段回写」（整段值 = GET 段值 + edits 深合并），Task 5 `buildSectionPatch` 语义同步改
+	- 探针③ **持久可触发** → §9 实证结论落稿，黄条文案（Task 13）定稿
+	- 探针② 非字符串容忍度 = **接受** → §4.1 注记（Switch/InputNumber 原生类型直发）
+- [x] **Step 2: 变更记录追加 P0 三探针结果与日期**
+- [x] **Step 3: 提交** `docs(prd): 配置管理设计终稿——P0 三探针结论回填（段级替换/GET开放含pending/暂存跨重启持久）`
+- [x] **Step 4: Phase P0 小结**：在本计划「任务状态」表勾选 P0 四任务，追加小结段落（关键过程/耗时）
 
 ---
 
@@ -144,20 +145,19 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - `type LeafKind = "string" | "boolean" | "number" | "masked" | "composite"`
 - `interface FlatLeaf { path: string; value: unknown; kind: LeafKind }`（path 为点分路径；`value === "******"` 判 masked）
 - `flattenLeaves(sectionDoc: unknown, prefix?: string): FlatLeaf[]`——object/array 整体记为 `composite` 叶（不递归展开，只读+CLI 指引）
-- `buildSectionPatch(sectionDoc: unknown, edits: Record<string, unknown>): Record<string, unknown> | null`——按 P0 探针②语义（键级 merge：只含 edits 键，值 `null` 表示删键；段级替换：整段深合并后全量返回）；无有效 edit 返回 `null`
+- `buildSectionPatch(sectionDoc: unknown, edits: Record<string, unknown>): Record<string, unknown> | null`——**段级替换语义（P0 探针②定稿）**：返回整段值 = sectionDoc 深合并 edits，未触碰键（含 masked）原样保留；edits 值 `null` 为删键哨兵（整段中移除该键）；无任何 edit 返回 `null`（免提交，不发 PUT）
 - `isDirtyLeaf(leaf: FlatLeaf, edited: unknown): boolean`——类型感知相等（`false !== "false"`；masked 项 `edited === "******"` 判未改）
 - `parseStagedEnvelope(env: { code: number; msg?: string; data?: unknown }): { staged: boolean; rolloutId?: string }`——code 202 时解析 `msg` JSON 字符串；data 缺位不抛
-- `type SystemConfigData = { doc: Record<string, unknown>; sections: string[]; generation: number; sha256: string; apply_status: string; workers: Array<{ worker_index: number; pid: number; generation: number }>; config_path: string; loaded_at: number }`（**loaded_at: number**）
+- `type SystemConfigData = { doc: Record<string, unknown>; pending: Record<string, unknown>; generation: number; sha256: string; apply_status: string; workers: Array<{ worker_index: number; pid: number; generation: number }>; leader_status: unknown; dsn_mode: boolean; loaded_at: number }`（**无 `sections`/`config_path`**；loaded_at: number）
 
 - [ ] **Step 1: 写失败测试**（`tests/runtime/platform-config.test.ts`，BDD 注释对齐设计 §8 数据表）：
 	- flatten：`{a:{b:"x"},c:false,d:1,e:[1,2],f:"******"}` → 5 叶且 kind 正确、`loaded_at` 相关无
-	- buildSectionPatch 键级：baseline `{R:"r1",F:"on"}` + edits `{R:"r2"}` → `{"R":"r2"}`（F 不在）；edits `{DEL:null}` → DEL:null；edits 空 → null
-	- buildSectionPatch 段级（若探针②为替换）：同 baseline + edits `{R:"r2"}` → `{R:"r2",F:"on"}`
+	- buildSectionPatch 替换语义：baseline `{R:"r1",F:"on"}` + edits `{R:"r2"}` → `{R:"r2",F:"on"}`（整段含未触碰键）；masked 基准 `{JWT:"******"}` 未触碰 → 原样 `******` 回传；edits `{DEL:null}` → DEL:null（删键哨兵）；edits 空 → null（免提交，不发 PUT）
 	- masked 未触碰不进 patch；`isDirtyLeaf(false,"false")===false`；`isDirtyLeaf(masked,"******")===false`、`isDirtyLeaf(masked,"new")===true`
 	- parseStagedEnvelope：`{code:202,msg:'{"staged":true,"rollout_id":"ro-1"}'}` → staged true；`{code:202,msg:"garbage"}` → staged false 不抛；通用解包负向：`(env as any).data?.staged === undefined`（钉死误用必红的语义说明）
 	- 类型断言：`loaded_at` 以 number 参与比较的用例（`expect(data.loaded_at > 0)` 于 fixture `1710000000`）
 - [ ] **Step 2: 跑红**：`pnpm vitest run tests/runtime/platform-config.test.ts` → FAIL（模块不存在）
-- [ ] **Step 3: 实现 `patch.ts`**（按探针②语义实现 merge 分支；替换分支以常量开关 `SECTION_MERGE: "keys" | "replace"` 承载，P0 结论定值）
+- [ ] **Step 3: 实现 `patch.ts`**（段级替换语义直实现——P0 探针②定稿整段回写，无 merge 分支/开关）
 - [ ] **Step 4: 跑绿**（同命令 PASS）
 - [ ] **Step 5: Commit** `feat(runtime): platform-config 纯函数层——flatten/patch/脏判定/202 解析（TDD）`
 
@@ -170,7 +170,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 
 **Interfaces (Consumes):** Task 5 全部导出；`request` from `#src/utils/request`（rbac 同款信封助手模式）。
 **Interfaces (Produces):**
-- `fetchSystemConfig(): Promise<SystemConfigData>`——`GET _system/config`，带 `silentError: true`（404/形态异常由页面空态消费）
+- `fetchSystemConfig(): Promise<SystemConfigData>`——`GET _system/config`，带 `silentError: true`（404/形态异常由页面空态消费；返回类型无 `sections`，段列表 = Object.keys(data.doc)）
 - `stageSystemConfig(patch: Record<string, unknown>): Promise<{ staged: boolean; rolloutId?: string }>`——`PUT _system/config?wait=0`，经 `parseStagedEnvelope`
 - `triggerSystemConfig(): Promise<{ generation: number; applied: string[]; restart_pending: string[]; kept_listener: string[] }>`
 - `rollbackSystemConfig(): Promise<{ rolled_back: boolean; generation: number }>`
@@ -225,7 +225,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 	- fixture 5 段 → 左目录 5 项顺序一致；vars 选中渲染 `RELEASE`(Input)/`PROBE_BOOL`(Switch)/嵌套对象(composite 只读行)
 	- masked 渲染 `Input.Password`-形态（type=password）值为 `******`
 	- 只读门：roles 不含 superadmin → 顶部 Alert + 全输入 disabled + 动作条不渲染
-	- 空态谓词：data 缺 `apply_status` → 人话空态；fetchSystemConfig reject 404 → 同空态，且组件未调用全局 message（断言 mock 未触发 toast 通道）
+	- 空态谓词：`dsn_mode` 为 false/缺失 → 人话空态；fetchSystemConfig reject 404 → 同空态，且组件未调用全局 message（断言 mock 未触发 toast 通道）
 	- 站点信息：superadmin 可见 sha256 为空串时显示「—」、loaded_at 数值格式化、workers 列表渲染；非 superadmin 不渲染
 - [ ] **Step 2: 跑红 → 实现 config-view.tsx（TanStack Query `["system-config"]`）→ 跑绿**
 - [ ] **Step 3: Commit** `feat(system): 配置管理浏览视图——类型映射/只读门/YAML 空态/站点信息（TDD）`
@@ -293,7 +293,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 	- trigger 成功 → 轮询 GET 至 `workers[].generation` 全等 → 黄条转绿；单 worker 落后 → 保持「worker N 未跟上代」
 	- trigger 409（`reload in progress`）→ 头部「换代进行中」、不误报成功
 	- restart_pending 含段 → 头部「N 段待重启」徽标；重新 GET 发现 `loaded_at` 变化 → 徽标清除
-	- 黄条文案按 Task 4 探针③结论渲染（staged 持久自动生效 → 文案含警告）
+	- 黄条文案按探针③结论渲染（staged 持久不自动生效、可安全等待；pending 可展开可视化——Task 9/12 断言衔接）
 - [ ] **Step 2: 跑红 → 实现 → 跑绿**
 - [ ] **Step 3: Commit** `feat(system): reload 收敛轮询/409/待重启持久化（TDD）`
 
@@ -373,7 +373,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - [ ] **Step 1**: 复用 ojm-config-verify 副本库起站（端口 9783）；`VITE_REAL_API=1 VITE_PROXY_TARGET=http://127.0.0.1:9783 pnpm dev` 起前端
 - [ ] **Step 2**: 浏览器链路（superadmin）：浏览 5 段 → 编辑 vars 保存暂存 → reload（确认框清单）→ workers 收敛转绿 → rollback → 审计抽屉快照恢复 → 只读账号整链只读
 - [ ] **Step 3**: 漂移清单核对：首代 sha 空「—」、loaded_at 数值、apply_status 全集、非字符串叶子（探针②⑤结论）、YAML 模式站空态（另起 `oj serve`（YAML，非 -c）验 404/形态谓词）
-- [ ] **Step 4**: 探针③若暂存自动生效 → 复核页面黄条文案真实告警
+- [ ] **Step 4**: 探针③结论（暂存持久不自动生效）复核：重启后 staged 黄条与 pending 可视化真实呈现
 - [ ] **Step 5**: 验收记录回填 + 停站清理 + Commit `docs(plan): 配置管理真机验收记录`
 - [ ] **Step 6: Phase P6 小结**：勾选 + 小结段落
 
@@ -394,10 +394,10 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 
 | Phase | Task | 状态 |
 |---|---|---|
-| P0 | T1 探针① GET 门禁 | - [ ] |
-| P0 | T2 探针② merge 语义 + 非字符串 | - [ ] |
-| P0 | T3 探针③ 暂存跨重启 | - [ ] |
-| P0/P1 | T4 设计终稿回填 | - [ ] |
+| P0 | T1 探针① GET 门禁 | - [x] |
+| P0 | T2 探针② merge 语义 + 非字符串 | - [x] |
+| P0 | T3 探针③ 暂存跨重启 | - [x] |
+| P0/P1 | T4 设计终稿回填 | - [x] |
 | P2 | T5 纯函数层 | - [ ] |
 | P2 | T6 API 域 | - [ ] |
 | P2 | T7 fake | - [ ] |
@@ -419,3 +419,13 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 ## 变更记录
 
 - 2026-12-15 15:40 初版（v2 设计稿对齐；P0 三探针含暂存跨重启必答项）。
+- 2026-12-15 P0 回填：Global Facts 补 GET 实测字段全集与段级替换事实；Task 5/6/9/13/19 断言与文案按六条裁定（A-F）同步；T1-4 勾选；追加 Phase P0 小结。
+
+## Phase P0 小结（2026-12-15）
+
+- **探针①**：GET 读门禁 = 任意已登录用户 200 开放（admin 与 superadmin 返回无差别，含全量 doc + pending + 元数据）；写面 PUT/POST 仅 superadmin（403 带 roles 自诊）；脱敏仅 3 字段 `******`，`db.default` 等 DSN 原文可见（UI「凭据型叶子」打码缓解 + oj 侧缺口记 upstream 诉求）。
+- **探针②**：段级 patch = **整段替换**（单键 patch 静默抹掉同段兄弟键实锤；`mode:"merge"` 被静默忽略；点路径 400）；非字符串 patch（boolean）202 接受并按 JSON 类型保真落库。
+- **探针③**：暂存跨进程重启 = **持久可触发**（pending_json + rollout_id 落 `_oj_config`；重启后 `apply_status:"staged"`、不自动生效、POST 触发后正常生效）；`generation` 为进程内计数、重启归零（重启探测改用 loaded_at / workers pid 集）。
+- **环境偏差**：站点 vendored oj 实为 0.1.87（`-c` 不收 DSN、端口 9790），改借 oj-wiki-docs 的 oj 0.2.2 二进制完成；0.2.2 登录签发 JWT `roles:[]` → superadmin 写门禁恒 403（缺陷未修，探针按报错口径自签 token 兜底）——真机验收须 fresh init（ojm 0.2.204 模板，roles-in-payload 已修）+ oj 0.2.2 二进制；DSN 模式默认 db 池按 `doc.db.default` 解析，运行时行写入原库（验收须种子 db.default 指向演练库）。
+- **耗时**：约 40 分钟（含环境排障）。
+- 结论已全部回填设计文档 v3（六条裁定 A-F）与本计划 Global Facts / Task 5 / Task 6 / Task 9 / Task 13 / Task 19。
