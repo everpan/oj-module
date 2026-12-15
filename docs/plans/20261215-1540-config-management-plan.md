@@ -1,0 +1,421 @@
+# 配置管理（oj 框架配置）实施计划（2026-12-15 15:40）
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 在 `web/system` 新增「配置管理」页，管理 oj 框架配置表（`_system/config` CRUD），含暂存→reload 换代、审计与快照恢复。
+
+**Architecture:** runtime 新 API 域封装 `_system/config` 信封（202 形变专用解析）；页面为 VS Code 风格单段切换表单 + 动作条状态矩阵；模板平台新增 `sys_config_audit` 审计域（页面写动作落审计 + doc 快照，快照恢复走整份脱敏 doc 回写）。
+
+**Tech Stack:** React 19 + AntD 6 + TanStack Query + ky；模板后端 oj（handler = `api/system/<域>/api.ts`）；vitest（根 `tests/` + templates 测试根）。
+
+**Spec:** `docs/prd/20261215-1527-config-management-design.md`（v2）——本计划从该文档出发，BDD 用例在其 §8。
+
+## Global Constraints
+
+- 分支 `feat/config-management`（自 `feat/ojm` 切出），完成后并入 `feat/ojm` 并删除
+- 代码风格：Tab 缩进、双引号、分号；ESLint（@antfu）过 `pnpm lint`；`pnpm typecheck` 0 error
+- commitlint conventional；subject CJK 开头（大写英文开头会被拒）；禁 Co-Authored-By
+- 信封与错误契约以 §7.9 真机形状为准（plan §Global Facts）；`loaded_at` 是**数值** epoch 秒
+- fake：`basename: "/api"`（fake url 写 `/system/config` 形式即匹配 `/api/system/config`）；`_oj_config` 段集恒 5 段（server/db/vars/auth/tenant），**严禁编造 platform/fs**
+- 页面 patch 构建：脱敏项（`******`）未触碰不进 patch；类型按基准值保真（boolean/number 原生类型）
+- 审计写入权限 superadmin；页面在写动作成功后调审计记录（页面侧留痕限制已在设计 §6.4 声明）
+
+## Global Facts（实现者必读的契约形状）
+
+- `GET /api/_system/config` → `{code:0, data:{doc, sections, generation, sha256, apply_status, workers, config_path, loaded_at}}`
+- `PUT /api/_system/config?wait=0` body `{"patch":{段:值|null}}` → **`{code:202, msg:"{\"staged\":true,\"rollout_id\":\"ro-…\"}"}`**（data 缺位）
+- `POST /api/_system/config`（空 body）→ `{code:0, data:{generation, applied, restart_pending, kept_listener, unchanged?}}`
+- `POST /api/_system/config?rollback=1` → `{code:0, data:{rolled_back:true, generation}}`；`?revert=1` → `{code:0, data:{…}}`
+- `PUT /api/_system/config` body 完整脱敏 doc → `{code:0, data:{unchanged?…}}`（`******` 自动还原）
+- 错误：匿名 401 / 非 superadmin 写 403 / body 400 / YAML 模式 PUT 409 / 无上一代 409 / 并发触发 409 `reload in progress`
+- 全局错误管线：`options.silentError: true` 免全局 toast（error-response.ts）；写动作 400/409 全局已 toast，页面不重复弹
+
+## Review Focus（最可能咬人的输入类 → 已钉进任务的测试）
+
+1. 脱敏项被 `******` 字面回写覆盖真值 → Task 5 `buildSectionPatch` 跳过未触碰脱敏叶的断言
+2. 202 暂存成功被通用信封解包吞成 undefined → Task 5 `parseStagedEnvelope` 负向用例（误用通用解包必红）
+3. 类型漂移：`false` vs `"false"` 误判脏 → Task 5 `isDirtyLeaf` 类型感知断言
+4. fake 段集编造 platform/fs 与真机从第一天漂移 → Task 7 fake fixture 断言 sections 恒 5 段
+5. `loaded_at` 按字符串解析（v0.1.127 起为数值）→ Task 5 类型与断言钉死为 number
+6. YAML 站点 GET 404 触发全局 toast + 空态双报 → Task 6 `fetchSystemConfig` 带 `silentError:true` 断言
+
+---
+
+# Phase P0：真机双探针 + 暂存跨重启（动工闸门）
+
+**探针现场复用**：`/Users/ever/git/only-js/ojm-config-verify`（§7.9 演练 DSN 站点，vendored oj ≥0.2.2，`db.sqlite` + `bin/`）。所有探针在**副本库**上执行，不动原库。默认账号：`superadmin/aA123456`；非 superadmin 用 `admin/aA123456`（D12 账号名=角色名；若登录失败查 `_platform/seed.sql` 默认口令）。serve 端口用 **9783**（避开 9781/9778 常用位）。
+
+### Task 1: 探针① GET 读门禁（非 superadmin token）
+
+**Files:** 无代码产出；结论回填 Task 4。
+
+- [ ] **Step 1: 备副本并起站**
+
+```bash
+cd /Users/ever/git/only-js/ojm-config-verify
+cp db.sqlite probe-tmp.sqlite
+OJ_PLUGINS_DIR="$PWD/bin/plugins" ./bin/oj serve -c "sqlite://probe-tmp.sqlite" --module-root src -b /api --console-log
+```
+
+后台运行；就绪判定：`GET /api/_system/health` 200。
+
+- [ ] **Step 2: 取双 token**
+
+```bash
+curl -s -X POST http://127.0.0.1:9783/api/auth/login -H 'content-type: application/json' \
+  -d '{"username":"superadmin","password":"aA123456","tenant":"default"}'   # → T_SUPER
+curl -s -X POST http://127.0.0.1:9783/api/auth/login -H 'content-type: application/json' \
+  -d '{"username":"admin","password":"aA123456","tenant":"default"}'        # → T_ADMIN（roles 无 superadmin）
+```
+
+- [ ] **Step 3: 非超管 GET 探针**
+
+```bash
+curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_ADMIN"
+curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_ADMIN" | head -c 400
+```
+
+记录：状态码；200 时 `data.config_path` 是否含 DSN 明文（带密码与否）。
+
+- [ ] **Step 4: 停站清理**（kill serve 进程，`rm probe-tmp.sqlite`）
+
+- [ ] **Step 5: 结论记录**：`GET 门禁 = 200开放 / 403收紧`；config_path 脱敏口径。写入 Task 4。
+
+### Task 2: 探针② 段级 patch merge/replace 语义 + 非字符串容忍度
+
+- [ ] **Step 1: 起站（同 Task 1 Step 1，端口 9783）**
+- [ ] **Step 2: 记录基线**：`GET _system/config`（superadmin token），抄下 `doc.vars` 全部键与 `data.generation`
+- [ ] **Step 3: 单键 patch 暂存并触发**
+
+```bash
+curl -s -X PUT 'http://127.0.0.1:9783/api/_system/config?wait=0' -H 'content-type: application/json' \
+  -H "authorization: Bearer $T_SUPER" -d '{"patch":{"vars":{"PROBE_MERGE":"v1"}}}'
+curl -s -X POST http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SUPER"
+```
+
+- [ ] **Step 4: 再单键 patch 验兄弟键存活**
+
+```bash
+curl -s -X PUT 'http://127.0.0.1:9783/api/_system/config?wait=0' -H 'content-type: application/json' \
+  -H "authorization: Bearer $T_SUPER" -d '{"patch":{"vars":{"PROBE_MERGE2":"v2"}}}'
+curl -s -X POST http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SUPER"
+curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SUPER" | grep -o 'PROBE_MERGE'
+```
+
+判定：`PROBE_MERGE` 仍在 = **键级 merge**；消失 = **段级替换**。
+
+- [ ] **Step 5: 非字符串 patch 容忍度**：`PUT ?wait=0 {"patch":{"vars":{"PROBE_BOOL":false}}}` → 记录 202 还是 400 及文案
+- [ ] **Step 6: 停站清理（含 `rm probe-tmp.sqlite`）**
+- [ ] **Step 7: 结论记录**：merge/replace + 非字符串容忍度 → 写入 Task 4。
+
+### Task 3: 探针③ 暂存跨进程重启生命周期（运维必答项）
+
+- [ ] **Step 1: 起站（同上）**
+- [ ] **Step 2: 暂存不触发**：`PUT ?wait=0 {"patch":{"vars":{"PROBE_STAGED":"s1"}}}` → 记 202 + `rollout_id`；GET `apply_status=staged`
+- [ ] **Step 3: kill serve → 重新起站（同库）**
+- [ ] **Step 4: 重启后 GET**：`apply_status` 与 `doc.vars.PROBE_STAGED` 是否还在；若在，POST 触发一次观察是否自动/仍可生效
+- [ ] **Step 5: 停站清理 + 结论记录**（三种可能：暂存持久可触发 / 暂存持久自动生效 / 暂存丢失）→ 写入 Task 4
+
+### Task 4: P0 小结 + 设计文档终稿回填（Phase P1）
+
+**Files:**
+- Modify: `docs/prd/20261215-1527-config-management-design.md`（§3 权限表分支、§5 合并语义段、§7 数据表、§9 暂存跨重启行、§11 变更记录）
+
+- [ ] **Step 1: 按探针结论翻转设计文档的条件分支**
+	- 探针① 200 → §3 维持 admin 只读；403 → §3 收窄 superadmin-only，并记入 entry.ts 路由 `roles` 相应取值（Task 10 依据此行）
+	- 探针② 键级 merge → §5/§7 维持按键级 patch；段级替换 → §7 patch 构建改「整段回写」分支，Task 5 `buildSectionPatch` 语义同步改
+	- 探针③ 结论 → §9「暂存跨重启」行从「未知」改为实证结论，黄条文案（Task 13）按结论定稿
+	- 探针② 非字符串容忍度 → §4.1 注记（oj 拒收则 Switch/InputNumber 降级字符串语义）
+- [ ] **Step 2: 变更记录追加 P0 三探针结果与日期**
+- [ ] **Step 3: 提交** `docs(prd): 配置管理设计终稿——P0 三探针结论回填`
+- [ ] **Step 4: Phase P0 小结**：在本计划「任务状态」表勾选 P0 四任务，追加小结段落（关键过程/耗时）
+
+---
+
+# Phase P2：runtime API 域 + fake（TDD）
+
+### Task 5: 纯函数层（flatten/patch 构建/脏判定/202 解析）——先测后码
+
+**Files:**
+- Create: `packages/runtime/src/api/platform-config/patch.ts`
+- Test: `tests/runtime/platform-config.test.ts`
+
+**Interfaces (Produces):**
+- `type LeafKind = "string" | "boolean" | "number" | "masked" | "composite"`
+- `interface FlatLeaf { path: string; value: unknown; kind: LeafKind }`（path 为点分路径；`value === "******"` 判 masked）
+- `flattenLeaves(sectionDoc: unknown, prefix?: string): FlatLeaf[]`——object/array 整体记为 `composite` 叶（不递归展开，只读+CLI 指引）
+- `buildSectionPatch(sectionDoc: unknown, edits: Record<string, unknown>): Record<string, unknown> | null`——按 P0 探针②语义（键级 merge：只含 edits 键，值 `null` 表示删键；段级替换：整段深合并后全量返回）；无有效 edit 返回 `null`
+- `isDirtyLeaf(leaf: FlatLeaf, edited: unknown): boolean`——类型感知相等（`false !== "false"`；masked 项 `edited === "******"` 判未改）
+- `parseStagedEnvelope(env: { code: number; msg?: string; data?: unknown }): { staged: boolean; rolloutId?: string }`——code 202 时解析 `msg` JSON 字符串；data 缺位不抛
+- `type SystemConfigData = { doc: Record<string, unknown>; sections: string[]; generation: number; sha256: string; apply_status: string; workers: Array<{ worker_index: number; pid: number; generation: number }>; config_path: string; loaded_at: number }`（**loaded_at: number**）
+
+- [ ] **Step 1: 写失败测试**（`tests/runtime/platform-config.test.ts`，BDD 注释对齐设计 §8 数据表）：
+	- flatten：`{a:{b:"x"},c:false,d:1,e:[1,2],f:"******"}` → 5 叶且 kind 正确、`loaded_at` 相关无
+	- buildSectionPatch 键级：baseline `{R:"r1",F:"on"}` + edits `{R:"r2"}` → `{"R":"r2"}`（F 不在）；edits `{DEL:null}` → DEL:null；edits 空 → null
+	- buildSectionPatch 段级（若探针②为替换）：同 baseline + edits `{R:"r2"}` → `{R:"r2",F:"on"}`
+	- masked 未触碰不进 patch；`isDirtyLeaf(false,"false")===false`；`isDirtyLeaf(masked,"******")===false`、`isDirtyLeaf(masked,"new")===true`
+	- parseStagedEnvelope：`{code:202,msg:'{"staged":true,"rollout_id":"ro-1"}'}` → staged true；`{code:202,msg:"garbage"}` → staged false 不抛；通用解包负向：`(env as any).data?.staged === undefined`（钉死误用必红的语义说明）
+	- 类型断言：`loaded_at` 以 number 参与比较的用例（`expect(data.loaded_at > 0)` 于 fixture `1710000000`）
+- [ ] **Step 2: 跑红**：`pnpm vitest run tests/runtime/platform-config.test.ts` → FAIL（模块不存在）
+- [ ] **Step 3: 实现 `patch.ts`**（按探针②语义实现 merge 分支；替换分支以常量开关 `SECTION_MERGE: "keys" | "replace"` 承载，P0 结论定值）
+- [ ] **Step 4: 跑绿**（同命令 PASS）
+- [ ] **Step 5: Commit** `feat(runtime): platform-config 纯函数层——flatten/patch/脏判定/202 解析（TDD）`
+
+### Task 6: API 域封装（信封 + silentError + 专用 putStage）
+
+**Files:**
+- Create: `packages/runtime/src/api/platform-config/index.ts`
+- Modify: `packages/runtime/src/index.ts`（re-export，同 `api/rbac` 方式）
+- Test: `tests/runtime/platform-config-api.test.ts`
+
+**Interfaces (Consumes):** Task 5 全部导出；`request` from `#src/utils/request`（rbac 同款信封助手模式）。
+**Interfaces (Produces):**
+- `fetchSystemConfig(): Promise<SystemConfigData>`——`GET _system/config`，带 `silentError: true`（404/形态异常由页面空态消费）
+- `stageSystemConfig(patch: Record<string, unknown>): Promise<{ staged: boolean; rolloutId?: string }>`——`PUT _system/config?wait=0`，经 `parseStagedEnvelope`
+- `triggerSystemConfig(): Promise<{ generation: number; applied: string[]; restart_pending: string[]; kept_listener: string[] }>`
+- `rollbackSystemConfig(): Promise<{ rolled_back: boolean; generation: number }>`
+- `revertSystemConfig(): Promise<unknown>`
+- `rewriteSystemConfigDoc(doc: unknown): Promise<unknown>`——整份脱敏 doc PUT（快照恢复）
+
+- [ ] **Step 1: 写失败测试**：mock `#src/utils/request` 的 get/put/post，断言：URL（含 `?wait=0`）、silentError 传递、202 经 parseStagedEnvelope、写动词不传 silentError（全局 toast 接管 400/409）
+- [ ] **Step 2: 跑红**：`pnpm vitest run tests/runtime/platform-config-api.test.ts`
+- [ ] **Step 3: 实现**（rbac 同款 `get/put/post` 助手 + putStage 专用路径；不复用通用 `put<T>` 于 202）
+- [ ] **Step 4: 跑绿 + `pnpm typecheck`**
+- [ ] **Step 5: Commit** `feat(runtime): _system/config API 域——putStage 202 专用解析与 silentError 探测（TDD）`
+
+### Task 7: fake 状态机（dev 常态可开发）
+
+**Files:**
+- Create: `fake/platform-config.fake.ts`
+- Modify: `fake/README.md`（文件表加一行）
+
+**Interfaces (Consumes):** §Global Facts 形状；`ojOk` from `fake/utils.ts`。
+- [ ] **Step 1: 实现内存态状态机**：初始 doc = 5 段样例（server/db/vars/auth/tenant；auth 含 `jwt_secret: "******"` 样例、tenant 含 `require_signed_claim: false`）；`apply_status` idle/staged；staged patch 槽 + generation 计数 + 上一代 doc 栈（rollback）；revert 清槽；整份 PUT 支持 masked 还原语义（`******` 键跳过）；restart_pending 返回 `["vars"]`（对齐 §7.9 实锤）；audit 内存数组（供 `/system/config-audit` fake，Task 17 复用）
+- [ ] **Step 2: 路由**（basename /api 已配，url 写相对）：`/_system/config` GET/PUT/POST/DELETE（DELETE 不实现 → 405 文案「页面不含删段能力」）；`/system/config-audit` GET/POST
+- [ ] **Step 3: 自检**：文件内 fixture 断言 `Object.keys(doc)` 恒 5 段（Review Focus #4）
+- [ ] **Step 4: Commit** `feat(fake): platform-config 状态机 mock——暂存/换代/回滚/审计`
+- [ ] **Step 5: Phase P2 小结**：勾选任务表 + 小结段落
+
+---
+
+# Phase P3：页面骨架与浏览（TDD）
+
+### Task 8: 路由 + 菜单 + i18n 骨架
+
+**Files:**
+- Modify: `web/system/entry.ts`（`/system/config` 子路由；`roles` 按 Task 4 结论取 `["admin"]` 或 `["superadmin"]`；icon 用 `ControlOutlined`）
+- Create: `web/system/pages/config/index.tsx`（先渲染空壳 BasicContent + 页头占位）
+- Modify: `web/system/locales/zh-CN.json`、`en-US.json`（`menu.config` + `config.*` 命名空间首批键）
+- Modify: `fake/async-routes.fake.ts` 或 `fake/system.fake.ts`（菜单树加 config 项，name `system:menu.config`，对齐 settings 项写法）
+
+**Interfaces (Produces):** 页面默认导出 `ConfigPage`；i18n 键 `system:menu.config`、`system:config.title`。
+- [ ] **Step 1**: 写失败测试 `tests/module/config-entry.test.ts`：entry 路由含 `/system/config` 子路由、handle.title === "system:menu.config"；locales 两份 JSON 的 `menu.config` 键同时存在（复用 `tests/module/module-i18n-consistency.test.ts` 的既有跑法会顺带覆盖）
+- [ ] **Step 2: 跑红 → 实现 → 跑绿**
+- [ ] **Step 3: Commit** `feat(system): 配置管理路由与 i18n 骨架`
+
+### Task 9: GET 浏览视图（类型映射 / 只读门 / 空态 / 站点信息）
+
+**Files:**
+- Modify: `web/system/pages/config/index.tsx`
+- Create: `web/system/pages/config/config-view.tsx`（左 Menu + 右表单 + 头部徽标 + 站点信息折叠区）
+- Test: `tests/module/config-view.test.tsx`
+
+**Interfaces (Consumes):** Task 5 `flattenLeaves`/`SystemConfigData`；Task 6 `fetchSystemConfig`；`useUserStore(s => s.roles)`。
+- [ ] **Step 1: 写失败测试**（mock `@oj-module/runtime` 的 fetchSystemConfig）：
+	- fixture 5 段 → 左目录 5 项顺序一致；vars 选中渲染 `RELEASE`(Input)/`PROBE_BOOL`(Switch)/嵌套对象(composite 只读行)
+	- masked 渲染 `Input.Password`-形态（type=password）值为 `******`
+	- 只读门：roles 不含 superadmin → 顶部 Alert + 全输入 disabled + 动作条不渲染
+	- 空态谓词：data 缺 `apply_status` → 人话空态；fetchSystemConfig reject 404 → 同空态，且组件未调用全局 message（断言 mock 未触发 toast 通道）
+	- 站点信息：superadmin 可见 sha256 为空串时显示「—」、loaded_at 数值格式化、workers 列表渲染；非 superadmin 不渲染
+- [ ] **Step 2: 跑红 → 实现 config-view.tsx（TanStack Query `["system-config"]`）→ 跑绿**
+- [ ] **Step 3: Commit** `feat(system): 配置管理浏览视图——类型映射/只读门/YAML 空态/站点信息（TDD）`
+
+### Task 10: 搜索与「只看已修改」
+
+**Files:**
+- Modify: `web/system/pages/config/config-view.tsx`
+- Test: `tests/module/config-filter.test.tsx`
+
+**Interfaces (Produces):** `filterLeaves(leaves: FlatLeaf[], query: string): FlatLeaf[]`（key 路径 + 非脱敏值匹配，大小写不敏感）——放 `patch.ts` 同域或 config-view 内导出，测试直接 import。
+- [ ] **Step 1: 写失败测试**：query 命中子串高亮段落、脱敏值不作为匹配源、无命中空态文案
+- [ ] **Step 2: 跑红 → 实现 → 跑绿**
+- [ ] **Step 3: Commit** `feat(system): 配置搜索与只看已修改筛选`
+
+> Phase P3 到此收束。
+
+- [ ] **Step 4: Phase P3 小结**：勾选任务状态表 + 在本文件追加小结段落（关键过程/耗时）
+
+---
+
+# Phase P4：编辑 / 暂存 / reload / 回滚（TDD）
+
+### Task 11: 编辑态与状态矩阵（脏标 / 还原 / vars 增删键 / 保存暂存）
+
+**Files:**
+- Modify: `web/system/pages/config/config-view.tsx`、`index.tsx`
+- Test: `tests/module/config-editing.test.tsx`
+
+**Interfaces (Consumes):** Task 5 `isDirtyLeaf`/`buildSectionPatch`；Task 6 `stageSystemConfig`。
+**Interfaces (Produces):** 页面态机 `useConfigEditor`（config-view 内导出的 hook）：`{ edits: Record<string, unknown>, setEdit(path, v), restore(path), sectionDirtyCount, isLocalDirty }`。
+- [ ] **Step 1: 写失败测试**：
+	- setEdit → 项级「已修改」蓝条 + 段徽标计数；restore → 回基准且 edits 剔除
+	- 保存暂存：本地脏启用 → 调 stageSystemConfig（断言 patch 内容按 buildSectionPatch）→ 成功后 `isLocalDirty=false`、黄条「已暂存」
+	- vars 段「添加键」→ 新 string 键进 edits；「删键」→ `null` 进 edits；两者均可还原
+	- 撤销暂存按钮仅在 `apply_status==="staged"` 启用（只读门下的禁用已由 Task 9 覆盖）
+- [ ] **Step 2: 跑红 → 实现 → 跑绿**
+- [ ] **Step 3: Commit** `feat(system): 配置编辑态——脏标/还原/vars 增删键/保存暂存（TDD）`
+
+### Task 12: 确认矩阵 + 并发复核
+
+**Files:**
+- Modify: `web/system/pages/config/config-view.tsx`
+- Create: `web/system/pages/config/confirm-flows.tsx`
+- Test: `tests/module/config-confirm.test.tsx`
+
+**Interfaces (Consumes):** Task 6 全部写动词；Task 11 `useConfigEditor`。
+**Interfaces (Produces):** `recheckMismatch(lastKnown: {generation:number;apply_status:string}, fresh: 同形): boolean`（patch.ts 同域导出）；`confirmReload(ctx)` / `confirmDangerStage(section)` / `confirmRollback()` / `confirmRevert()` / `confirmRestore(snapshot)`（经 `App.useApp().modal`）。
+- [ ] **Step 1: 写失败测试**：
+	- reload：本地脏 → 确认框清单含未暂存键；确认 → 先 stage 再 trigger（断言调用序）；取消 → 零网络调用
+	- 危险段（db/auth/server/tenant）保存暂存 → 输入段名错误不发 PUT、正确发
+	- 复核：`recheckMismatch({gen:1,staged:"idle"},{gen:2,staged:"idle"})` true；PUT/trigger 前 mismatch → 弹确认且取消不发请求
+	- rollback/revert 确认文案要素（模拟 modal.confirm 断言 content 含关键词「supervisor」「本地编辑」）
+- [ ] **Step 2: 跑红 → 实现 → 跑绿**
+- [ ] **Step 3: Commit** `feat(system): 配置确认矩阵与并发二元组复核（TDD）`
+
+### Task 13: reload 收敛轮询 / 409 / restart_pending 持久化 / 暂存跨重启文案
+
+**Files:**
+- Modify: `web/system/pages/config/config-view.tsx`
+- Test: `tests/module/config-reload.test.tsx`
+
+**Interfaces (Consumes):** Task 6 `triggerSystemConfig`/`fetchSystemConfig`；Task 12 confirmReload。
+- [ ] **Step 1: 写失败测试**（vi.useFakeTimers）：
+	- trigger 成功 → 轮询 GET 至 `workers[].generation` 全等 → 黄条转绿；单 worker 落后 → 保持「worker N 未跟上代」
+	- trigger 409（`reload in progress`）→ 头部「换代进行中」、不误报成功
+	- restart_pending 含段 → 头部「N 段待重启」徽标；重新 GET 发现 `loaded_at` 变化 → 徽标清除
+	- 黄条文案按 Task 4 探针③结论渲染（staged 持久自动生效 → 文案含警告）
+- [ ] **Step 2: 跑红 → 实现 → 跑绿**
+- [ ] **Step 3: Commit** `feat(system): reload 收敛轮询/409/待重启持久化（TDD）`
+
+### Task 14: 离开守卫（路由 / 关 tab / 浏览器刷新）
+
+**Files:**
+- Modify: `web/system/pages/config/index.tsx`
+- Modify: `packages/runtime/src/layout/…/tabbar` 关闭动作处（以 useConfigEditor 的 dirty 态为源；hook 点在计划执行时按 tabs store 实际结构落——守卫函数放 `web/system/pages/config/leave-guard.ts`，tabbar 仅注入一个可选回调，不改 tabs store 形状）
+- Test: `tests/module/config-leave-guard.test.tsx`
+
+- [ ] **Step 1: 写失败测试**：本地脏 → `leave-guard.shouldBlock()` true；useBlocker 触发确认文案；无脏 → false 不拦
+- [ ] **Step 2: 跑红 → 实现（React Router `useBlocker` + `beforeunload`；tabbar 回调注入）→ 跑绿**
+- [ ] **Step 3: Commit** `feat(system): 配置页脏态离开守卫（TDD）`
+- [ ] **Step 4: Phase P4 小结**：勾选 + 小结段落
+
+---
+
+# Phase P5：审计域 + 抽屉 + 快照恢复 + i18n（TDD）
+
+### Task 15: 模板审计域（表迁移 + service + handler）
+
+**Files:**
+- Create: `packages/cli/templates/src/app/api/_platform/migrations/0012__config_audit.sql` + `.mysql.sql` + `.pg.sql`
+- Create: `packages/cli/templates/src/app/api/_platform/_shared/service/domain/config-audit.ts`
+- Create: `packages/cli/templates/src/app/api/system/config-audit/api.ts`
+- Modify: `_platform/seed.sql` + `seed.mysql.sql` + `seed.pg.sql`（`sys_menu` 加 config 行，name `system:menu.config`，对齐 settings 行）
+- Test: `packages/cli/templates/tests/config-audit.spec.ts`
+
+**Interfaces (Produces):**
+- 表 `sys_config_audit(id, username, action, generation, sha256_before, sha256_after, patch_keys, doc_snapshot, created_at)`
+- service：`recordConfigAudit(entry: { username; action; generation; sha256Before; sha256After; patchKeys: string[]; docSnapshot: unknown }, deps): Promise<void>`；`listConfigAudit({ page, size }, deps): Promise<{ rows: AuditRow[]; total: number }>`（deps 注入 dbo，仿 users domain 模式）
+- handler：`GET/POST /system/config-audit`（POST 校验 superadmin，仿 settings/obo-audit 守卫）
+
+- [ ] **Step 1: 写失败测试**（templates 测试根：`cd packages/cli/templates && pnpm exec vitest run tests/config-audit.spec.ts`；先跑既有套件确认跑法绿）：
+	- record → 表内一行、patch_keys JSON 序列化、doc_snapshot 全量
+	- list 分页 total 正确；非 superadmin 写拒绝（handler 层负向）
+- [ ] **Step 2: 跑红 → 实现（迁移三方言 + service + handler + seed 菜单行）→ 跑绿**
+- [ ] **Step 3: templates `typecheck` 过（`pnpm -C packages/cli/templates typecheck:api`）
+- [ ] **Step 4: Commit** `feat(templates): sys_config_audit 审计域——迁移/service/handler/菜单 seed（TDD）`
+
+### Task 16: runtime 审计 API + 页面审计抽屉 + 快照恢复
+
+**Files:**
+- Modify: `packages/runtime/src/api/platform-config/index.ts`（+`fetchConfigAuditList(page)`、`recordConfigAudit(entry)`）
+- Create: `web/system/pages/config/audit-drawer.tsx`
+- Modify: `web/system/pages/config/config-view.tsx`（写动作成功后调 recordConfigAudit——before 快照取当前 GET data.doc）
+- Test: `tests/module/config-audit-drawer.test.tsx`
+
+**Interfaces (Consumes):** Task 15 handler；Task 6 `rewriteSystemConfigDoc`。
+- [ ] **Step 1: 写失败测试**：抽屉渲染流水（username/action/键集/sha 前后）；「恢复此版本」→ 确认框 → 调 rewriteSystemConfigDoc(doc_snapshot) → 审计列表新增 restore 行（mock 断言）；reload/rollback/revert/stage 成功后 record 被调一次
+- [ ] **Step 2: 跑红 → 实现 → 跑绿**
+- [ ] **Step 3: Commit** `feat(system): 审计抽屉与快照恢复——写动作留痕（TDD）`
+
+### Task 17: i18n 补全与一致性
+
+**Files:**
+- Modify: `web/system/locales/zh-CN.json`、`en-US.json`
+
+- [ ] **Step 1**: 补齐全部 `system:config.*` 键双语（含危险键 ⓘ 说明、确认矩阵文案、审计抽屉、空态引导）
+- [ ] **Step 2**: `pnpm vitest run tests/module/module-i18n-consistency.test.ts` 绿
+- [ ] **Step 3: Commit** `feat(system): 配置管理 i18n 双语补全`
+- [ ] **Step 4: Phase P5 小结**：勾选 + 小结段落
+
+---
+
+# Phase P6：全量门禁 + 真机验收
+
+### Task 18: 静态门禁全绿
+
+- [ ] **Step 1**: `pnpm lint && pnpm typecheck && pnpm test && pnpm check:circular-deps` 全绿（模板侧 `pnpm -C packages/cli/templates typecheck:api` + templates vitest 一并）
+- [ ] **Step 2: 修复发现的问题**（如有，逐项 commit）
+- [ ] **Step 3: Commit**（若有修复）`fix: 配置管理静态门禁修复`
+
+### Task 19: §7.9 DSN 真机验收
+
+**Files:** 无代码（验收记录回填本计划 + 设计 §11 变更记录）
+- [ ] **Step 1**: 复用 ojm-config-verify 副本库起站（端口 9783）；`VITE_REAL_API=1 VITE_PROXY_TARGET=http://127.0.0.1:9783 pnpm dev` 起前端
+- [ ] **Step 2**: 浏览器链路（superadmin）：浏览 5 段 → 编辑 vars 保存暂存 → reload（确认框清单）→ workers 收敛转绿 → rollback → 审计抽屉快照恢复 → 只读账号整链只读
+- [ ] **Step 3**: 漂移清单核对：首代 sha 空「—」、loaded_at 数值、apply_status 全集、非字符串叶子（探针②⑤结论）、YAML 模式站空态（另起 `oj serve`（YAML，非 -c）验 404/形态谓词）
+- [ ] **Step 4**: 探针③若暂存自动生效 → 复核页面黄条文案真实告警
+- [ ] **Step 5**: 验收记录回填 + 停站清理 + Commit `docs(plan): 配置管理真机验收记录`
+- [ ] **Step 6: Phase P6 小结**：勾选 + 小结段落
+
+---
+
+# Phase P7：收尾并入
+
+### Task 20: 并入 feat/ojm
+
+- [ ] **Step 1**: `git checkout feat/ojm && git merge --no-ff feat/config-management`（冲突按 feat/ojm 优先）
+- [ ] **Step 2**: 合并后门禁复跑：`pnpm lint && pnpm typecheck && pnpm test`
+- [ ] **Step 3**: 删除特性分支 `git branch -d feat/config-management`
+- [ ] **Step 4**: 本计划收尾：任务状态全勾 + 总结段落（关键过程与耗时）+ Commit `docs(plan): 配置管理全阶段收尾总结`
+
+---
+
+## 任务状态表
+
+| Phase | Task | 状态 |
+|---|---|---|
+| P0 | T1 探针① GET 门禁 | - [ ] |
+| P0 | T2 探针② merge 语义 + 非字符串 | - [ ] |
+| P0 | T3 探针③ 暂存跨重启 | - [ ] |
+| P0/P1 | T4 设计终稿回填 | - [ ] |
+| P2 | T5 纯函数层 | - [ ] |
+| P2 | T6 API 域 | - [ ] |
+| P2 | T7 fake | - [ ] |
+| P3 | T8 路由+i18n 骨架 | - [ ] |
+| P3 | T9 浏览视图 | - [ ] |
+| P3 | T10 搜索/筛选 | - [ ] |
+| P3 | T10.5 P3 小结 | - [ ] |
+| P4 | T11 编辑态 | - [ ] |
+| P4 | T12 确认矩阵+复核 | - [ ] |
+| P4 | T13 reload 收敛 | - [ ] |
+| P4 | T14 离开守卫 | - [ ] |
+| P5 | T15 模板审计域 | - [ ] |
+| P5 | T16 抽屉+快照恢复 | - [ ] |
+| P5 | T17 i18n 补全 | - [ ] |
+| P6 | T18 静态门禁 | - [ ] |
+| P6 | T19 真机验收 | - [ ] |
+| P7 | T20 并入 feat/ojm | - [ ] |
+
+## 变更记录
+
+- 2026-12-15 15:40 初版（v2 设计稿对齐；P0 三探针含暂存跨重启必答项）。
