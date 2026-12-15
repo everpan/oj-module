@@ -115,6 +115,7 @@
 		"restoreTitle": "Confirm snapshot restore",
 		"restoreDesc": "The whole config will be rewritten to this version.",
 		"restoreMeta": "Operator: {{operator}} · Time: {{time}} · generation: {{generation}}",
+		"restoreMaskHint": "Note: secret/credential fields are stored masked (******) in snapshots; restoring a snapshot does not revert rotated secrets.",
 		"reloadTriggered": "reload triggered; waiting for rollout",
 		"reloadConverged": "Reload applied (all workers converged)",
 		"reloadInProgressTag": "Reload in progress",

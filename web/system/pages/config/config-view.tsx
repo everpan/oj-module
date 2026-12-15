@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import ConfigAuditDrawer from "./audit-drawer";
+import { maskAuditSnapshot } from "./audit-snapshot";
 import { DANGER_KEY_HINTS, filterLeaves, mergedLeaves } from "./config-filter";
 import { useConfigConfirms } from "./confirm-flows";
 import { useConfigLeaveGuard } from "./leave-guard";
@@ -460,8 +461,9 @@ export default function ConfigView() {
 				sha256Before,
 				sha256After: fresh?.sha256 ?? "",
 				patchKeys,
-				// 快照语义钉：暂存不改 committed doc，快照取「暂存后目标 doc」（before doc + 整段 patch 合并）
-				docSnapshot: { ...doc, ...patch },
+				// 快照语义钉：暂存不改 committed doc，快照取「暂存后目标 doc」（before doc + 整段 patch 合并）；
+				// 终审 F3：基线打码键/密钥名键落快照前脱敏，防明文输入进审计库
+				docSnapshot: maskAuditSnapshot(doc, { ...doc, ...patch }),
 			});
 		}
 		catch {

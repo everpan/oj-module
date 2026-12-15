@@ -147,6 +147,55 @@ async function openDrawer() {
 	await waitFor(() => expect(screen.getByText(zhCN.config.auditLimitNotice)).toBeTruthy());
 }
 
+// 终审 F3：审计快照脱敏——基线打码键（****** / 凭据 DSN）与密钥名键落快照前替换为 ******，
+// 普通键（如 vars.DRILL_PROBE）保留明文；恢复确认框补「恢复不回退已轮换密钥」提示
+describe("终审 F3：审计快照脱敏", () => {
+	it("maskAuditSnapshot Then 基线打码/凭据 DSN/密钥名 → ******；普通键明文；不突变入参", async () => {
+		const { maskAuditSnapshot } = await import("../../web/system/pages/config/audit-snapshot");
+		const base = {
+			auth: { jwt_secret: "******", token_ttl: "2h" },
+			db: { default: "postgres://u:p@h:5432/d" },
+			vars: { DRILL_PROBE: "v1" },
+		};
+		const next = {
+			auth: { jwt_secret: "new-plain-secret", token_ttl: "4h" },
+			db: { default: "mysql://u2:p2@h2:3306/d2" },
+			vars: { DRILL_PROBE: "v2" },
+			extra: { api_key: "ak-1", note: "" },
+		};
+		expect(maskAuditSnapshot(base, next)).toEqual({
+			auth: { jwt_secret: "******", token_ttl: "4h" },
+			db: { default: "******" },
+			vars: { DRILL_PROBE: "v2" },
+			extra: { api_key: "******", note: "" },
+		});
+		// 不突变入参：明文仍在调用方对象里（审计外的 patch 不得被改写）
+		expect(next.auth.jwt_secret).toBe("new-plain-secret");
+	});
+
+	it("编辑 jwt_secret 暂存 Then 审计快照脱敏（不含明文）；vars 普通键保留明文", async () => {
+		renderView();
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: /^vars/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("menuitem", { name: /^vars/ }));
+		fireEvent.change(await screen.findByDisplayValue("r1"), { target: { value: "r2" } });
+		// auth 段：masked 行整值替换（focus 全选打码形态）
+		fireEvent.click(screen.getByText("⚠ auth"));
+		fireEvent.change(await screen.findByDisplayValue("******"), { target: { value: "new-plain-secret" } });
+		await waitFor(() => expect(screen.getByText("2 项本地修改未暂存")).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.saveStage) }));
+		// 危险段确认：输入段名 auth 放行
+		await waitFor(() => expect(screen.getByPlaceholderText(zhCN.config.dangerStagePlaceholder)).toBeTruthy());
+		fireEvent.change(screen.getByPlaceholderText(zhCN.config.dangerStagePlaceholder), { target: { value: "auth" } });
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		const entry = vi.mocked(recordConfigAudit).mock.calls[0]?.[0] as { docSnapshot: Record<string, Record<string, unknown>> };
+		expect(entry.docSnapshot.auth.jwt_secret).toBe("******");
+		expect(JSON.stringify(entry.docSnapshot)).not.toContain("new-plain-secret");
+		expect(entry.docSnapshot.vars.RELEASE).toBe("r2");
+		expect(JSON.stringify(entry.docSnapshot)).toContain("\"r2\"");
+	});
+});
+
 describe("审计与快照抽屉（T16）", () => {
 	it("只读门：非 superadmin 不渲染「审计与快照」入口", async () => {
 		useUserStore.setState({ roles: ["admin"] } as never);

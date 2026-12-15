@@ -115,6 +115,7 @@
 		"restoreTitle": "快照恢复确认",
 		"restoreDesc": "将以整份配置回写为该版本。",
 		"restoreMeta": "操作者：{{operator}} · 时间：{{time}} · generation：{{generation}}",
+		"restoreMaskHint": "注意：密钥/凭据类字段在快照中为脱敏值（******），恢复快照不会回退已轮换的密钥。",
 		"reloadTriggered": "reload 已触发，等待生效",
 		"reloadConverged": "reload 已生效（全部 worker 已跟上新代际）",
 		"reloadInProgressTag": "换代进行中",

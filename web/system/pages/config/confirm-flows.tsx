@@ -149,6 +149,8 @@ export function useConfigConfirms(): {
 			<div className="flex flex-col text-sm">
 				<div>{c("restoreDesc")}</div>
 				<div>{meta}</div>
+				{/* 终审 F3：快照脱敏语义明示——密钥在快照中为 ******，恢复不会回退已轮换密钥 */}
+				<div>{c("restoreMaskHint")}</div>
 			</div>
 		) });
 	};

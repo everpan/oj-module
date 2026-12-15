@@ -293,4 +293,13 @@ describe("confirmRestore 快照恢复占位（T16 接数据）", () => {
 		fireEvent.click(cancelBtn());
 		await waitFor(() => expect(confirmed).toBe(false));
 	});
+
+	it("终审 F3：确认框补脱敏提示行 Then 快照脱敏语义明示（恢复不回退已轮换密钥）", async () => {
+		const { result } = renderHook(() => useConfigConfirms(), { wrapper: HookWrapper });
+		act(() => {
+			void result.current.confirmRestore({ operator: "alice", time: 1700604800000, generation: 7 });
+		});
+		await waitFor(() => expect(modalTitle(zhCN.config.restoreTitle)).toBeTruthy());
+		expect(screen.getByText(zhCN.config.restoreMaskHint)).toBeTruthy();
+	});
 });
