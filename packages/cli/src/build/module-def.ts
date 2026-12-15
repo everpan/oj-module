@@ -76,6 +76,17 @@ export const fetchRbacContactDetail = _fn;
 export const fetchLoginMethods = _fn;
 export const fetchChangePassword = _fn;
 export const fetchLdapLogin = _fn;
+// 配置管理（api/platform-config + patch 纯函数层）
+export const fetchSystemConfig = _fn;
+export const stageSystemConfig = _fn;
+export const triggerSystemConfig = _fn;
+export const rollbackSystemConfig = _fn;
+export const revertSystemConfig = _fn;
+export const rewriteSystemConfigDoc = _fn;
+export const flattenLeaves = _fn;
+export const buildSectionPatch = _fn;
+export const isDirtyLeaf = _fn;
+export const parseStagedEnvelope = _fn;
 // 方案路由归并（P1-14/R21 读端点 + 分组纯函数）
 export const fetchSolutionRoutes = _fn;
 export const roleLabel = _fn;
