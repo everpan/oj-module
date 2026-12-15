@@ -2,14 +2,15 @@
 // 左段目录 + 右单段表单。GET 走 silentError（API 层）：404 / dsn_mode 缺失或 false
 // → YAML 人话空态，403 → 错误态透传服务端 msg；本组件不再触发全局 toast（防双报）。
 // superadmin 受控编辑（§4.1 类型映射 / 单项还原 / vars 增删键）；动作条按 §4.2 矩阵
-// 渲染；确认矩阵五流与 (generation, apply_status) 双侧并发复核 T12 接线（confirm-flows）。
+// 渲染；确认矩阵五流与 (generation, apply_status) 双侧并发复核 T12 接线（confirm-flows）；
+// reload 收敛轮询 / 409 / restart_pending 持久化 / 外部代际变化草稿弹窗 T13 接线（§4.4）。
 import type { FlatLeaf, SystemConfigData } from "@oj-module/runtime";
 import type { ReactNode } from "react";
 
 import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, recheckMismatch, revertSystemConfig, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { filterLeaves, mergedLeaves } from "./config-filter";
@@ -58,6 +59,12 @@ function statusColor(status: string): string {
 		return "gold";
 	return "default";
 }
+
+const POLL_INTERVAL_MS = 1500;
+// 收敛轮询上限 ~15s（10 轮 × 1.5s，按轮数计不依赖时钟）；超时保持警示态
+const POLL_MAX_ROUNDS = 10;
+
+const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 
 // GET 探测式加载：错误归一为状态对象（404/形态异常归空态消费，页面不抛 toast）；
 // 重 GET 失败保留上一份好数据（黄条失败窗口，修复轮1）——首轮失败仍进错误态
@@ -201,17 +208,19 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 	);
 }
 
-// §4.2 动作条：两个独立脏态（本地未保存 / 服务端已暂存）分条呈现；
-// reload/revert/rollback 确认流 T12 接线（trigger 后收敛轮询/409 归 T13）
-function ActionBar({ data, staged, isLocalDirty, localCount, staging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
+// §4.2 动作条：两个独立脏态（本地未保存 / 服务端已暂存）分条呈现 + 混代警示；
+// reload/revert/rollback 确认流 T12 接线，trigger 后收敛轮询/409 T13 接线
+function ActionBar({ data, staged, isLocalDirty, localCount, staging, reloading, genLagging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, reloading: boolean, genLagging: string[] | undefined, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
 	const { t } = useTranslation();
 	return (
 		<div className="flex flex-col gap-1 pt-2">
 			{isLocalDirty && <Alert type="warning" showIcon message={t("system:config.localDirtyBanner", { n: localCount })} />}
 			{staged && <Alert type="warning" showIcon message={t("system:config.stagedBanner")} />}
+			{genLagging && genLagging.length > 0 && <Alert type="warning" showIcon message={t("system:config.workerLagBanner", { workers: genLagging.join(", ") })} />}
 			<div className="flex flex-wrap gap-2">
 				<Button type="primary" loading={staging} disabled={!isLocalDirty || staging} onClick={onStage}>{t("system:config.saveStage")}</Button>
-				<Button disabled={!(isLocalDirty || staged)} onClick={onReload}>{t("system:config.reload")}</Button>
+				{/* 轮询期间 reload 禁用（二次点击防重入，§4.2 换代进行中） */}
+				<Button loading={reloading} disabled={!(isLocalDirty || staged) || reloading} onClick={onReload}>{t("system:config.reload")}</Button>
 				<Button disabled={!staged} onClick={onRevert}>{t("system:config.revert")}</Button>
 				{/* 矩阵条件 apply_status idle/staged；确认框盲操作明示（§4.3） */}
 				<Button disabled={!(staged || data.apply_status === "idle")} onClick={onRollback}>{t("system:config.rollback")}</Button>
@@ -235,11 +244,35 @@ export default function ConfigView() {
 	const [staging, setStaging] = useState(false);
 	// 保存暂存成功后的乐观置位：202 即真暂存，重 GET 失败不回退黄条（修复轮1），下轮 GET 修正
 	const [stagedHint, setStagedHint] = useState(false);
+	// §4.4 收敛轮询三态：reloading = 轮询进行中（换代进行中 tag + reload 禁用）；
+	// genLagging = 混代 worker 警示（落后/超时保持）；gen409 = trigger 409「reload in
+	// progress」（tag 常驻至下次收敛，全局 toast 已报勿双报）
+	const [reloading, setReloading] = useState(false);
+	const [genLagging, setGenLagging] = useState<string[]>();
+	const [gen409, setGen409] = useState(false);
+	// §4.4 restart_pending「N 段待重启」徽标（会话内持久化——keepAlive 存活，整页刷新丢失为已知限制）
+	const [restartPending, setRestartPending] = useState<string[]>();
+	// restart_pending 清除基线：触发前页面 loaded_at；fresh GET loaded_at 变化 = 进程重启证据
+	// （generation 进程内计数、重启归零不可用作证据，§4.4 裁定）
+	const restartBaselineRef = useRef<number | undefined>(undefined);
+	// 收敛轮询期间本地脏态的活值（轮询 loop 闭包捕获的 isLocalDirty 会过期）
+	const dirtyRef = useRef(false);
 	// §4 点击定位到段+项：切段后滚动到段内首个脏行（ref 挂载即滚；stable 回调防每渲染重触发）
 	const scrollFirstDirty = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: "center" }), []);
 	const data = state?.kind === "ok" ? state.data : undefined;
 	const editor = useConfigEditor(data?.doc ?? {});
 	const { edits, setEdit, restore, sectionDirtyCount, isLocalDirty, localDirtyCount, getDirtyPaths, clearEdits } = editor;
+
+	useEffect(() => {
+		dirtyRef.current = isLocalDirty;
+	}, [isLocalDirty]);
+	// 缓存流经的 fresh GET（轮询 invalidate / 重聚焦 refetch）统一在此观测 restart_pending 清除
+	useEffect(() => {
+		if (!restartPending?.length || state?.kind !== "ok")
+			return;
+		if (state.data.loaded_at !== restartBaselineRef.current)
+			setRestartPending(undefined);
+	}, [state, restartPending]);
 
 	if (loading)
 		return <div className="flex h-full items-center justify-center"><Spin /></div>;
@@ -308,9 +341,21 @@ export default function ConfigView() {
 		catch {
 			return true;
 		}
+		// restart_pending 清除观测（§4.4：loaded_at 变化 = 进程重启证据；幂等置空）
+		if (fresh && fresh.loaded_at !== restartBaselineRef.current)
+			setRestartPending(undefined);
 		if (!fresh || !recheckMismatch(lastKnownTuple(), fresh))
 			return true;
-		return confirms.confirmMismatch();
+		if (!(await confirms.confirmMismatch()))
+			return false;
+		// 外部代际变化 + 本地草稿（§4.4）：mismatch 门已过 → 保留/丢弃草稿；
+		// 丢弃 = 清草稿 + 刷新并中止本次写（后续动作以刷新后的服务端为准）
+		if (isLocalDirty && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
+			clearEdits();
+			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			return false;
+		}
+		return true;
 	}
 	async function handleStage(): Promise<void> {
 		// §4.3 危险段输入段名确认（不符拒闭弹窗不发 PUT；取消亦不发）
@@ -340,9 +385,39 @@ export default function ConfigView() {
 			setStaging(false);
 		}
 	}
-	// §4.2/§4.3 reload：确认框清单含本地脏项 + pending 实际内容；stage-then-trigger
-	// T13 接缝：trigger 成功后的收敛轮询（workers 逐 worker generation）与
-	// 409「reload in progress」细化处理在此接入，本任务止于 invalidate + success
+	// §4.4 收敛轮询：trigger 后轮询 GET（1.5s 间隔 / 10 轮上限 ~15s）至 workers 全等
+	// 目标代 → 撤黄条转绿 message；单 worker 落后或超时 → 保持「worker N 未跟上代」警示。
+	// 轮询 GET 发现非预期代际（≠ 目标代）且本地有草稿 → 外部代际变化弹窗（§4.4）
+	async function pollConvergence(target: number): Promise<void> {
+		setReloading(true);
+		let lagging: string[] = [];
+		for (let round = 0; round < POLL_MAX_ROUNDS; round++) {
+			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			const st = queryClient.getQueryData<LoadState>(["system-config"]);
+			if (st?.kind === "ok") {
+				const fresh = st.data;
+				if (fresh.generation !== target && dirtyRef.current && !(await confirms.confirmExternalGen()))
+					clearEdits(); // 丢弃并刷新：草稿清空，服务端以缓存刷新为准，轮询继续
+				lagging = (fresh.workers ?? []).filter(w => w.generation !== target).map(w => `#${w.worker_index}`);
+				if (lagging.length === 0) {
+					setReloading(false);
+					setGenLagging(undefined);
+					setGen409(false);
+					setStagedHint(false); // 黄条转绿
+					message.success(t("system:config.reloadConverged"));
+					return;
+				}
+				setGenLagging(lagging);
+			}
+			await sleep(POLL_INTERVAL_MS);
+		}
+		// 超时：警示保持（落后已知 → banner 常驻；全程无数据 → 「换代进行中」tag 兜底）
+		setReloading(false);
+		if (lagging.length === 0)
+			setGen409(true);
+	}
+	// §4.2/§4.3 reload：确认框清单含本地脏项 + pending 实际内容；stage-then-trigger →
+	// 收敛轮询（workers 逐 worker generation）；409「reload in progress」→ 头部换代进行中态
 	async function handleReload(): Promise<void> {
 		// 清单数据源（pending 实际内容）+ reload 前复核（§4.4 双侧之二）合一的 fresh GET
 		let fresh: SystemConfigData;
@@ -350,11 +425,21 @@ export default function ConfigView() {
 			fresh = await fetchSystemConfig();
 		}
 		catch {
-			return; // silentError：复核 GET 失败静默退出，页面状态由既有 GET 态呈现
+			// silentError：全局 toast 不弹（T12 移交①），页面补轻提示
+			message.warning(t("system:config.reloadPrecheckFailed"));
+			return;
 		}
+		if (fresh.loaded_at !== restartBaselineRef.current)
+			setRestartPending(undefined);
 		const mismatch = recheckMismatch(lastKnownTuple(), fresh);
 		if (mismatch && !(await confirms.confirmMismatch()))
 			return;
+		// 外部代际变化 + 本地草稿（§4.4）：丢弃 = 清草稿 + 刷新并中止本次 reload
+		if (isLocalDirty && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
+			clearEdits();
+			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			return;
+		}
 		if (!(await confirms.confirmReload({ doc, edits, dirtyPaths: dirtyMap, pending: fresh.pending, generation: fresh.generation, mismatch })))
 			return;
 		try {
@@ -364,12 +449,18 @@ export default function ConfigView() {
 				clearEdits();
 				setStagedHint(true);
 			}
-			await triggerSystemConfig();
-			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			const result = await triggerSystemConfig();
+			// §4.4 restart_pending：段级待重启徽标（基线 = 触发前页面 loaded_at）
+			restartBaselineRef.current = cfg.loaded_at;
+			setRestartPending(result?.restart_pending ?? []);
 			message.success(t("system:config.reloadTriggered"));
+			await pollConvergence(result?.generation ?? cfg.generation + 1);
 		}
-		catch {
-			// 写动词错误由全局 toast 报告（含 409 reload in progress），页面不双报
+		catch (err) {
+			// 409「reload in progress」：全局 toast 已报（勿双报），页面置换代进行中态不误报成功；
+			// 其余写动词错误由全局 toast 报告，页面不双报
+			if ((err as { response?: { status?: number } })?.response?.status === 409)
+				setGen409(true);
 		}
 	}
 	async function handleRevert(): Promise<void> {
@@ -384,7 +475,7 @@ export default function ConfigView() {
 			message.success(t("system:config.revertDone"));
 		}
 		catch {
-			// 409（reload in progress）等由全局 toast 透传，页面不双报（T13 细化）
+			// 409（reload in progress）等由全局 toast 透传，页面不双报
 		}
 	}
 	async function handleRollback(): Promise<void> {
@@ -397,7 +488,7 @@ export default function ConfigView() {
 			message.success(t("system:config.rollbackDone"));
 		}
 		catch {
-			// 409（reload in progress）等由全局 toast 透传，页面不双报（T13 细化）
+			// 409（reload in progress）等由全局 toast 透传，页面不双报
 		}
 	}
 
@@ -408,6 +499,8 @@ export default function ConfigView() {
 				<span className="text-base font-medium">{t("system:config.title")}</span>
 				<Tag>{`gen ${state.data.generation}`}</Tag>
 				<Tag color={statusColor(state.data.apply_status)}>{state.data.apply_status}</Tag>
+				{restartPending && restartPending.length > 0 && <Tag color="orange" data-testid="restart-pending-badge">{t("system:config.restartPendingBadge", { n: restartPending.length })}</Tag>}
+				{(reloading || gen409) && <Tag color="gold">{t("system:config.reloadInProgressTag")}</Tag>}
 				<span className="flex-1" />
 				<Input
 					allowClear
@@ -466,9 +559,9 @@ export default function ConfigView() {
 					)}
 				</div>
 			</div>
-			{/* 动作条插槽：只读层不渲染（§3 只读门）；确认矩阵五流 T12 接线，trigger 后收敛轮询/409 归 T13 */}
+			{/* 动作条插槽：只读层不渲染（§3 只读门）；确认矩阵五流 T12 接线，收敛轮询/409 T13 接线 */}
 			<div id="config-actionbar-slot">
-				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
+				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} reloading={reloading} genLagging={genLagging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
 			</div>
 		</div>
 	);

@@ -48,14 +48,15 @@ export function useConfigConfirms(): {
 	confirmRevert: () => Promise<boolean>
 	confirmRestore: (snapshot: RestoreSnapshot) => Promise<boolean>
 	confirmMismatch: () => Promise<boolean>
+	confirmExternalGen: () => Promise<boolean>
 } {
 	const { modal } = App.useApp();
 	const { t } = useTranslation();
 	const c = (key: string, params?: Record<string, unknown>): string => t(`system:config.${key}`, params);
 	const buttons = { okText: c("confirmOk"), cancelText: c("confirmCancel") };
 
-	// 通用 ask：OK → true / 取消 → false
-	function ask(opts: { title: string, content: ReactNode }): Promise<boolean> {
+	// 通用 ask：OK → true / 取消 → false（okText/cancelText 可覆盖默认「确定/取消」）
+	function ask(opts: { title: string, content: ReactNode, okText?: string, cancelText?: string }): Promise<boolean> {
 		return new Promise((resolve) => {
 			modal.confirm({ ...buttons, ...opts, onOk: () => resolve(true), onCancel: () => resolve(false) });
 		});
@@ -154,5 +155,14 @@ export function useConfigConfirms(): {
 	const confirmMismatch = (): Promise<boolean> =>
 		ask({ title: c("mismatchTitle"), content: <div className="text-sm">{c("mismatchContent")}</div> });
 
-	return { confirmReload, confirmDangerStage, confirmRollback, confirmRevert, confirmRestore, confirmMismatch };
+	// §4.4 外部代际变化 + 本地草稿：true = 保留草稿 / false = 丢弃并刷新（不静默清空）
+	const confirmExternalGen = (): Promise<boolean> =>
+		ask({
+			title: c("externalGenTitle"),
+			okText: c("externalGenKeep"),
+			cancelText: c("externalGenDiscard"),
+			content: <div className="text-sm">{c("externalGenContent")}</div>,
+		});
+
+	return { confirmReload, confirmDangerStage, confirmRollback, confirmRevert, confirmRestore, confirmMismatch, confirmExternalGen };
 }
