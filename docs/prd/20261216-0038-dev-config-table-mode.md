@@ -20,7 +20,7 @@ ojm dev [port] [--config-table [dsn]] [--from <yaml>]
 | # | 行为 | 细节 |
 | --- | --- | --- |
 | 1 | yaml 派生链不变 | `mergeConfigForDev`（收敛 token 注入/证书供给/深合并）照常执行——`readOjPort`/`readOjServerField`/健康检查仍读 tmp yaml；DSN 模式只改变 oj serve 的 `-c` 实参 |
-| 2 | 首启导入初始 doc | `<ojBin> config init --dsn <DSN> --from <yaml>`（离线初始化）；`--from` 缺省 = dev 合并产物 tmp yaml（port/base 与 yaml 一致），用户 `--from xx.yaml` 时以指定文件为准（相对 projectRoot 解析；**不做 ENC 解封**——yaml 内容原样交 oj 解析，ENC 段处理是 oj 侧行为）。init 失败 fail-fast 人话报错。库已存在（含用户自定 mysql/postgres，无法以文件存在性判断时**总是先试 init**——init 幂等语义由 oj 保证，已初始化再 init 的行为以手册为准：跳过或报错均走人话提示不阻断）→ 简化：**每次启动都跑 init**，oj 侧幂等；失败仅 `warn` 不阻断（首装收敛同款容错哲学） |
+| 2 | 首启导入初始 doc | `<ojBin> config init --dsn <DSN> --from <yaml>`（离线初始化）；`--from` 缺省 = dev 合并产物 tmp yaml（port/base 与 yaml 一致），用户 `--from xx.yaml` 时以指定文件为准（相对 projectRoot 解析；**不做 ENC 解封**——yaml 内容原样交 oj 解析，ENC 段处理是 oj 侧行为）。**实测边界**（真机）：含 `ENC[...]` 密封值的 yaml（如其他站点的 tracked config）在 oj config init 解封失败（`aes-gcm open failed`）→ ojm warn 不阻断启动，但初始 doc 未导入（空表走 oj 内置默认）。dev 场景建议：`--from` 用不含 ENC 的配置，或省略 `--from` 用缺省 tmp yaml（已注入 dev jwt_secret、无 ENC）。init 失败 fail-fast 人话报错。库已存在（含用户自定 mysql/postgres，无法以文件存在性判断时**总是先试 init**——init 幂等语义由 oj 保证，已初始化再 init 的行为以手册为准：跳过或报错均走人话提示不阻断）→ 简化：**每次启动都跑 init**，oj 侧幂等；失败仅 `warn` 不阻断（首装收敛同款容错哲学） |
 | 3 | oj serve 实参 | `startOj` 收到的 configPath 换成 DSN 串（`-c <DSN>`）；spawn 其余不变 |
 | 4 | 打印脱敏 | 终端打印 DSN 时 userinfo 打码（`scheme://user:******@host/…`）；sqlite 形态直接显示路径 |
 | 5 | 停止语义 | q 退出终止 oj 不变；sqlite 库文件保留（配置跨重启持久——配置表模式语义） |
@@ -76,3 +76,5 @@ CAC 坑自查（memory ojm-cac-cli-quirks）：`--config-table [dsn]` 可选值�
 
 - 2026-12-16 00:38 初版：契约/行为/实现面/BDD/任务分解；`oj config init --from` 导入语义据 devkit 手册 v0.2.0 段。
 - 2026-12-16 00:45 v1.1：增 `--from <yaml>` 显式导入来源（用户需求），缺省仍为 dev 合并产物；组合校验与存在性校验入契约；ENC 段处理声明为 oj 侧行为，ojm 不干预。
+- 2026-12-16 00:55 CT-2 真机验证补录：cac 裸旗标透传 ✅、单用 `--from` UsageError exit 2 ✅、init ENC 失败 warn 兜底 ✅；**抓到 startOj 双职责缺陷**（configPath 同时是 `-c` 实参与 yaml 信息源——`readOjPort` 把 DSN 当 yaml 读 fail-fast），修复：startOj 增第 7 可选参 `serveConfigOverride`（`-c` 用它，port/host 仍读 yaml），dev.ts DSN 模式经第 4-7 参透传，桩签名扩展对现有测试零破坏。
+- 2026-12-16 01:05 修复后真机复验全过（`fccd010f`）：`pnpm dev --config-table`（缺省导入 tmp yaml，无 ENC 顺利）→ init 无告警 → `oj serve listening 9778`（**DSN 从表读 port 实锤**）→ dev 5174；superadmin 登录配置页**非空态实锤**（`gen 0` + `idle` 徽标、危险段目录、动作条四键、审计按钮——截图 `ct-page.png`）。暂存链未在模板站复跑（模板站 bin 为 oj v0.2.1 旧版；暂存/reload/审计全链已在 0.2.3 探针站仓库 Vite E2E 全绿）。
