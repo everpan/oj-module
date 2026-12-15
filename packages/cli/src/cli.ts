@@ -132,12 +132,13 @@ function makeAction(def: HelpEntry, projectRoot: string, lang: Lang, exit: (code
 				await deployProject(target, common);
 			};
 		case "dev":
-			return async (port?: string, opts: { configTable?: string | boolean } = {}) => {
+			return async (port?: string, opts: { configTable?: string | boolean, from?: string } = {}) => {
 				const { devServer } = await import("./dev");
 				const portArg = Number(port);
 				await devServer(projectRoot, {
 					port: Number.isFinite(portArg) && portArg > 0 ? portArg : 5174,
 					configTable: opts.configTable,
+					configFrom: opts.from,
 				});
 			};
 		case "rekey":

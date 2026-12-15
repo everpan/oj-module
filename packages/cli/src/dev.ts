@@ -26,7 +26,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, watch } from "node:fs";
 import http from "node:http";
 
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import process from "node:process";
 import readline from "node:readline";
 import { syncAliasPaths } from "./alias-paths";
@@ -35,6 +35,7 @@ import { loadContractMocks, resolveMock } from "./contract/mock";
 import { loadProjectMocks, mockStatusCode } from "./dev-mock";
 import { createReloadHub, proxyApi, proxyWsUpgrade, sseScript } from "./dev-proxy";
 import { mergeConfigForDev } from "./dev-secrets";
+import { UsageError } from "./exit-codes";
 import { loadHtmlTransform } from "./html-transform";
 import { resolveConfigPath, resolveLayout } from "./layout";
 import { resolveCdnLayout } from "./market/cdn-layout";
@@ -69,6 +70,21 @@ export function resolveConfigTableDsn(projectRoot: string, opt: string | boolean
  */
 export function maskDsnForLog(dsn: string): string {
 	return dsn.replace(/^(\w+:\/\/[^@/:]+:)[^@]*@/, "$1******@");
+}
+
+/**
+ * 显式导入来源解析（v1.1）：路径相对 projectRoot（绝对路径原样），存在性 fail-fast。
+ * 不干预 yaml 内容——ENC 段处理是 oj 侧行为，ojm 原样交 oj。
+ */
+export function resolveConfigFrom(projectRoot: string, from: string): string {
+	const resolved = resolve(projectRoot, from);
+	if (!existsSync(resolved)) {
+		throw new Error(
+			`[ojm] --from 指定的导入来源不存在：${from}（解析为 ${resolved}）。\n`
+			+ "        路径相对工程根解析；缺省来源是 dev 合并产物 .ojm-tmp-config.yaml（省略 --from 即用之），或先确认文件已生成。",
+		);
+	}
+	return resolved;
 }
 
 /**
@@ -107,11 +123,20 @@ export interface DevOptions {
 	openBrowser?: (url: string) => void
 	/** 配置表（DSN）模式开关（设计稿 20261216-0038）：true/空串 = 缺省 sqlite 库；字符串 = 原样透传；缺省 = YAML 模式不变 */
 	configTable?: string | boolean
+	/** 显式导入来源（v1.1，--from <yaml>）：相对 projectRoot 解析；仅可与 configTable 同用；缺省 = dev 合并产物 tmp yaml */
+	configFrom?: string
 	/** 注入 config init 实现（测试）；默认 spawn `<ojBin> config init --dsn <dsn> --from <tmp yaml>` */
 	configInitRunner?: (dsn: string, fromYaml: string) => Promise<void> | void
 }
 
 export async function devServer(projectRoot: string, opts: DevOptions = {}): Promise<http.Server> {
+	// --from 校验（v1.1）先于一切构建/监听（零启动）：单用属用法错误（UsageError → exit 2）；
+	// 存在性 fail-fast 人话报错。有开关时 init 的导入来源用它，缺省回落 dev 合并产物 tmp yaml。
+	const hasConfigTable = resolveConfigTableDsn(projectRoot, opts.configTable) !== undefined;
+	if (opts.configFrom !== undefined && !hasConfigTable) {
+		throw new UsageError("[ojm] 用法：ojm dev --config-table [dsn] --from <yaml>（--from 需与 --config-table 同用，单独使用没有意义）。");
+	}
+	const explicitFrom = opts.configFrom === undefined ? undefined : resolveConfigFrom(projectRoot, opts.configFrom);
 	const layout = resolveLayout(projectRoot);
 	const shellDist = opts.shellDist ?? resolveShellDist();
 	const localDist = layout.distDir;
@@ -197,9 +222,9 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 		// （oj config init 幂等），失败仅告警不阻断。
 		const dsn = resolveConfigTableDsn(projectRoot, opts.configTable);
 		if (dsn !== undefined) {
-			console.log(`[ojm] 配置表模式 DSN：${maskDsnForLog(dsn)}`);
+			console.log(`[ojm] 配置表模式 DSN：${maskDsnForLog(dsn)}（导入来源：${explicitFrom !== undefined ? relative(projectRoot, explicitFrom) : ".ojm-tmp-config.yaml（dev 合并产物）"}）`);
 			try {
-				await (opts.configInitRunner ?? ((d: string, from: string) => defaultConfigInit(projectRoot, d, from)))(dsn, effectiveConfigPath);
+				await (opts.configInitRunner ?? ((d: string, from: string) => defaultConfigInit(projectRoot, d, from)))(dsn, explicitFrom ?? effectiveConfigPath);
 			}
 			catch (error) {
 				console.warn(`[ojm] ⚠️ config init 失败（不阻断启动；若为全新库请检查 DSN 可达性）：${error instanceof Error ? error.message : String(error)}`);

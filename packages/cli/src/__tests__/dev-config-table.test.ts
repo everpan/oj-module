@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { devServer, maskDsnForLog, resolveConfigTableDsn } from "../dev";
+import { devServer, maskDsnForLog, resolveConfigFrom, resolveConfigTableDsn } from "../dev";
+import { UsageError } from "../exit-codes";
 
 let root = "";
 
@@ -101,32 +102,44 @@ describe("maskDsnForLog（纯函数）", () => {
 });
 
 describe("devServer 接线（runner 注入侧钉）", () => {
+	/** 全链路桩装配：返回 init/serve 调用序与 starter 实参，devServer 返回后须 closeServer */
+	async function startWithStubs(
+		projectRoot: string,
+		extra: Partial<Parameters<typeof devServer>[1]> = {},
+		port = 36174,
+	) {
+		const order: string[] = [];
+		let servedConfig = "";
+		const server = await devServer(projectRoot, {
+			buildModulesFn: async () => {},
+			configInitRunner: (got, from) => {
+				order.push(`init:${got}|${from}`);
+			},
+			ojStarter: (configPath) => {
+				order.push(`serve:${configPath}`);
+				servedConfig = configPath;
+				return stubOj;
+			},
+			convergeTrigger: () => {},
+			port,
+			...extra,
+		});
+		return { order, servedConfig, server };
+	}
+
 	it("⑤a given 自定 DSN 开关 When devServer Then init 先于 serve、starter 收 DSN、口令不进日志", async () => {
 		const projectRoot = newProject();
 		const dsn = "mysql://ojm:sup3rsecret@db.example.com:3306/ojm";
-		const order: string[] = [];
-		let servedConfig = "";
 		const logs: string[] = [];
 		const origLog = console.log;
 		console.log = (msg?: unknown) => {
 			logs.push(String(msg));
 		};
 		let server: http.Server;
+		let order: string[];
+		let servedConfig: string;
 		try {
-			server = await devServer(projectRoot, {
-				buildModulesFn: async () => {},
-				configTable: dsn,
-				configInitRunner: (got, from) => {
-					order.push(`init:${got}|${from}`);
-				},
-				ojStarter: (configPath) => {
-					order.push(`serve:${configPath}`);
-					servedConfig = configPath;
-					return stubOj;
-				},
-				convergeTrigger: () => {},
-				port: 36174,
-			});
+			({ order, servedConfig, server } = await startWithStubs(projectRoot, { configTable: dsn }));
 		}
 		finally {
 			console.log = origLog;
@@ -143,22 +156,38 @@ describe("devServer 接线（runner 注入侧钉）", () => {
 
 	it("⑤b given 无开关 When devServer Then runner 不跑、starter 仍收 tmp yaml 路径（现状）", async () => {
 		const projectRoot = newProject();
-		let servedConfig = "";
-		let initCalls = 0;
-		const server = await devServer(projectRoot, {
-			buildModulesFn: async () => {},
-			configInitRunner: () => {
-				initCalls += 1;
-			},
-			ojStarter: (configPath) => {
-				servedConfig = configPath;
-				return stubOj;
-			},
-			convergeTrigger: () => {},
-			port: 36175,
-		});
+		const { order, servedConfig, server } = await startWithStubs(projectRoot, {}, 36175);
 		await closeServer(server);
-		expect(initCalls).toBe(0);
+		expect(order).toHaveLength(1);
 		expect(servedConfig).toBe(path.join(projectRoot, ".ojm-tmp-config.yaml"));
+	});
+
+	it("⑤c given --config-table + --from 显式来源 When devServer Then init 收解析后的指定文件而非 tmp yaml", async () => {
+		const projectRoot = newProject();
+		fs.writeFileSync(path.join(projectRoot, "my-config.yaml"), "server:\n  port: 39791\n");
+		const { order, server } = await startWithStubs(projectRoot, { configTable: true, configFrom: "my-config.yaml" }, 36176);
+		await closeServer(server);
+		expect(order).toHaveLength(2);
+		expect(order[0]).toBe(`init:sqlite://${projectRoot}/.ojm-dev-config.sqlite|${path.join(projectRoot, "my-config.yaml")}`);
+	});
+});
+
+describe("--from <yaml>（v1.1）", () => {
+	it("⑥given 相对来源 When resolveConfigFrom Then 相对 projectRoot 解析；不存在抛人话错误", () => {
+		const projectRoot = newProject();
+		fs.mkdirSync(path.join(projectRoot, "configs"), { recursive: true });
+		fs.writeFileSync(path.join(projectRoot, "configs", "seed.yaml"), "server: {}\n");
+		expect(resolveConfigFrom(projectRoot, "configs/seed.yaml")).toBe(path.join(projectRoot, "configs", "seed.yaml"));
+		expect(() => resolveConfigFrom(projectRoot, "nope.yaml")).toThrow(/nope\.yaml/);
+	});
+
+	it("⑦given --from 单用 When devServer Then 抛 UsageError（exit 2），零启动", async () => {
+		const projectRoot = newProject();
+		await expect(devServer(projectRoot, { configFrom: "my-config.yaml" })).rejects.toThrow(UsageError);
+	});
+
+	it("⑧given --config-table + 不存在的 --from When devServer Then fail-fast 人话报错、零启动", async () => {
+		const projectRoot = newProject();
+		await expect(devServer(projectRoot, { configTable: true, configFrom: "nope.yaml" })).rejects.toThrow(/nope\.yaml/);
 	});
 });
