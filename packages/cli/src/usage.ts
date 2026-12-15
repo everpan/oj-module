@@ -151,9 +151,13 @@ export const HELP_GROUPS: HelpGroup[] = [
 				name: "dev [port]",
 				zh: "启动开发服务器（/api 反代 oj + 模块重建 + SSE 刷新）",
 				en: "Start dev server (/api proxy to oj + module rebuild + SSE refresh)",
+				options: [
+					{ raw: "--config-table [dsn]", zh: "以配置表（DSN）模式启动后端；无值用 <工程>/.ojm-dev-config.sqlite", en: "Start the backend in config-table (DSN) mode; bare flag uses <project>/.ojm-dev-config.sqlite" },
+					{ raw: "--from <yaml>", zh: "配置导入来源（需与 --config-table 同用；缺省 dev 合并产物 .ojm-tmp-config.yaml）", en: "Config import source (must be paired with --config-table; defaults to the dev merged .ojm-tmp-config.yaml)" },
+				],
 				detail: {
-					zh: "ojm dev [port]\n  开发模式快捷键（仅 TTY 终端，类 Vite）：\n    r  强制重建并热更新    h  显示帮助    c  清屏    o  浏览器打开\n    q  退出（后端 oj 一并终止）\n  port 缺省 5174（oj 后端端口以 config.yaml 的 server.port 为准）\n  首次 clone 无本机密钥时自动供给 dev 密钥 + 随机 jwt_secret（方案 A'），并合并 config.local.yaml 后启动",
-					en: "ojm dev [port]\n  Dev-mode shortcuts (TTY only, Vite-like):\n    r  force rebuild + hot reload    h  show help    c  clear screen    o  open browser\n    q  quit (terminates the oj backend as well)\n  port defaults to 5174 (the oj backend port comes from config.yaml server.port)\n  On first clone without local keys, dev auto-provisions a dev keypair + random jwt_secret (plan A') and starts after merging config.local.yaml",
+					zh: "ojm dev [port]\n  开发模式快捷键（仅 TTY 终端，类 Vite）：\n    r  强制重建并热更新    h  显示帮助    c  清屏    o  浏览器打开\n    q  退出（后端 oj 一并终止）\n  port 缺省 5174（oj 后端端口以 config.yaml 的 server.port 为准）\n  首次 clone 无本机密钥时自动供给 dev 密钥 + 随机 jwt_secret（方案 A'），并合并 config.local.yaml 后启动\n  --config-table [dsn] 以配置表（DSN）模式启动后端：每次启动先跑 oj config init --from 合并配置\n  （幂等，失败仅告警），oj serve 改收该 DSN；配置管理页全功能（编辑/暂存/reload/回滚/审计）\n  需本开关，缺省库 <工程>/.ojm-dev-config.sqlite 跨重启持久；不带开关保持 YAML 模式不变\n  --from <yaml> 指定 config init 的导入来源（路径相对工程根；需与 --config-table 同用，单用报错退出；\n  文件不存在 fail-fast；缺省 = dev 合并产物 .ojm-tmp-config.yaml；ENC 段原样交 oj 处理）",
+					en: "ojm dev [port]\n  Dev-mode shortcuts (TTY only, Vite-like):\n    r  force rebuild + hot reload    h  show help    c  clear screen    o  open browser\n    q  quit (terminates the oj backend as well)\n  port defaults to 5174 (the oj backend port comes from config.yaml server.port)\n  On first clone without local keys, dev auto-provisions a dev keypair + random jwt_secret (plan A') and starts after merging config.local.yaml\n  --config-table [dsn] starts the backend in config-table (DSN) mode: every start first runs\n  oj config init --from with the merged config (idempotent, warn-only on failure), then oj serve\n  gets the DSN. Full config-management features (edit/stage/reload/rollback/audit) require this\n  flag; the default db <project>/.ojm-dev-config.sqlite persists across restarts. Without the\n  flag, YAML mode is unchanged.\n  --from <yaml> overrides the config init import source (resolved against the project root; must be\n  paired with --config-table — standalone use exits with a usage error; a missing file fails fast;\n  defaults to the dev merged .ojm-tmp-config.yaml; ENC segments are passed through for oj to handle).",
 				},
 			},
 			{

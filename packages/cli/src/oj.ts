@@ -115,6 +115,15 @@ export function startOj(
 	poll: StartOjPoll = {},
 	extraArgs: string[] = [],
 	logsDir?: string,
+	/**
+	 * serve 配置覆盖（配置表模式，2026-12-16）：只替换 spawn 的 `-c` 实参。
+	 * configPath 是**双职责**入口：既作 `-c` 实参、又是 port/host/plugins 等 yaml 信息源
+	 * （readOjPort/readOjServerField/readOjPluginsDir 仍全部走 configPath，不得跟随覆盖）——
+	 * DSN 模式下信息源仍是 dev 合并产物 tmp yaml（init --from 已把含 server.port 的 doc
+	 * 导入配置表，oj serve 自身从表读 port）。第一版把 DSN 直接塞进第一参，readOjPort
+	 * 把 sqlite:// 当 yaml 读 → 真机 fail-fast（CT-2 实锤），此参即拆分这两个职责。
+	 */
+	serveConfigOverride?: string,
 ): OjProcess {
 	const port = readOjPort(configPath);
 	// logs/ 兜底目录（评审 E-1）：oj FATAL 有时只落盘不进 stderr。缺省按 config 同级
@@ -164,7 +173,7 @@ export function startOj(
 	let stderrTail = "";
 	// --console-log：oj 新版终端默认静默（console_log 缺省 false，只落 logs/），
 	// ojm dev/preview 的 [oj] 透传管道必须显式打开终端输出才能看到日志（手册 §10）。
-	const child = spawn(binPath, ["serve", "-c", configPath, "-b", base, ...apiArgs, "--console-log", ...extraArgs], {
+	const child = spawn(binPath, ["serve", "-c", serveConfigOverride ?? configPath, "-b", base, ...apiArgs, "--console-log", ...extraArgs], {
 		stdio: ["ignore", "pipe", "pipe"],
 		...(env ? { env } : {}),
 	});
