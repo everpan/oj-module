@@ -1,3 +1,5 @@
+import type { SystemConfigData } from "#src/api/platform-config";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	fetchSystemConfig,
@@ -31,6 +33,13 @@ function jsonOf(body: unknown) {
 
 const ok = <T>(data: T) => jsonOf({ code: 0, data });
 
+// ky 失败形态保真：底层 fetch 失败时 ResponsePromise 整链 reject（.json 仍可链上，
+// 原始 HTTPError 原样透传，不被 TypeError 伪装）。仅模拟 ky 默认 throwHttpErrors=true。
+function rejectsOf(err: unknown) {
+	const rejected = Promise.reject(err);
+	return { json: () => rejected } as unknown as ReturnType<typeof request.get>;
+}
+
 afterEach(() => {
 	getMock.mockReset();
 	putMock.mockReset();
@@ -55,6 +64,30 @@ describe("fetchSystemConfig（GET _system/config）", () => {
 		const options = getMock.mock.calls[0][1] as { silentError?: boolean };
 		expect(options?.silentError).toBe(true);
 	});
+
+	it("silentError ≠ 吞错：404 仍向调用方 reject（页面 catch 后自管空态；silentError 只免全局 toast）", async () => {
+		// ky 实链：afterResponse 对 silentError 归还响应，throwHttpErrors 默认 true 仍抛 HTTPError
+		getMock.mockReturnValueOnce(rejectsOf(Object.assign(new Error("Request failed with status code 404"), { response: { status: 404 } })));
+		await expect(fetchSystemConfig()).rejects.toMatchObject({ response: { status: 404 } });
+	});
+
+	it("yaml 站点形态：SystemConfigData 可携带 config_path（DSN 模式实测无此字段、yaml 模式有，T9/T11 站点信息面板消费）", async () => {
+		const data: SystemConfigData = {
+			doc: { server: { port: 9783 } },
+			pending: {},
+			generation: 1,
+			sha256: "abc",
+			apply_status: "idle",
+			workers: [],
+			leader_status: null,
+			dsn_mode: false,
+			loaded_at: 0,
+			config_path: "config.yaml",
+		};
+		getMock.mockReturnValueOnce(ok(data));
+		const r = await fetchSystemConfig();
+		expect(r.config_path).toBe("config.yaml");
+	});
 });
 
 describe("stageSystemConfig（PUT _system/config?wait=0，202 专用解析）", () => {
@@ -75,9 +108,8 @@ describe("stageSystemConfig（PUT _system/config?wait=0，202 专用解析）", 
 		const env = { code: 202, msg: JSON.stringify({ staged: true, rollout_id: "ro-1" }) };
 		putMock.mockReturnValueOnce(jsonOf(env));
 
-		// 通用 put<T> 解包 env.data → undefined（禁止复用的原因）
-		expect((env as { data?: unknown }).data).toBeUndefined();
-		// 专用 parseStagedEnvelope 路径 → staged
+		// 对照演示：本用例若误走通用 put<T>（解包 env.data），返回必是 undefined 而非 staged——
+		// 行为守卫是下一行 toEqual 与「非 202 → staged=false」用例，局部字面量断言恒真故不写
 		const r = await stageSystemConfig({ log: { level: "debug" } });
 		expect(r).toEqual({ staged: true, rolloutId: "ro-1" });
 	});

@@ -22,6 +22,8 @@ export interface SystemConfigData {
 	leader_status: unknown
 	dsn_mode: boolean
 	loaded_at: number
+	// yaml 模式才有（裸相对文件名）；DSN 模式实测无此字段——消费方按缺位处理
+	config_path?: string
 }
 
 const MASK = "******";
