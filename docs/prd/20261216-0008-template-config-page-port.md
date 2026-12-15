@@ -48,3 +48,6 @@
 ## 4. 变更记录
 
 - 2026-12-16 00:08 初版：真机缺陷回填（模板 routes.ts 无 config 路由）、适配点清单、TP-1..3。
+- 2026-12-16 00:26 TP-1/TP-2 完成（`15bf85c6`/`f281cadc`）：八文件零适配移植（源本就从 `@oj-module/runtime` 具名导入）、routes.ts 路由项（SYSTEM_ROLES）、i18n 双语并段、spec 防漂移钉；模板测试根 73 文件 1364 例全绿。
+- 2026-12-16 00:30 TP-3 验收 + **shell-dist 过期坑实锤**：真机双角色菜单验证通过（模板站 dev 5175，admin/superadmin 均见「配置管理」且路由可达；页面呈 YAML 空态为 dsn_mode 分流正确行为）。途中实锤流程缺陷——**runtime src 变更（非 bump）后 shell-dist/assets/runtime.<hash>.js 不自动失效**：ojm dev 宿主经 importmap 单例取 shell-dist 静态 runtime（T20 时点 21:06 构建，缺 `fetchServerConfigAudit`）→ app 模块加载失败、登录页所属模块整树崩（菜单缺失的第二层假象）。处置：`pnpm -C packages/cli build:shell` 重建（新 bundle `runtime.3k2a5ztdh0.js` 含新导出）+ 重启 dev。**教训入档：runtime src 每次变更（含非 bump）须重建 shell-dist 并重启 ojm dev；Vite 预打包缓存（node_modules/.vite）同版本号内容替换不失效，需连带清理。**
+- 遗留说明：模板 dev 默认 YAML 后端——配置页呈「未启用配置表模式」空态属预期（dsn_mode 分流）；完整功能需 DSN 模式站点（`oj serve -c <DSN>`）。
