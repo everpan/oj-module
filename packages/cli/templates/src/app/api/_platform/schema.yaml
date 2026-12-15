@@ -221,6 +221,21 @@ tables:
       key_id: {type: text, null: false}
       public_key: {type: text, null: false}
       created_at: {type: integer, null: false}
+  # 0012：页面侧配置写动作审计 + 脱敏 doc 快照（计划 20261215-1540 §6.1）。
+  # 共享表：站点级配置留痕（同 sys_setting / market_release 口径），仅 superadmin 读写、仅追加。
+  sys_config_audit:
+    tenant: false
+    pk: id
+    columns:
+      id: {type: integer, autoincrement: true}
+      username: {type: text, null: false}
+      action: {type: text, null: false}
+      generation: {type: integer, null: false}
+      sha256_before: {type: text, null: false}
+      sha256_after: {type: text, null: false}
+      patch_keys: {type: text, null: false}
+      doc_snapshot: {type: text, null: false}
+      created_at: {type: integer, null: false}
   # ---- 0016：组织架构领域（CRUD 基线 + 外部源适配器的落点）----
   # 定位（方案 §14）：CRUD 是基线，企微 / LDAP 只是适配器 → 表里不出现任何 wecom_* / ldap_* 字段。
   # origin 是**归属权**标识（D13）：local = 本站管理员全权；wecom/ldap/sso = 该适配器管辖，
