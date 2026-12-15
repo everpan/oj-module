@@ -372,7 +372,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 **Files:** 无代码（验收记录回填本计划 + 设计 §11 变更记录）
 - [ ] **Step 1**: 复用 ojm-config-verify 副本库起站（端口 9783）；`VITE_REAL_API=1 VITE_PROXY_TARGET=http://127.0.0.1:9783 pnpm dev` 起前端
 - [ ] **Step 2**: 浏览器链路（superadmin）：浏览 5 段 → 编辑 vars 保存暂存 → reload（确认框清单）→ workers 收敛转绿 → rollback → 审计抽屉快照恢复 → 只读账号整链只读
-- [ ] **Step 3**: 漂移清单核对：首代 sha 空「—」、loaded_at 数值、apply_status 全集、非字符串叶子（探针②⑤结论）、YAML 模式站空态（另起 `oj serve`（YAML，非 -c）验 404/形态谓词）
+- [ ] **Step 3**: 漂移清单核对：首代 sha 空「—」、loaded_at 数值、apply_status 全集、非字符串叶子（探针②⑤结论）、YAML 模式站空态（另起 `oj serve`（YAML，非 -c）验 404/形态谓词）、rollback 后 pending 是否保留（T7 fake 未钉语义，真机核对不符则改 fake 一行）
 - [ ] **Step 4**: 探针③结论（暂存持久不自动生效）复核：重启后 staged 黄条与 pending 可视化真实呈现
 - [ ] **Step 5**: 验收记录回填 + 停站清理 + Commit `docs(plan): 配置管理真机验收记录`
 - [ ] **Step 6: Phase P6 小结**：勾选 + 小结段落
