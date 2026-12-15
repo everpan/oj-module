@@ -145,8 +145,8 @@
 		"restoreSnapshot": "Restore this version",
 		"restoreDone": "Snapshot restored; new generation created",
 		"dangerHintLabel": "Risk hint",
-		"dangerHintTenantRequireSignedClaim": "Requires a signed tenant claim in JWTs when enabled; existing tokens without it will fail validation or be rejected across tenants. Verify token issuance is ready before enabling.",
-		"dangerHintTenantEnable": "Enables tenant header isolation (e.g. X-Tenant-ID); requests missing or mismatching the tenant header fall back to the default tenant or are rejected. Confirm clients and gateway send the correct header first.",
+		"dangerHintTenantRequireSignedClaim": "Requires a signed tenant claim in JWTs when enabled; existing tokens without it will fail validation or be rejected across tenants. Hard-depends on the auth guard: enabling it without auth causes worker fail-fast on reload. Verify token issuance and auth are ready first.",
+		"dangerHintTenantEnable": "Enables tenant header isolation (e.g. X-Tenant-ID); requests missing or mismatching the tenant header are rejected (400/403) instead of falling back to the default tenant. Confirm clients and gateway send the correct header first.",
 		"dangerHintAuthTokenTtl": "Access token lifetime and the self-recovery window after a lockout (once expired, use the out-of-band recovery script); too short causes frequent re-logins, too long widens the blast radius of mistakes.",
 		"dangerHintServerPort": "Service listener port; after reload new connections use the new port while the old one may stay or close. Unsynced firewall/proxy rules will make the site unreachable.",
 		"dangerHintServerHost": "Service listen address (e.g. 0.0.0.0 / 127.0.0.1); binding to loopback or an unreachable interface blocks external traffic and may require a restart or out-of-band recovery."

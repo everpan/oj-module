@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import mod from "../../web/system/entry";
+import { DANGER_KEY_HINTS } from "../../web/system/pages/config/config-filter";
 import { MODULES_DIR } from "../helpers/paths";
 
 /**
@@ -61,6 +62,8 @@ describe("配置管理 entry 路由与 i18n 骨架（T8）", () => {
 			for (const m of src.matchAll(/t\("system:([^"]+)"/g)) used.add(m[1]);
 			for (const m of src.matchAll(/\bc\("([^"]+)"/g)) used.add(`config.${m[1]}`);
 		}
+		for (const hintKey of Object.values(DANGER_KEY_HINTS))
+			used.add(`config.${hintKey}`);
 		expect(used.size).toBeGreaterThan(0);
 		for (const key of used) {
 			expect(hasKey(zh, key), `missing zh-CN: ${key}`).toBe(true);
