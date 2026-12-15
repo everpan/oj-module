@@ -225,7 +225,7 @@ describe("保存暂存（动作条矩阵，§4.2）", () => {
 		});
 	});
 
-	it("masked 未触碰以 ****** 原样回传；boolean 按原生类型下发；多段合并为一个 patch 对象", async () => {
+	it("masked 未触碰以 ****** 原样回传；boolean 按原生类型下发；多段合并为一个 patch 对象（危险段输入段名确认后发）", async () => {
 		renderView();
 		await waitFor(() => expect(screen.getByText("vars")).toBeTruthy());
 		fireEvent.click(screen.getByText("⚠ auth"));
@@ -233,6 +233,10 @@ describe("保存暂存（动作条矩阵，§4.2）", () => {
 		fireEvent.click(screen.getByText("⚠ tenant"));
 		fireEvent.click(screen.getByRole("switch"));
 		fireEvent.click(screen.getByRole("button", { name: zhCN.config.saveStage }));
+		// T12 起：危险段保存先弹输入段名确认（多段取字典序首个 "auth" 作锚点）
+		await waitFor(() => expect(screen.getByPlaceholderText(zhCN.config.dangerStagePlaceholder)).toBeTruthy());
+		fireEvent.change(screen.getByPlaceholderText(zhCN.config.dangerStagePlaceholder), { target: { value: "auth" } });
+		fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
 		await waitFor(() => expect(stageSystemConfig).toHaveBeenCalledTimes(1));
 		expect(vi.mocked(stageSystemConfig).mock.calls[0]?.[0]).toEqual({
 			auth: { token_ttl: "4h", jwt_secret: "******" },
@@ -251,7 +255,8 @@ describe("保存暂存（动作条矩阵，§4.2）", () => {
 	});
 
 	it("成功后 isLocalDirty=false（输入回基准、徽标消失、按钮禁用）、黄条「已暂存」（apply_status 来自重新 GET）", async () => {
-		vi.mocked(fetchSystemConfig).mockResolvedValueOnce({ ...BASE }).mockResolvedValue({ ...BASE, apply_status: "staged" });
+		// T12 起：PUT 前有复核 GET——全部 GET 返回 staged，避免复核误判并发 mismatch 拦截
+		vi.mocked(fetchSystemConfig).mockResolvedValue({ ...BASE, apply_status: "staged" });
 		await openVars();
 		await editTo("RELEASE", "r1", "r2");
 		fireEvent.click(screen.getByRole("button", { name: zhCN.config.saveStage }));

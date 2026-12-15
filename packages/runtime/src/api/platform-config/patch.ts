@@ -108,6 +108,16 @@ export function isDirtyLeaf(leaf: FlatLeaf, edited: unknown): boolean {
 	return leaf.value !== edited;
 }
 
+// §4.4 并发复核：对比 (generation, apply_status) 二元组——generation 单值不够
+// （PUT 暂存不改 generation）；不一致即视为其他管理员操作过（进程重启 gen 归零
+// 必判 mismatch，安全侧误报可接受）
+export function recheckMismatch(
+	lastKnown: { generation: number, apply_status: string },
+	fresh: { generation: number, apply_status: string },
+): boolean {
+	return lastKnown.generation !== fresh.generation || lastKnown.apply_status !== fresh.apply_status;
+}
+
 export function parseStagedEnvelope(env: { code: number, msg?: string, data?: unknown }): StagedResult {
 	if (env.code !== 202)
 		return { staged: false };

@@ -87,6 +87,7 @@ export const flattenLeaves = _fn;
 export const buildSectionPatch = _fn;
 export const isDirtyLeaf = _fn;
 export const parseStagedEnvelope = _fn;
+export const recheckMismatch = _fn;
 export const displayValue = _fn;
 // 方案路由归并（P1-14/R21 读端点 + 分组纯函数）
 export const fetchSolutionRoutes = _fn;

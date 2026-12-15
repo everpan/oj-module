@@ -2,17 +2,18 @@
 // 左段目录 + 右单段表单。GET 走 silentError（API 层）：404 / dsn_mode 缺失或 false
 // → YAML 人话空态，403 → 错误态透传服务端 msg；本组件不再触发全局 toast（防双报）。
 // superadmin 受控编辑（§4.1 类型映射 / 单项还原 / vars 增删键）；动作条按 §4.2 矩阵
-// 渲染（保存暂存本任务接线，reload/撤销/回滚仅矩阵禁用态——T12/13 接逻辑）。
+// 渲染；确认矩阵五流与 (generation, apply_status) 双侧并发复核 T12 接线（confirm-flows）。
 import type { FlatLeaf, SystemConfigData } from "@oj-module/runtime";
 import type { ReactNode } from "react";
 
-import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, stageSystemConfig, useUserStore } from "@oj-module/runtime";
+import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, recheckMismatch, revertSystemConfig, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
+import { Alert, App, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { filterLeaves, mergedLeaves } from "./config-filter";
+import { useConfigConfirms } from "./confirm-flows";
 import { useConfigEditor } from "./use-config-editor";
 
 // 设计 §4：危险段目录带 ⚠ 标识
@@ -201,8 +202,8 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 }
 
 // §4.2 动作条：两个独立脏态（本地未保存 / 服务端已暂存）分条呈现；
-// reload / 撤销暂存 / 回滚上一版本任务仅渲染矩阵禁用态（逻辑 T12/13 接线）
-function ActionBar({ data, staged, isLocalDirty, localCount, staging, onStage }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, onStage: () => void }) {
+// reload/revert/rollback 确认流 T12 接线（trigger 后收敛轮询/409 归 T13）
+function ActionBar({ data, staged, isLocalDirty, localCount, staging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
 	const { t } = useTranslation();
 	return (
 		<div className="flex flex-col gap-1 pt-2">
@@ -210,12 +211,10 @@ function ActionBar({ data, staged, isLocalDirty, localCount, staging, onStage }:
 			{staged && <Alert type="warning" showIcon message={t("system:config.stagedBanner")} />}
 			<div className="flex flex-wrap gap-2">
 				<Button type="primary" loading={staging} disabled={!isLocalDirty || staging} onClick={onStage}>{t("system:config.saveStage")}</Button>
-				{/* T12：reload 确认框（列 pending 全量 + 本地脏自动先暂存，§4.2/§4.3） */}
-				<Button disabled={!(isLocalDirty || staged)}>{t("system:config.reload")}</Button>
-				{/* T12：revert 确认框（清除服务端暂存与本地草稿，§4.3） */}
-				<Button disabled={!staged}>{t("system:config.revert")}</Button>
-				{/* T13：rollback 确认框（盲操作明示，§4.3）；矩阵条件 apply_status idle/staged */}
-				<Button disabled={!(staged || data.apply_status === "idle")}>{t("system:config.rollback")}</Button>
+				<Button disabled={!(isLocalDirty || staged)} onClick={onReload}>{t("system:config.reload")}</Button>
+				<Button disabled={!staged} onClick={onRevert}>{t("system:config.revert")}</Button>
+				{/* 矩阵条件 apply_status idle/staged；确认框盲操作明示（§4.3） */}
+				<Button disabled={!(staged || data.apply_status === "idle")} onClick={onRollback}>{t("system:config.rollback")}</Button>
 			</div>
 		</div>
 	);
@@ -223,6 +222,8 @@ function ActionBar({ data, staged, isLocalDirty, localCount, staging, onStage }:
 
 export default function ConfigView() {
 	const { t } = useTranslation();
+	const { message } = App.useApp();
+	const confirms = useConfigConfirms();
 	const roles = useUserStore(s => s.roles);
 	const isSuper = roles.includes("superadmin");
 	const { state, loading } = useConfigLoad();
@@ -248,6 +249,7 @@ export default function ConfigView() {
 		return <Alert className="mt-8" type="error" showIcon message={t("system:config.loadFailed")} description={state.msg} />;
 
 	const doc = state.data.doc;
+	const cfg = state.data;
 	const sections = Object.keys(doc);
 	// 单段切换（§4 定稿）：current 失效（doc 变化/未选）时回落第一段
 	const active = current && sections.includes(current) ? current : sections[0];
@@ -282,17 +284,44 @@ export default function ConfigView() {
 	}
 	// 裁定 A：逐段 buildSectionPatch（GET 段值 + edits 深合并，未触碰含 masked 原样回传），
 	// 多段 edits 合并为一个 patch 对象；edits 空段返回 null 不进 patch
+	function buildPatch(): Record<string, unknown> {
+		const patch: Record<string, unknown> = {};
+		for (const [section, pathEdits] of Object.entries(edits)) {
+			const merged = buildSectionPatch(doc[section], pathEdits);
+			if (merged)
+				patch[section] = merged;
+		}
+		return patch;
+	}
+	// 页面 last-known 二元组（§4.4）：stagedHint 乐观窗口期以页面信念（staged）为 last-known，
+	// 防重 GET 已回 staged 时的假性 mismatch
+	function lastKnownTuple(): { generation: number, apply_status: string } {
+		return { generation: cfg.generation, apply_status: cfg.apply_status === "staged" || stagedHint ? "staged" : cfg.apply_status };
+	}
+	// §4.4 写前复核（PUT 前双侧之一）：重拉 GET 对比 (generation, apply_status)；
+	// mismatch → 确认框把关（取消不发请求）；复核 GET 失败不阻塞写（服务端 409 兜底）
+	async function precheckWrite(): Promise<boolean> {
+		let fresh: SystemConfigData | undefined;
+		try {
+			fresh = await fetchSystemConfig();
+		}
+		catch {
+			return true;
+		}
+		if (!fresh || !recheckMismatch(lastKnownTuple(), fresh))
+			return true;
+		return confirms.confirmMismatch();
+	}
 	async function handleStage(): Promise<void> {
-		// TODO(T12): 含危险段（db/auth/server/tenant）edits 时弹输入段名确认（设计 §4.3）——hook 位
+		// §4.3 危险段输入段名确认（不符拒闭弹窗不发 PUT；取消亦不发）
+		const dangerSections = Object.keys(edits).filter(s => DANGER_SECTIONS.has(s));
+		if (dangerSections.length > 0 && !(await confirms.confirmDangerStage(dangerSections)))
+			return;
+		if (!(await precheckWrite()))
+			return;
 		setStaging(true);
 		try {
-			const patch: Record<string, unknown> = {};
-			for (const [section, pathEdits] of Object.entries(edits)) {
-				const merged = buildSectionPatch(doc[section], pathEdits);
-				if (merged)
-					patch[section] = merged;
-			}
-			await stageSystemConfig(patch);
+			await stageSystemConfig(buildPatch());
 			// 成功后本地态并入「服务端已暂存」：清草稿 + 重新 GET（apply_status 以服务端为真源）；
 			// 乐观置位防「重 GET 失败停在 idle」的黄条失败窗口（202 已真暂存），下轮 GET 修正
 			clearEdits();
@@ -309,6 +338,66 @@ export default function ConfigView() {
 		}
 		finally {
 			setStaging(false);
+		}
+	}
+	// §4.2/§4.3 reload：确认框清单含本地脏项 + pending 实际内容；stage-then-trigger
+	// T13 接缝：trigger 成功后的收敛轮询（workers 逐 worker generation）与
+	// 409「reload in progress」细化处理在此接入，本任务止于 invalidate + success
+	async function handleReload(): Promise<void> {
+		// 清单数据源（pending 实际内容）+ reload 前复核（§4.4 双侧之二）合一的 fresh GET
+		let fresh: SystemConfigData;
+		try {
+			fresh = await fetchSystemConfig();
+		}
+		catch {
+			return; // silentError：复核 GET 失败静默退出，页面状态由既有 GET 态呈现
+		}
+		const mismatch = recheckMismatch(lastKnownTuple(), fresh);
+		if (mismatch && !(await confirms.confirmMismatch()))
+			return;
+		if (!(await confirms.confirmReload({ doc, edits, dirtyPaths: dirtyMap, pending: fresh.pending, generation: fresh.generation, mismatch })))
+			return;
+		try {
+			// 本地脏自动先暂存（用户已在确认框拍板清单，危险段不再二次输入段名）
+			if (isLocalDirty) {
+				await stageSystemConfig(buildPatch());
+				clearEdits();
+				setStagedHint(true);
+			}
+			await triggerSystemConfig();
+			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			message.success(t("system:config.reloadTriggered"));
+		}
+		catch {
+			// 写动词错误由全局 toast 报告（含 409 reload in progress），页面不双报
+		}
+	}
+	async function handleRevert(): Promise<void> {
+		if (!(await confirms.confirmRevert()))
+			return;
+		try {
+			await revertSystemConfig();
+			// §4.3 明示语义：撤销暂存同时清空本地草稿
+			clearEdits();
+			setStagedHint(false);
+			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			message.success(t("system:config.revertDone"));
+		}
+		catch {
+			// 409（reload in progress）等由全局 toast 透传，页面不双报（T13 细化）
+		}
+	}
+	async function handleRollback(): Promise<void> {
+		const from = cfg.generation;
+		if (!(await confirms.confirmRollback(from, from + 1)))
+			return;
+		try {
+			await rollbackSystemConfig();
+			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			message.success(t("system:config.rollbackDone"));
+		}
+		catch {
+			// 409（reload in progress）等由全局 toast 透传，页面不双报（T13 细化）
 		}
 	}
 
@@ -337,8 +426,9 @@ export default function ConfigView() {
 					selectedKeys={[showSection]}
 					items={sections.map((s) => {
 						const label = DANGER_SECTIONS.has(s) ? `⚠ ${s}` : s;
-						const dirtyN = sectionDirtyCount(s);
-						return { key: s, label: `${label}${counts ? ` (${counts[s]})` : ""}${dirtyN > 0 ? ` (${dirtyN})` : ""}` };
+						// 查询命中徽标 × 脏徽标并存合并为单徽标（T11 移交钉）：查询态显示命中数（含 0），非查询态显示脏数
+						const n = counts ? counts[s] : sectionDirtyCount(s);
+						return { key: s, label: counts || n > 0 ? `${label} (${n})` : label };
 					})}
 					onClick={({ key }) => setCurrent(key)}
 				/>
@@ -376,9 +466,9 @@ export default function ConfigView() {
 					)}
 				</div>
 			</div>
-			{/* 动作条插槽：只读层不渲染（§3 只读门）；保存暂存 T11 接线，其余 T12/13 */}
+			{/* 动作条插槽：只读层不渲染（§3 只读门）；确认矩阵五流 T12 接线，trigger 后收敛轮询/409 归 T13 */}
 			<div id="config-actionbar-slot">
-				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} onStage={() => handleStage()} />}
+				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
 			</div>
 		</div>
 	);
