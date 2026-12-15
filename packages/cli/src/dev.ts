@@ -19,7 +19,7 @@
 
 import type { ContractMockRoute } from "./contract/mock";
 import type { MockRoute } from "./dev-mock";
-import type { OjProcess } from "./oj";
+import type { OjProcess, StartOjPoll } from "./oj";
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -109,8 +109,8 @@ export interface DevOptions {
 	shellDist?: string
 	/** 注入重建函数（测试）；默认 buildModules（不合并全站，产物只写模块） */
 	buildModulesFn?: (projectRoot: string) => Promise<unknown>
-	/** 注入桩 oj（测试）；默认 startOj；纯前端工程不调用。第三参为目录（→ --api-path）或已拼好的旗标数组（→ --module-root） */
-	ojStarter?: (configPath: string, base: string, apiSource: string | string[]) => OjProcess
+	/** 注入桩 oj（测试）；默认 startOj；纯前端工程不调用。第三参为目录（→ --api-path）或已拼好的旗标数组（→ --module-root）；第七参为 serve 配置覆盖（配置表模式：yaml 仍第一参作信息源，DSN 只进 -c） */
+	ojStarter?: (configPath: string, base: string, apiSource: string | string[], poll?: StartOjPoll, extraArgs?: string[], logsDir?: string, serveConfigOverride?: string) => OjProcess
 	/** 强制纯前端形态（不起 oj，/api 走 mock） */
 	frontendOnly?: boolean
 	/** 启用 Vite 风格快捷键（默认仅 TTY 启用；测试可强制开） */
@@ -215,7 +215,7 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 		const convergeToken = randomBytes(32).toString("hex");
 		const effectiveConfigPath = mergeConfigForDev(projectRoot, configPath, { extraVars: { ojm_converge_token: convergeToken } });
 		await ensureDevCert(effectiveConfigPath);
-		const fallbackStarter = (cfg: string, b: string, apiSrc: string | string[]) => startOj(cfg, b, apiSrc);
+		const fallbackStarter = (cfg: string, b: string, apiSrc: string | string[], poll?: StartOjPoll, extraArgs?: string[], logsDir?: string, serveOverride?: string) => startOj(cfg, b, apiSrc, poll, extraArgs, logsDir, serveOverride);
 		const starter: NonNullable<DevOptions["ojStarter"]> = opts.ojStarter ?? fallbackStarter;
 		// 配置表（DSN）模式（设计稿 20261216-0038）：tmp yaml 派生链照常（端口预检/健康
 		// 检查/初始 doc 来源都读它），只把 oj serve 的 -c 实参换成 DSN。首启导入每次跑
@@ -230,7 +230,8 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 				console.warn(`[ojm] ⚠️ config init 失败（不阻断启动；若为全新库请检查 DSN 可达性）：${error instanceof Error ? error.message : String(error)}`);
 			}
 		}
-		oj = starter(dsn ?? effectiveConfigPath, apiBase, apiSource);
+		// yaml 恒第一参（port/host/健康检查信息源）；DSN 模式只经 serveOverride 进 -c（CT-2 双职责拆分）
+		oj = starter(effectiveConfigPath, apiBase, apiSource, undefined, undefined, undefined, dsn);
 		try {
 			await oj.ready; // 失败人话报错（stderr 尾部），fail-fast
 		}

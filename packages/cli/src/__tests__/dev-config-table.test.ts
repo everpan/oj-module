@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { devServer, maskDsnForLog, resolveConfigFrom, resolveConfigTableDsn } from "../dev";
 import { UsageError } from "../exit-codes";
+import { startOj } from "../oj";
 
 let root = "";
 
@@ -42,6 +43,10 @@ const FAKE_OJ = [
 	"}",
 	"if (a[0] === \"secret\" && a[1] === \"open\") {",
 	"\tprocess.stdout.write(a[a.length - 1].replace(/^ENC\\[/, \"\").replace(/\\]$/, \"\"));",
+	"\tprocess.exit(0);",
+	"}",
+	"if (a[0] === \"serve\") {",
+	"\tfs.appendFileSync(process.env.OJM_FAKE_OJ_RECORD, JSON.stringify(a) + \"\\n\");",
 	"\tprocess.exit(0);",
 	"}",
 	"process.exit(0);",
@@ -109,25 +114,27 @@ describe("devServer 接线（runner 注入侧钉）", () => {
 		port = 36174,
 	) {
 		const order: string[] = [];
-		let servedConfig = "";
+		let servedYaml = "";
+		let servedOverride: string | undefined;
 		const server = await devServer(projectRoot, {
 			buildModulesFn: async () => {},
 			configInitRunner: (got, from) => {
 				order.push(`init:${got}|${from}`);
 			},
-			ojStarter: (configPath) => {
-				order.push(`serve:${configPath}`);
-				servedConfig = configPath;
+			ojStarter: (configPath, _base, _source, _poll?, _extraArgs?, _logsDir?, serveOverride?) => {
+				order.push(`serve:${serveOverride}`);
+				servedYaml = configPath;
+				servedOverride = serveOverride;
 				return stubOj;
 			},
 			convergeTrigger: () => {},
 			port,
 			...extra,
 		});
-		return { order, servedConfig, server };
+		return { order, servedYaml, servedOverride, server };
 	}
 
-	it("⑤a given 自定 DSN 开关 When devServer Then init 先于 serve、starter 收 DSN、口令不进日志", async () => {
+	it("⑤a given 自定 DSN 开关 When devServer Then init 先于 serve、yaml 仍第一参、DSN 走 serveOverride、口令不进日志", async () => {
 		const projectRoot = newProject();
 		const dsn = "mysql://ojm:sup3rsecret@db.example.com:3306/ojm";
 		const logs: string[] = [];
@@ -137,9 +144,9 @@ describe("devServer 接线（runner 注入侧钉）", () => {
 		};
 		let server: http.Server;
 		let order: string[];
-		let servedConfig: string;
+		let servedYaml: string;
 		try {
-			({ order, servedConfig, server } = await startWithStubs(projectRoot, { configTable: dsn }));
+			({ order, servedYaml, server } = await startWithStubs(projectRoot, { configTable: dsn }));
 		}
 		finally {
 			console.log = origLog;
@@ -147,28 +154,33 @@ describe("devServer 接线（runner 注入侧钉）", () => {
 		await closeServer(server);
 		expect(order).toHaveLength(2);
 		expect(order[0]).toBe(`init:${dsn}|${path.join(projectRoot, ".ojm-tmp-config.yaml")}`);
-		expect(servedConfig).toBe(dsn);
+		// 双职责拆分（CT-2 真机实锤）：yaml 信息源仍第一参（port/host/健康检查读它），DSN 只进 serveOverride
+		expect(order[1]).toBe(`serve:${dsn}`);
+		expect(servedYaml).toBe(path.join(projectRoot, ".ojm-tmp-config.yaml"));
 		// 终端打印脱敏（BDD 场景②）：明文口令不出现，掩码形态出现
 		const printed = logs.join("\n");
 		expect(printed).not.toContain("sup3rsecret");
 		expect(printed).toContain("mysql://ojm:******@db.example.com:3306/ojm");
 	});
 
-	it("⑤b given 无开关 When devServer Then runner 不跑、starter 仍收 tmp yaml 路径（现状）", async () => {
+	it("⑤b given 无开关 When devServer Then runner 不跑、starter 收 tmp yaml 且无 override（现状）", async () => {
 		const projectRoot = newProject();
-		const { order, servedConfig, server } = await startWithStubs(projectRoot, {}, 36175);
+		const { order, servedYaml, servedOverride, server } = await startWithStubs(projectRoot, {}, 36175);
 		await closeServer(server);
 		expect(order).toHaveLength(1);
-		expect(servedConfig).toBe(path.join(projectRoot, ".ojm-tmp-config.yaml"));
+		expect(servedYaml).toBe(path.join(projectRoot, ".ojm-tmp-config.yaml"));
+		expect(servedOverride).toBeUndefined();
 	});
 
 	it("⑤c given --config-table + --from 显式来源 When devServer Then init 收解析后的指定文件而非 tmp yaml", async () => {
 		const projectRoot = newProject();
 		fs.writeFileSync(path.join(projectRoot, "my-config.yaml"), "server:\n  port: 39791\n");
-		const { order, server } = await startWithStubs(projectRoot, { configTable: true, configFrom: "my-config.yaml" }, 36176);
+		const { order, servedYaml, server } = await startWithStubs(projectRoot, { configTable: true, configFrom: "my-config.yaml" }, 36176);
 		await closeServer(server);
 		expect(order).toHaveLength(2);
 		expect(order[0]).toBe(`init:sqlite://${projectRoot}/.ojm-dev-config.sqlite|${path.join(projectRoot, "my-config.yaml")}`);
+		expect(order[1]).toBe(`serve:sqlite://${projectRoot}/.ojm-dev-config.sqlite`);
+		expect(servedYaml).toBe(path.join(projectRoot, ".ojm-tmp-config.yaml"));
 	});
 });
 
@@ -189,5 +201,30 @@ describe("--from <yaml>（v1.1）", () => {
 	it("⑧given --config-table + 不存在的 --from When devServer Then fail-fast 人话报错、零启动", async () => {
 		const projectRoot = newProject();
 		await expect(devServer(projectRoot, { configTable: true, configFrom: "nope.yaml" })).rejects.toThrow(/nope\.yaml/);
+	});
+});
+
+describe("startOj serveConfigOverride（CT-2 真机实锤回归钉）", () => {
+	it("⑨given serveConfigOverride When startOj Then spawn -c 为 DSN，port/host 信息源仍读 yaml", async () => {
+		const projectRoot = newProject();
+		const record = path.join(projectRoot, "oj-argv.jsonl");
+		const dsn = `sqlite://${projectRoot}/.ojm-dev-config.sqlite`;
+		const configPath = path.join(projectRoot, "config.yaml");
+		process.env.OJM_FAKE_OJ_RECORD = record;
+		const proc = startOj(configPath, "/api", path.join(projectRoot, "api", "src"), { timeoutMs: 3000 }, [], undefined, dsn);
+		try {
+			// 假 oj 收到 serve 即记录 argv 并秒退 → ready 秒拒绝（异常退出路径）
+			await expect(proc.ready).rejects.toThrow(/异常退出/);
+		}
+		finally {
+			delete process.env.OJM_FAKE_OJ_RECORD;
+			await proc.stop().catch(() => {});
+		}
+		// spawn 的 -c 收 DSN（而非 yaml 路径）
+		const lastArgv = fs.readFileSync(record, "utf-8").trim().split("\n").pop() ?? "[]";
+		const argv = JSON.parse(lastArgv) as string[];
+		expect(argv[argv.indexOf("-c") + 1]).toBe(dsn);
+		// yaml 信息源未被 override 破坏：readOjPort(configPath) 在 spawn 前执行，走到这里即证 port/host 解析未踩 DSN
+		expect(fs.existsSync(configPath)).toBe(true);
 	});
 });
