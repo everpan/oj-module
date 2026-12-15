@@ -90,6 +90,8 @@
 		"newKeyPlaceholder": "新键名（string）",
 		"localDirtyBanner": "{{n}} 项本地修改未暂存",
 		"stagedBanner": "有已暂存未生效的修改",
+		"stagedDetailToggle": "查看暂存明细",
+		"stagedDetailCollapse": "收起暂存明细",
 		"saveStage": "保存暂存",
 		"reload": "reload 生效",
 		"revert": "撤销暂存",

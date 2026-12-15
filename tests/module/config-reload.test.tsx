@@ -396,6 +396,31 @@ describe("外部代际变化草稿弹窗（§4.4：保留/丢弃，不静默清�
 	});
 });
 
+describe("终审 F4：暂存黄条展开 pending 明细", () => {
+	it("given pending 非空 Then 展开入口可见，点开出现 段.键 = 展示值（凭据打码），再点收起消失", async () => {
+		vi.mocked(fetchSystemConfig).mockResolvedValue({
+			...BASE,
+			apply_status: "staged",
+			pending: { vars: { DRILL_PROBE: "v1", SECRET_KEY: "******" } },
+		});
+		renderView();
+		await waitFor(() => expect(screen.getByText(zhCN.config.stagedBanner)).toBeTruthy());
+		expect(screen.queryByText("vars.DRILL_PROBE = v1")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.stagedDetailToggle }));
+		expect(screen.getByText("vars.DRILL_PROBE = v1")).toBeTruthy();
+		expect(screen.getByText("vars.SECRET_KEY = ******")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.stagedDetailCollapse }));
+		expect(screen.queryByText("vars.DRILL_PROBE = v1")).toBeNull();
+	});
+
+	it("given 无 pending 叶子 Then 不显示展开入口", async () => {
+		vi.mocked(fetchSystemConfig).mockResolvedValue({ ...BASE, apply_status: "staged" });
+		renderView();
+		await waitFor(() => expect(screen.getByText(zhCN.config.stagedBanner)).toBeTruthy());
+		expect(screen.queryByRole("button", { name: zhCN.config.stagedDetailToggle })).toBeNull();
+	});
+});
+
 describe("终审 F2：暂存未确认即中止（staged=false 防假成功）", () => {
 	it("reload 自动暂存返回 staged=false Then 中止（零 trigger/零审计）、草稿保留、黄条不亮、stageFailed 提示", async () => {
 		const { recordConfigAudit } = await import("@oj-module/runtime");

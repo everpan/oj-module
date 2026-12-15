@@ -68,6 +68,8 @@ function statusColor(status: string): string {
 const POLL_INTERVAL_MS = 1500;
 // 收敛轮询上限 ~15s（10 轮 × 1.5s，按轮数计不依赖时钟）；超时保持警示态
 const POLL_MAX_ROUNDS = 10;
+// 终审 F4：黄条 pending 明细行数上限（对齐确认框清单 LIST_CAP 口径）
+const STAGED_DETAIL_CAP = 30;
 
 const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 
@@ -230,10 +232,36 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 // reload/revert/rollback 确认流 T12 接线，trigger 后收敛轮询/409 T13 接线
 function ActionBar({ data, staged, isLocalDirty, localCount, staging, reloading, genLagging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, reloading: boolean, genLagging: string[] | undefined, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
 	const { t } = useTranslation();
+	// 终审 F4：黄条可展开查看 pending 明细（段+键+展示值，复用 displayValue 凭据自动打码）；无叶子不显示入口
+	const [showStagedDetail, setShowStagedDetail] = useState(false);
+	const pendingLeaves = Object.entries(data.pending ?? {}).flatMap(([section, val]) => flattenLeaves(val).map(leaf => ({ section, leaf })));
 	return (
 		<div className="flex flex-col gap-1 pt-2">
 			{isLocalDirty && <Alert type="warning" showIcon message={t("system:config.localDirtyBanner", { n: localCount })} />}
-			{staged && <Alert type="warning" showIcon message={t("system:config.stagedBanner")} />}
+			{staged && (
+				<Alert
+					type="warning"
+					showIcon
+					message={(
+						<span className="flex items-center gap-2">
+							{t("system:config.stagedBanner")}
+							{pendingLeaves.length > 0 && (
+								<Button type="link" size="small" className="!px-1" onClick={() => setShowStagedDetail(v => !v)}>
+									{t(showStagedDetail ? "system:config.stagedDetailCollapse" : "system:config.stagedDetailToggle")}
+								</Button>
+							)}
+						</span>
+					)}
+					description={showStagedDetail && pendingLeaves.length > 0 && (
+						<div>
+							{pendingLeaves.slice(0, STAGED_DETAIL_CAP).map(({ section, leaf }) => (
+								<div key={`${section}.${leaf.path}`} className="font-mono text-xs">{`${section}.${leaf.path} = ${displayValue(leaf)}`}</div>
+							))}
+							{pendingLeaves.length > STAGED_DETAIL_CAP && <div className="text-xs opacity-70">{t("system:config.listMore", { n: pendingLeaves.length - STAGED_DETAIL_CAP })}</div>}
+						</div>
+					)}
+				/>
+			)}
 			{genLagging && genLagging.length > 0 && <Alert type="warning" showIcon message={t("system:config.workerLagBanner", { workers: genLagging.join(", ") })} />}
 			<div className="flex flex-wrap gap-2">
 				<Button type="primary" loading={staging} disabled={!isLocalDirty || staging} onClick={onStage}>{t("system:config.saveStage")}</Button>

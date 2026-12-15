@@ -90,6 +90,8 @@
 		"newKeyPlaceholder": "New key (string)",
 		"localDirtyBanner": "{{n}} local change(s) not staged",
 		"stagedBanner": "Staged changes not yet applied",
+		"stagedDetailToggle": "View staged details",
+		"stagedDetailCollapse": "Hide staged details",
 		"saveStage": "Save & stage",
 		"reload": "reload to apply",
 		"revert": "Revert staged",
