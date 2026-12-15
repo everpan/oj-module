@@ -130,7 +130,20 @@
 		"leaveGuardLeave": "Discard and leave",
 		"revertDone": "Staged changes reverted",
 		"rollbackDone": "Rolled back; new generation created",
-		"listMore": "…and {{n}} more"
+		"listMore": "…and {{n}} more",
+		"auditButton": "Audit & Snapshots",
+		"auditTitle": "Audit & Snapshots",
+		"auditLimitNotice": "Page-side audit only: CLI (oj config), SQL, or direct curl to _system/config bypasses this trail; older sites without the audit domain skip recording silently.",
+		"auditLoadFailed": "Failed to load audit trail (the site may not have the config audit domain deployed)",
+		"auditEmpty": "No audit records yet",
+		"auditRetry": "Retry",
+		"auditOperator": "Operator",
+		"auditAction": "Action",
+		"auditTime": "Time",
+		"auditPatchKeys": "Changed keys",
+		"auditSha": "sha256 before → after",
+		"restoreSnapshot": "Restore this version",
+		"restoreDone": "Snapshot restored; new generation created"
 	},
 	"dept": {
 		"name": "Department Name",

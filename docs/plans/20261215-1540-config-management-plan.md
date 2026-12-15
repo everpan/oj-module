@@ -327,12 +327,12 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - service：`recordConfigAudit(entry: { username; action; generation; sha256Before; sha256After; patchKeys: string[]; docSnapshot: unknown }, deps): Promise<void>`；`listConfigAudit({ page, size }, deps): Promise<{ rows: AuditRow[]; total: number }>`（deps 注入 dbo，仿 users domain 模式）
 - handler：`GET/POST /system/config-audit`（POST 校验 superadmin，仿 settings/obo-audit 守卫）
 
-- [ ] **Step 1: 写失败测试**（templates 测试根：`cd packages/cli/templates && pnpm exec vitest run tests/config-audit.spec.ts`；先跑既有套件确认跑法绿）：
+- [x] **Step 1: 写失败测试**（templates 测试根：`cd packages/cli/templates && pnpm exec vitest run tests/config-audit.spec.ts`；先跑既有套件确认跑法绿）：
 	- record → 表内一行、patch_keys JSON 序列化、doc_snapshot 全量
 	- list 分页 total 正确；非 superadmin 写拒绝（handler 层负向）
-- [ ] **Step 2: 跑红 → 实现（迁移三方言 + service + handler + seed 菜单行）→ 跑绿**
-- [ ] **Step 3: templates `typecheck` 过（`pnpm -C packages/cli/templates typecheck:api`）
-- [ ] **Step 4: Commit** `feat(templates): sys_config_audit 审计域——迁移/service/handler/菜单 seed（TDD）`
+- [x] **Step 2: 跑红 → 实现（迁移三方言 + service + handler + seed 菜单行）→ 跑绿**
+- [x] **Step 3: templates `typecheck` 过（`pnpm -C packages/cli/templates typecheck:api`）
+- [x] **Step 4: Commit** `feat(templates): sys_config_audit 审计域——迁移/service/handler/菜单 seed（TDD）`
 
 ### Task 16: runtime 审计 API + 页面审计抽屉 + 快照恢复
 
@@ -343,9 +343,32 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - Test: `tests/module/config-audit-drawer.test.tsx`
 
 **Interfaces (Consumes):** Task 15 handler；Task 6 `rewriteSystemConfigDoc`。
-- [ ] **Step 1: 写失败测试**：抽屉渲染流水（username/action/键集/sha 前后）；「恢复此版本」→ 确认框 → 调 rewriteSystemConfigDoc(doc_snapshot) → 审计列表新增 restore 行（mock 断言）；reload/rollback/revert/stage 成功后 record 被调一次
-- [ ] **Step 2: 跑红 → 实现 → 跑绿**
-- [ ] **Step 3: Commit** `feat(system): 审计抽屉与快照恢复——写动作留痕（TDD）`
+
+**契约对齐（控制器裁定）：**
+- T15 线格式：GET `system/config-audit?page=&size=` → `{ rows: AuditRow[], total }`（snake_case，`created_at` 为 epoch **毫秒**）；POST body camelCase `{ action, generation, sha256Before?, sha256After?, patchKeys?, docSnapshot }`（username 服务端自取）。`confirmRestore` 的 `time` 与 dev fake 审计统一按毫秒对齐。
+- 老站点无 `/system/config-audit`（404）：`fetchConfigAuditList` / `recordConfigAudit` 均带 `silentError: true`；调用方 `recordConfigAudit(...).catch(() => {})` 静默吞错，绝不让审计失败拖垮已成功的写动作。
+- `docSnapshot` 语义钉：stage 取「暂存后目标 doc」（before doc + 整段 patch 合并）；reload/revert/rollback/restore 取动作后最新 GET `doc`（无新鲜 GET 时回退动作前/快照 doc）；sha 空值展示 `—`；epoch 毫秒渲染。
+
+**BDD 用例表：**
+
+| 场景 | Given | When | Then |
+|---|---|---|---|
+| API 契约与静默 | 请求打桩 | 调 fetch/record | URL/方法/searchParams 正确且均带 silentError:true；404 reject 不弹 toast |
+| 抽屉流水渲染 | 超管 + 2 行审计（含空 sha） | 点「审计与快照」 | 展示 username/动作 Tag/毫秒时间/gen/patch_keys/`sha 前 → 后`（空为 —）+ §6.4 Alert |
+| 快照恢复成功 | 抽屉一行 doc_snapshot | 恢复此版本 → 确定 | PUT `_system/config` 整份回写 → 清草稿 + invalidate → POST restore 行 → 抽屉刷新出新行 |
+| 恢复前复核拦截 | 服务端代际已变 | 恢复此版本 → 确定恢复 → 取消并发确认 | 零 PUT，抽屉保持打开 |
+| 写动作留痕 | stage/reload/revert/rollback 各成功一次 | 执行动作 | 各 record 一次（action/前后 sha/patchKeys 符合契约） |
+| 审计失败静默 | record reject 404 | stage 成功 | stage 照常成功、无全局错误 toast |
+| 只读门 | 非 superadmin | 渲染配置页 | 无「审计与快照」按钮 |
+
+- [x] **Step 1: 写失败测试**：抽屉渲染流水（username/action/键集/sha 前后）；「恢复此版本」→ 确认框 → 调 rewriteSystemConfigDoc(doc_snapshot) → 审计列表新增 restore 行（mock 断言）；reload/rollback/revert/stage 成功后 record 被调一次
+- [x] **Step 2: 跑红 → 实现 → 跑绿**
+- [x] **Step 3: Commit** `feat(system): 审计抽屉与快照恢复——写动作留痕（TDD）`
+
+**Task 16 小结（2026-12-15）：**
+- **关键过程**：先落 BDD 用例表与 API/抽屉失败测试（跑红），再实现 runtime `fetchConfigAuditList`/`recordConfigAudit`（双 `silentError: true`，调用方 `.catch(() => {})` 静默容错老站点 404）、`RUNTIME_STUB_SOURCE` 同步、`audit-drawer.tsx`（分页 Table + §6.4 限制 Alert + 内联错误态）与 `config-view.tsx` 四写动作留痕及快照恢复流。`confirmRestore` 与 dev fake 审计统一对齐 T15 毫秒时间戳与 camelCase POST 线格式。
+- **排障与连带修复**：① 发现 TanStack Query structuralSharing 在深等数据下复用旧引用（`after === before` 既可能是重 GET 失败回退，也可能是数据未变），`refetchConfig` 返回 `{ data, isFresh }` 兼顾黄条乐观置位与审计读取；② reload 收敛后不再多发冗余 GET（直接读 `pollConvergence` 末轮缓存），避免干扰 T13 `loaded_at` 重启探测时序；③ 补齐 T14 遗漏的 `config-editing.test.tsx` / `config-filter.test.tsx` data-router 包装（原 HEAD 即红）。
+- **耗时**：约 30 分钟（含红绿循环、reload 回归排查与静态门禁）。
 
 ### Task 17: i18n 补全与一致性
 
@@ -409,8 +432,8 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P4 | T12 确认矩阵+复核 | - [x] |
 | P4 | T13 reload 收敛 | - [x] |
 | P4 | T14 离开守卫 | - [x] |
-| P5 | T15 模板审计域 | - [ ] |
-| P5 | T16 抽屉+快照恢复 | - [ ] |
+| P5 | T15 模板审计域 | - [x] |
+| P5 | T16 抽屉+快照恢复 | - [x] |
 | P5 | T17 i18n 补全 | - [ ] |
 | P6 | T18 静态门禁 | - [ ] |
 | P6 | T19 真机验收 | - [ ] |

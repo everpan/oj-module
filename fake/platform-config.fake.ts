@@ -28,7 +28,7 @@ interface ConfigAuditRow {
 	generation: number
 	sha256_before: string
 	sha256_after: string
-	patch_keys: unknown
+	patch_keys: string[]
 	doc_snapshot: unknown
 	created_at: number
 }
@@ -154,13 +154,13 @@ export default defineFakeRoute([
 		response: () => ({ code: 405, msg: "页面不含删段能力" }),
 	},
 
-	// ---- 审计流水（P5 dev 侧占位：页面在每个写动作成功后 POST 一行，§6.2） ----
+	// ---- 审计流水（P5 dev 侧占位：对齐 T15 模板 handler——camelCase POST / snake_case 行 / epoch 毫秒） ----
 	{
 		url: "/system/config-audit",
 		method: "get",
 		response: ({ query }) => {
 			const page = Number(query.page ?? 1);
-			const size = Number(query.size ?? 10);
+			const size = Number(query.size ?? 20);
 			const start = (page - 1) * size;
 			return ojOk({
 				rows: auditRows.slice().reverse().slice(start, start + size), // 新流水在前
@@ -172,21 +172,18 @@ export default defineFakeRoute([
 		url: "/system/config-audit",
 		method: "post",
 		response: ({ body }) => {
-			const row = { ...body } as Partial<ConfigAuditRow>;
-			delete row.id;
-			delete row.created_at;
+			const b = (body ?? {}) as Record<string, unknown>;
 			auditRows.push({
-				username: "superadmin",
-				action: "stage",
-				generation,
-				sha256_before: "",
-				sha256_after: "",
-				patch_keys: [],
-				doc_snapshot: {},
-				...row,
 				id: auditRows.length + 1,
-				created_at: Math.floor(Date.now() / 1000),
-			} as ConfigAuditRow);
+				username: "superadmin",
+				action: String(b.action ?? "stage"),
+				generation: Number(b.generation ?? generation),
+				sha256_before: String(b.sha256Before ?? ""),
+				sha256_after: String(b.sha256After ?? ""),
+				patch_keys: Array.isArray(b.patchKeys) ? b.patchKeys.map(String) : [],
+				doc_snapshot: b.docSnapshot ?? {},
+				created_at: Date.now(), // epoch 毫秒（对齐 T15 service Date.now()）
+			});
 			return ojOk({ ok: true });
 		},
 	},

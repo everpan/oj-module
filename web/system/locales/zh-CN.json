@@ -130,7 +130,20 @@
 		"leaveGuardLeave": "丢弃并离开",
 		"revertDone": "已撤销暂存",
 		"rollbackDone": "已回滚并生成新代际",
-		"listMore": "…还有 {{n}} 项"
+		"listMore": "…还有 {{n}} 项",
+		"auditButton": "审计与快照",
+		"auditTitle": "审计与快照",
+		"auditLimitNotice": "审计仅为页面侧留痕：CLI（oj config）、SQL 或 curl 直调 _system/config 均不经过本链路；未部署审计域的老站点会静默跳过留痕。",
+		"auditLoadFailed": "审计流水加载失败（站点可能未部署配置审计域）",
+		"auditEmpty": "暂无审计记录",
+		"auditRetry": "重试",
+		"auditOperator": "操作者",
+		"auditAction": "动作",
+		"auditTime": "时间",
+		"auditPatchKeys": "改动键",
+		"auditSha": "sha256 前 → 后",
+		"restoreSnapshot": "恢复此版本",
+		"restoreDone": "已恢复所选快照并生成新代际"
 	},
 	"dept": {
 		"name": "部门名称",

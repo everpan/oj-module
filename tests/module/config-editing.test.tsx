@@ -12,13 +12,14 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { App as AntdApp } from "antd";
 import i18n from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import zhCN from "../../web/system/locales/zh-CN.json";
 
 vi.mock("@oj-module/runtime", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@oj-module/runtime")>();
-	return { ...actual, fetchSystemConfig: vi.fn(), stageSystemConfig: vi.fn(), useUserStore: vi.fn() };
+	return { ...actual, fetchSystemConfig: vi.fn(), stageSystemConfig: vi.fn(), recordConfigAudit: vi.fn(), useUserStore: vi.fn() };
 });
 
 const { fetchSystemConfig, stageSystemConfig, useUserStore } = await import("@oj-module/runtime");
@@ -70,11 +71,13 @@ beforeEach(() => {
 
 function renderView() {
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	// T14 起 ConfigView 内嵌离开守卫（useBlocker/useLocation 需 data router 上下文）
+	const router = createMemoryRouter([{ path: "*", element: <ConfigView /> }], { initialEntries: ["/system/config"] });
 	return render(
 		<QueryClientProvider client={qc}>
 			<I18nextProvider i18n={i18n}>
 				<AntdApp>
-					<ConfigView />
+					<RouterProvider router={router} />
 				</AntdApp>
 			</I18nextProvider>
 		</QueryClientProvider>,

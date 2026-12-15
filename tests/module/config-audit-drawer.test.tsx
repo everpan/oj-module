@@ -1,0 +1,320 @@
+import type { ConfigAuditRow, SystemConfigData } from "@oj-module/runtime";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+// BDD：配置审计抽屉 + 快照恢复 + 写动作留痕（T16，设计 §6 / 计划 Task 16）。
+//
+// 流水渲染（username/动作/毫秒时间/gen/patch_keys/sha 前后 + §6.4 页面侧留痕提示）；
+// 「恢复此版本」→ confirmRestore → precheckWrite → rewriteSystemConfigDoc(doc_snapshot)
+// → 清草稿 + invalidate + 记录 restore 行 + 抽屉刷新；stage/reload/revert/rollback 成功后
+// 各 recordConfigAudit 一次；审计 404 静默吞错不拖垮已成功的写动作。
+import { App as AntdApp } from "antd";
+import i18n from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import zhCN from "../../web/system/locales/zh-CN.json";
+
+vi.mock("@oj-module/runtime", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@oj-module/runtime")>();
+	return {
+		...actual,
+		fetchSystemConfig: vi.fn(),
+		stageSystemConfig: vi.fn(),
+		triggerSystemConfig: vi.fn(),
+		revertSystemConfig: vi.fn(),
+		rollbackSystemConfig: vi.fn(),
+		rewriteSystemConfigDoc: vi.fn(),
+		fetchConfigAuditList: vi.fn(),
+		recordConfigAudit: vi.fn(),
+	};
+});
+
+const {
+	fetchSystemConfig,
+	stageSystemConfig,
+	triggerSystemConfig,
+	revertSystemConfig,
+	rollbackSystemConfig,
+	rewriteSystemConfigDoc,
+	fetchConfigAuditList,
+	recordConfigAudit,
+	useUserStore,
+} = await import("@oj-module/runtime");
+const { default: ConfigView } = await import("../../web/system/pages/config/config-view");
+
+const DOC = {
+	server: { port: 9781, host: "0.0.0.0" },
+	vars: { RELEASE: "r1", FEATURE_X: "off" },
+	auth: { jwt_secret: "******", token_ttl: "2h" },
+};
+const BASE: SystemConfigData = {
+	doc: DOC,
+	pending: {},
+	generation: 3,
+	sha256: "abc123",
+	apply_status: "idle",
+	workers: [{ worker_index: 0, pid: 101, generation: 3 }],
+	leader_status: null,
+	dsn_mode: true,
+	loaded_at: 1700604800,
+};
+const SNAPSHOT_DOC = { ...DOC, vars: { RELEASE: "r0", FEATURE_X: "off" } };
+const ROWS: ConfigAuditRow[] = [
+	{
+		id: 2,
+		username: "alice",
+		action: "stage",
+		generation: 3,
+		sha256_before: "abc123",
+		sha256_after: "",
+		patch_keys: ["vars.RELEASE"],
+		doc_snapshot: { ...DOC, vars: { RELEASE: "r2", FEATURE_X: "off" } },
+		created_at: 1700604800000,
+	},
+	{
+		id: 1,
+		username: "bob",
+		action: "rollback",
+		generation: 2,
+		sha256_before: "",
+		sha256_after: "def456",
+		patch_keys: [],
+		doc_snapshot: SNAPSHOT_DOC,
+		created_at: 1700604700000,
+	},
+];
+
+beforeAll(() => {
+	if (!i18n.isInitialized) {
+		i18n.use(initReactI18next).init({
+			lng: "zh-CN",
+			fallbackLng: "zh-CN",
+			ns: ["system"],
+			defaultNS: "system",
+			resources: { "zh-CN": { system: zhCN } },
+			interpolation: { escapeValue: false },
+		});
+	}
+});
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	document.body.innerHTML = "";
+	useUserStore.setState({ roles: ["superadmin"] } as never);
+	vi.mocked(fetchSystemConfig).mockResolvedValue(structuredClone(BASE));
+	vi.mocked(stageSystemConfig).mockResolvedValue({ staged: true, rolloutId: "ro-1" });
+	vi.mocked(triggerSystemConfig).mockResolvedValue({ generation: 4, applied: ["vars"], restart_pending: [], kept_listener: [] });
+	vi.mocked(revertSystemConfig).mockResolvedValue({ reverted: true });
+	vi.mocked(rollbackSystemConfig).mockResolvedValue({ rolled_back: true, generation: 4 });
+	vi.mocked(rewriteSystemConfigDoc).mockResolvedValue({ unchanged: false, generation: 4 });
+	vi.mocked(fetchConfigAuditList).mockResolvedValue({ rows: structuredClone(ROWS), total: ROWS.length });
+	vi.mocked(recordConfigAudit).mockResolvedValue({ ok: true });
+});
+
+afterEach(() => {
+	cleanup();
+});
+
+function renderView() {
+	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const router = createMemoryRouter([{ path: "*", element: <ConfigView /> }], { initialEntries: ["/system/config"] });
+	return render(
+		<QueryClientProvider client={qc}>
+			<I18nextProvider i18n={i18n}>
+				<AntdApp>
+					<RouterProvider router={router} />
+				</AntdApp>
+			</I18nextProvider>
+		</QueryClientProvider>,
+	);
+}
+
+// happy-dom 弹窗残留可见 DOM（T12 坑③）：后开 portal 靠后 → 取最后一个匹配
+function lastBtn(re: RegExp): HTMLElement {
+	const btns = screen.getAllByRole("button", { name: re });
+	return btns[btns.length - 1];
+}
+const okBtn = () => lastBtn(/确\s*定/);
+
+async function openDrawer() {
+	fireEvent.click(await screen.findByRole("button", { name: new RegExp(zhCN.config.auditButton) }));
+	await waitFor(() => expect(screen.getByText(zhCN.config.auditLimitNotice)).toBeTruthy());
+}
+
+describe("审计与快照抽屉（T16）", () => {
+	it("只读门：非 superadmin 不渲染「审计与快照」入口", async () => {
+		useUserStore.setState({ roles: ["admin"] } as never);
+		renderView();
+		await waitFor(() => expect(screen.getByText(zhCN.config.readonlyNotice)).toBeTruthy());
+		expect(screen.queryByRole("button", { name: new RegExp(zhCN.config.auditButton) })).toBeNull();
+	});
+
+	it("渲染流水：username/动作/毫秒时间/gen/键集/sha 前后（空为 —）+ §6.4 限制 Alert", async () => {
+		renderView();
+		await openDrawer();
+		expect(await screen.findByText("alice")).toBeTruthy();
+		expect(screen.getByText("bob")).toBeTruthy();
+		expect(screen.getByText(new Date(1700604800000).toLocaleString())).toBeTruthy();
+		expect(screen.getByText("vars.RELEASE")).toBeTruthy();
+		expect(screen.getByText("abc123 → —")).toBeTruthy();
+		expect(screen.getByText("— → def456")).toBeTruthy();
+		expect(fetchConfigAuditList).toHaveBeenCalledWith(1, 20);
+	});
+
+	it("快照恢复：确认框（毫秒时间）→ 整份回写 doc_snapshot → 清草稿 + invalidate → 记录 restore → 抽屉新增 restore 行", async () => {
+		let auditSeq = [...ROWS];
+		vi.mocked(fetchConfigAuditList).mockImplementation(async () => ({ rows: structuredClone(auditSeq), total: auditSeq.length }));
+		vi.mocked(recordConfigAudit).mockImplementation(async (entry) => {
+			auditSeq = [{ ...ROWS[0], ...entry, id: 3, username: "admin", created_at: Date.now(), sha256_before: entry.sha256Before ?? "", sha256_after: entry.sha256After ?? "", patch_keys: entry.patchKeys ?? [], doc_snapshot: entry.docSnapshot }, ...auditSeq];
+			return { ok: true };
+		});
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce(structuredClone(BASE)) // 首屏
+			.mockResolvedValueOnce(structuredClone(BASE)) // precheckWrite
+			.mockResolvedValue({ ...structuredClone(BASE), generation: 4, sha256: "restored-sha", doc: structuredClone(SNAPSHOT_DOC) });
+
+		renderView();
+		// 制造本地脏态，验证恢复成功后草稿被清空
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: /^vars/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("menuitem", { name: /^vars/ }));
+		fireEvent.change(await screen.findByDisplayValue("r1"), { target: { value: "dirty-draft" } });
+		await waitFor(() => expect(screen.getByText("1 项本地修改未暂存")).toBeTruthy());
+
+		await openDrawer();
+		const restoreBtns = await screen.findAllByRole("button", { name: new RegExp(zhCN.config.restoreSnapshot) });
+		fireEvent.click(restoreBtns[1]);
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.restoreTitle).length).toBeGreaterThan(0));
+		expect(screen.getAllByText(/bob/).some(el => el.textContent?.includes("gen") || el.textContent?.includes("2"))).toBe(true);
+		fireEvent.click(okBtn());
+
+		await waitFor(() => expect(rewriteSystemConfigDoc).toHaveBeenCalledWith(SNAPSHOT_DOC));
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).toHaveBeenCalledWith(expect.objectContaining({
+			action: "restore",
+			generation: 4,
+			sha256Before: "abc123",
+			sha256After: "restored-sha",
+			patchKeys: [],
+		}));
+		// 抽屉内刷新出 restore 行 + 本地草稿清空
+		await waitFor(() => expect(screen.getByText("restore", { selector: ".ant-tag" })).toBeTruthy());
+		expect(screen.queryByText("1 项本地修改未暂存")).toBeNull();
+	});
+
+	it("快照恢复并发把关：代际变化时弹复核确认，取消则零 PUT 且抽屉保持打开", async () => {
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce(structuredClone(BASE))
+			.mockResolvedValue({ ...structuredClone(BASE), generation: 9 });
+		renderView();
+		await openDrawer();
+		const restoreBtns = await screen.findAllByRole("button", { name: new RegExp(zhCN.config.restoreSnapshot) });
+		fireEvent.click(restoreBtns[0]);
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.restoreTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.mismatchTitle).length).toBeGreaterThan(0));
+		fireEvent.click(lastBtn(/取\s*消/));
+		await waitFor(() => expect(screen.getByText("alice")).toBeTruthy());
+		expect(rewriteSystemConfigDoc).not.toHaveBeenCalled();
+		expect(recordConfigAudit).not.toHaveBeenCalled();
+	});
+
+	it("老站点审计 404：抽屉内联错误态，不抛未处理异常", async () => {
+		vi.mocked(fetchConfigAuditList).mockRejectedValue(Object.assign(new Error("404"), { response: { status: 404 } }));
+		renderView();
+		await openDrawer();
+		await waitFor(() => expect(screen.getByText(zhCN.config.auditLoadFailed)).toBeTruthy());
+	});
+});
+
+describe("写动作留痕（各成功动作恰好 record 一次）", () => {
+	it("stage：记录 action=stage / shaBefore / patchKeys=[vars.RELEASE] / 目标 doc 快照", async () => {
+		renderView();
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: /^vars/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("menuitem", { name: /^vars/ }));
+		fireEvent.change(await screen.findByDisplayValue("r1"), { target: { value: "r2" } });
+		await waitFor(() => expect(screen.getByText("1 项本地修改未暂存")).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.saveStage) }));
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).toHaveBeenCalledWith({
+			action: "stage",
+			generation: 3,
+			sha256Before: "abc123",
+			sha256After: "abc123",
+			patchKeys: ["vars.RELEASE"],
+			docSnapshot: { ...DOC, vars: { RELEASE: "r2", FEATURE_X: "off" } },
+		});
+	});
+
+	it("stage 时审计 POST 404：吞错不影响暂存成功与清草稿", async () => {
+		let staged = false;
+		vi.mocked(fetchSystemConfig).mockImplementation(async () => ({ ...structuredClone(BASE), apply_status: staged ? "staged" : "idle" }));
+		vi.mocked(stageSystemConfig).mockImplementation(async () => {
+			staged = true;
+			return { staged: true, rolloutId: "ro-1" };
+		});
+		vi.mocked(recordConfigAudit).mockRejectedValue(Object.assign(new Error("404"), { response: { status: 404 } }));
+		renderView();
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: /^vars/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("menuitem", { name: /^vars/ }));
+		fireEvent.change(await screen.findByDisplayValue("r1"), { target: { value: "r2" } });
+		await waitFor(() => expect(screen.getByText("1 项本地修改未暂存")).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.saveStage) }));
+		await waitFor(() => expect(screen.getByText("有已暂存未生效的修改")).toBeTruthy());
+		expect(screen.queryByText("1 项本地修改未暂存")).toBeNull();
+		expect(recordConfigAudit).toHaveBeenCalledTimes(1);
+	});
+
+	it("reload：确认后记录 action=reload（收敛后新代际与 sha）", async () => {
+		let triggered = false;
+		vi.mocked(fetchSystemConfig).mockImplementation(async () => ({
+			...structuredClone(BASE),
+			apply_status: triggered ? "idle" : "staged",
+			pending: triggered ? {} : { vars: { RELEASE: "r2", FEATURE_X: "off" } },
+			generation: triggered ? 4 : 3,
+			sha256: triggered ? "after-reload" : "abc123",
+			workers: [{ worker_index: 0, pid: 101, generation: triggered ? 4 : 3 }],
+		}));
+		vi.mocked(triggerSystemConfig).mockImplementation(async () => {
+			triggered = true;
+			return { generation: 4, applied: ["vars"], restart_pending: [], kept_listener: [] };
+		});
+		renderView();
+		await waitFor(() => expect(screen.getByRole("button", { name: /reload 生效/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: /reload 生效/ }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.reloadTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).toHaveBeenCalledWith(expect.objectContaining({
+			action: "reload",
+			generation: 4,
+			sha256Before: "abc123",
+			sha256After: "after-reload",
+		}));
+	});
+
+	it("revert / rollback：分别记录 action=revert / rollback，patchKeys=[]", async () => {
+		const staged: SystemConfigData = { ...structuredClone(BASE), apply_status: "staged", pending: { vars: { RELEASE: "r2", FEATURE_X: "off" } } };
+		vi.mocked(fetchSystemConfig).mockResolvedValue(staged);
+		const { unmount } = renderView();
+		await waitFor(() => expect(screen.getByRole("button", { name: new RegExp(zhCN.config.revert) })).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.revert) }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.revertTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: "revert", patchKeys: [] }));
+
+		unmount();
+		document.body.innerHTML = "";
+		vi.clearAllMocks();
+		vi.mocked(fetchSystemConfig).mockResolvedValue(structuredClone(BASE));
+		vi.mocked(rollbackSystemConfig).mockResolvedValue({ rolled_back: true, generation: 4 });
+		renderView();
+		await waitFor(() => expect(screen.getByRole("button", { name: new RegExp(zhCN.config.rollback) })).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.rollback) }));
+		await waitFor(() => expect(screen.getAllByText(zhCN.config.rollbackTitle).length).toBeGreaterThan(0));
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		expect(recordConfigAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: "rollback", patchKeys: [] }));
+	});
+});

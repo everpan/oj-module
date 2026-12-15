@@ -4,15 +4,17 @@
 // superadmin 受控编辑（§4.1 类型映射 / 单项还原 / vars 增删键）；动作条按 §4.2 矩阵
 // 渲染；确认矩阵五流与 (generation, apply_status) 双侧并发复核 T12 接线（confirm-flows）；
 // reload 收敛轮询 / 409 / restart_pending 持久化 / 外部代际变化草稿弹窗 T13 接线（§4.4）。
-import type { FlatLeaf, SystemConfigData } from "@oj-module/runtime";
+import type { ConfigAuditInput, ConfigAuditRow, FlatLeaf, SystemConfigData } from "@oj-module/runtime";
 import type { ReactNode } from "react";
+import type { RestoreSnapshot } from "./confirm-flows";
 
-import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, recheckMismatch, revertSystemConfig, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
+import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, recheckMismatch, recordConfigAudit, revertSystemConfig, rewriteSystemConfigDoc, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import ConfigAuditDrawer from "./audit-drawer";
 import { filterLeaves, mergedLeaves } from "./config-filter";
 import { useConfigConfirms } from "./confirm-flows";
 import { useConfigLeaveGuard } from "./leave-guard";
@@ -66,6 +68,12 @@ const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_ROUNDS = 10;
 
 const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
+
+// §6.2/§6.4 页面侧留痕：老站点无 /system/config-audit（404）或网络失败均静默吞掉，
+// 绝不让审计失败拖垮已成功的写动作（API 层 silentError 免全局 toast）
+function recordAudit(entry: ConfigAuditInput): void {
+	void recordConfigAudit(entry).catch(() => {});
+}
 
 // GET 探测式加载：错误归一为状态对象（404/形态异常归空态消费，页面不抛 toast）；
 // 重 GET 失败保留上一份好数据（黄条失败窗口，修复轮1）——首轮失败仍进错误态
@@ -243,6 +251,7 @@ export default function ConfigView() {
 	const [onlyModified, setOnlyModified] = useState(false);
 	const [newKey, setNewKey] = useState("");
 	const [staging, setStaging] = useState(false);
+	const [auditOpen, setAuditOpen] = useState(false);
 	// 保存暂存成功后的乐观置位：202 即真暂存，重 GET 失败不回退黄条（修复轮1），下轮 GET 修正
 	const [stagedHint, setStagedHint] = useState(false);
 	// §4.4 收敛轮询三态：reloading = 轮询进行中（换代进行中 tag + reload 禁用）；
@@ -367,6 +376,43 @@ export default function ConfigView() {
 		}
 		return true;
 	}
+	// invalidate 后读最新 GET 缓存；isFresh=false 表示重 GET 失败回退了上一份好数据
+	async function refetchConfig(): Promise<{ data: SystemConfigData, isFresh: boolean } | undefined> {
+		const before = queryClient.getQueryData<LoadState>(["system-config"]);
+		await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+		const after = queryClient.getQueryData<LoadState>(["system-config"]);
+		return after?.kind === "ok" ? { data: after.data, isFresh: after !== before } : undefined;
+	}
+	// §4.3/§6.3 快照恢复：确认 → 并发复核 → 整份脱敏 doc 直传 PUT（oj 还原 ******）→
+	// 清草稿 + 刷缓存 + 记 restore 行；写失败由全局 toast 报告并保留抽屉状态
+	async function handleRestoreSnapshot(row: ConfigAuditRow): Promise<boolean> {
+		const snapshot: RestoreSnapshot = { operator: row.username, time: row.created_at, generation: row.generation };
+		if (!(await confirms.confirmRestore(snapshot)))
+			return false;
+		if (!(await precheckWrite()))
+			return false;
+		try {
+			const sha256Before = cfg.sha256;
+			await rewriteSystemConfigDoc(row.doc_snapshot);
+			// 整份回写立即生效（非暂存），清本地草稿与 staged 乐观信念
+			clearEdits();
+			setStagedHint(false);
+			const fresh = (await refetchConfig())?.data;
+			recordAudit({
+				action: "restore",
+				generation: fresh?.generation ?? cfg.generation,
+				sha256Before,
+				sha256After: fresh?.sha256 ?? "",
+				patchKeys: [],
+				docSnapshot: fresh?.doc ?? row.doc_snapshot,
+			});
+			message.success(t("system:config.restoreDone"));
+			return true;
+		}
+		catch {
+			return false;
+		}
+	}
 	async function handleStage(): Promise<void> {
 		// §4.3 危险段输入段名确认（不符拒闭弹窗不发 PUT；取消亦不发）
 		const dangerSections = Object.keys(edits).filter(s => DANGER_SECTIONS.has(s));
@@ -376,17 +422,28 @@ export default function ConfigView() {
 			return;
 		setStaging(true);
 		try {
-			await stageSystemConfig(buildPatch());
+			const patch = buildPatch();
+			const patchKeys = [...dirtyMap].flatMap(([s, paths]) => [...paths].map(p => `${s}.${p}`));
+			const sha256Before = cfg.sha256;
+			await stageSystemConfig(patch);
 			// 成功后本地态并入「服务端已暂存」：清草稿 + 重新 GET（apply_status 以服务端为真源）；
 			// 乐观置位防「重 GET 失败停在 idle」的黄条失败窗口（202 已真暂存），下轮 GET 修正
 			clearEdits();
 			setStagedHint(true);
-			const before = queryClient.getQueryData<LoadState>(["system-config"]);
-			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
-			const after = queryClient.getQueryData<LoadState>(["system-config"]);
+			const res = await refetchConfig();
 			// 仅信真·新 GET（fallback 保留旧对象时恒等）——fresh 且 idle 才撤黄条
-			if (after && after !== before && after.kind === "ok")
-				setStagedHint(after.data.apply_status === "staged");
+			if (res?.isFresh)
+				setStagedHint(res.data.apply_status === "staged");
+			const fresh = res?.data;
+			recordAudit({
+				action: "stage",
+				generation: fresh?.generation ?? cfg.generation,
+				sha256Before,
+				sha256After: fresh?.sha256 ?? "",
+				patchKeys,
+				// 快照语义钉：暂存不改 committed doc，快照取「暂存后目标 doc」（before doc + 整段 patch 合并）
+				docSnapshot: { ...doc, ...patch },
+			});
 		}
 		catch {
 			// 写动词非 silentError：400/409 已由全局 toast 报告（§4.5），页面保留草稿不重复弹
@@ -460,6 +517,11 @@ export default function ConfigView() {
 		if (!(await confirms.confirmReload({ doc, edits, dirtyPaths: dirtyMap, pending: fresh.pending, generation: fresh.generation, mismatch })))
 			return;
 		try {
+			const sha256Before = cfg.sha256;
+			// 改动键集：本地草稿叶路径；纯服务端暂存 reload 则取 fresh.pending 叶路径
+			const patchKeys = isLocalDirty
+				? [...dirtyMap].flatMap(([s, paths]) => [...paths].map(p => `${s}.${p}`))
+				: Object.entries(fresh.pending).flatMap(([s, v]) => flattenLeaves(v).map(l => `${s}.${l.path}`));
 			// 本地脏自动先暂存（用户已在确认框拍板清单，危险段不再二次输入段名）
 			if (isLocalDirty) {
 				await stageSystemConfig(buildPatch());
@@ -472,6 +534,17 @@ export default function ConfigView() {
 			setRestartPending(result?.restart_pending ?? []);
 			message.success(t("system:config.reloadTriggered"));
 			await pollConvergence(result?.generation ?? cfg.generation + 1);
+			// pollConvergence 末轮已 invalidate 刷新缓存，直接读缓存避免多发一次 GET
+			const cached = queryClient.getQueryData<LoadState>(["system-config"]);
+			const after = cached?.kind === "ok" ? cached.data : undefined;
+			recordAudit({
+				action: "reload",
+				generation: after?.generation ?? result?.generation ?? cfg.generation,
+				sha256Before,
+				sha256After: after?.sha256 ?? "",
+				patchKeys,
+				docSnapshot: after?.doc ?? doc,
+			});
 		}
 		catch (err) {
 			// 409「reload in progress」：全局 toast 已报（勿双报），页面置换代进行中态不误报成功；
@@ -484,11 +557,20 @@ export default function ConfigView() {
 		if (!(await confirms.confirmRevert()))
 			return;
 		try {
+			const sha256Before = cfg.sha256;
 			await revertSystemConfig();
 			// §4.3 明示语义：撤销暂存同时清空本地草稿
 			clearEdits();
 			setStagedHint(false);
-			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			const fresh = (await refetchConfig())?.data;
+			recordAudit({
+				action: "revert",
+				generation: fresh?.generation ?? cfg.generation,
+				sha256Before,
+				sha256After: fresh?.sha256 ?? "",
+				patchKeys: [],
+				docSnapshot: fresh?.doc ?? cfg.doc,
+			});
 			message.success(t("system:config.revertDone"));
 		}
 		catch {
@@ -500,8 +582,17 @@ export default function ConfigView() {
 		if (!(await confirms.confirmRollback(from, from + 1)))
 			return;
 		try {
-			await rollbackSystemConfig();
-			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			const sha256Before = cfg.sha256;
+			const res = await rollbackSystemConfig();
+			const fresh = (await refetchConfig())?.data;
+			recordAudit({
+				action: "rollback",
+				generation: fresh?.generation ?? res?.generation ?? cfg.generation,
+				sha256Before,
+				sha256After: fresh?.sha256 ?? "",
+				patchKeys: [],
+				docSnapshot: fresh?.doc ?? cfg.doc,
+			});
 			message.success(t("system:config.rollbackDone"));
 		}
 		catch {
@@ -527,6 +618,7 @@ export default function ConfigView() {
 					onChange={e => setQuery(e.target.value)}
 				/>
 				<Checkbox checked={onlyModified} onChange={e => setOnlyModified(e.target.checked)}>{t("system:config.onlyModified")}</Checkbox>
+				{isSuper && <Button onClick={() => setAuditOpen(true)}>{t("system:config.auditButton")}</Button>}
 				{isSuper && <SiteInfo data={state.data} />}
 			</div>
 			<div className="flex min-h-0 flex-1 gap-4">
@@ -580,6 +672,7 @@ export default function ConfigView() {
 			<div id="config-actionbar-slot">
 				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} reloading={reloading} genLagging={genLagging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
 			</div>
+			{isSuper && <ConfigAuditDrawer open={auditOpen} onClose={() => setAuditOpen(false)} onRestore={handleRestoreSnapshot} />}
 		</div>
 	);
 }

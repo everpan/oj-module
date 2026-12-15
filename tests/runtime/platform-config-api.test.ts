@@ -2,7 +2,9 @@ import type { SystemConfigData } from "#src/api/platform-config";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	fetchConfigAuditList,
 	fetchSystemConfig,
+	recordConfigAudit,
 	revertSystemConfig,
 	rewriteSystemConfigDoc,
 	rollbackSystemConfig,
@@ -184,5 +186,28 @@ describe("调用序（暂存 → 触发换代）", () => {
 		await triggerSystemConfig();
 
 		expect(putMock.mock.invocationCallOrder[0]).toBeLessThan(postMock.mock.invocationCallOrder[0]);
+	});
+});
+
+describe("配置审计 API（T16，T15 线格式 + 老站点 404 静默容错）", () => {
+	it("fetchConfigAuditList：GET system/config-audit，searchParams 透传 page/size，带 silentError: true", async () => {
+		const payload = { rows: [{ id: 1, username: "alice", action: "stage", created_at: 1700604800000 }], total: 1 };
+		getMock.mockReturnValueOnce(ok(payload));
+		const r = await fetchConfigAuditList(2, 10);
+		expect(getMock).toHaveBeenCalledWith("system/config-audit", { searchParams: { page: 2, size: 10 }, silentError: true });
+		expect(r).toEqual(payload);
+	});
+
+	it("fetchConfigAuditList 默认分页 page=1/size=20；404 仍 reject 给抽屉内联空态（不弹全局 toast）", async () => {
+		getMock.mockReturnValueOnce(rejectsOf(Object.assign(new Error("404"), { response: { status: 404 } })));
+		await expect(fetchConfigAuditList()).rejects.toMatchObject({ response: { status: 404 } });
+		expect(getMock).toHaveBeenCalledWith("system/config-audit", { searchParams: { page: 1, size: 20 }, silentError: true });
+	});
+
+	it("recordConfigAudit：POST system/config-audit camelCase body 原样透传，带 silentError: true，错误仍 reject 给调用方吞掉", async () => {
+		postMock.mockReturnValueOnce(rejectsOf(Object.assign(new Error("404"), { response: { status: 404 } })));
+		const entry = { action: "stage" as const, generation: 3, sha256Before: "a", sha256After: "", patchKeys: ["vars.RELEASE"], docSnapshot: { vars: { RELEASE: "r2" } } };
+		await expect(recordConfigAudit(entry)).rejects.toMatchObject({ response: { status: 404 } });
+		expect(postMock).toHaveBeenCalledWith("system/config-audit", { json: entry, silentError: true });
 	});
 });

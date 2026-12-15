@@ -20,6 +20,7 @@ export interface ReloadCtx {
 
 export interface RestoreSnapshot {
 	operator?: string
+	/** 审计行 created_at：epoch 毫秒（与 loaded_at 的 epoch 秒不同，T15 契约） */
 	time?: number
 	generation?: number
 }
@@ -137,11 +138,11 @@ export function useConfigConfirms(): {
 	const confirmRevert = (): Promise<boolean> =>
 		ask({ title: c("revertTitle"), content: <div className="text-sm">{c("revertDesc")}</div> });
 
-	// 占位（T16 接数据）：动作者/时间/generation 元信息 + 整份回写明示
+	// 快照恢复确认（T16 接数据）：动作者/时间（epoch 毫秒）/generation 元信息 + 整份回写明示
 	const confirmRestore = (snapshot: RestoreSnapshot): Promise<boolean> => {
 		const meta = c("restoreMeta", {
 			operator: snapshot.operator ?? "—",
-			time: snapshot.time === undefined ? "—" : new Date(snapshot.time * 1000).toLocaleString(),
+			time: snapshot.time === undefined ? "—" : new Date(snapshot.time).toLocaleString(),
 			generation: snapshot.generation ?? "—",
 		});
 		return ask({ title: c("restoreTitle"), content: (
