@@ -99,3 +99,4 @@ export function fetchServerConfigAudit(limit?: number): Promise<ServerConfigAudi
 - 2026-12-15 22:48 初版：探针事实回填（migration §4 同源）、双模式设计、UP-1..3 分解。
 - 2026-12-15 23:50 UP-1/UP-2 实现完成（`97b691c` / `c759db88`），验收三闸门全绿，详见实现报告 `20261215-2248-config-server-audit-report.md`。
 - 2026-12-15 23:55 复审 CLEAN（5/5 BDD ADDRESSED、真机契约逐字一致；2 Minor park：串行探测 RTT 为设计固有代价、renderPatch 对 JSON 解码源构造性安全）；UP-3 防漂移守卫同步 `fetchServerConfigAudit` 进 cli RUNTIME_STUB（`e8e1f5f6`），全量门禁绿后并入 feat/ojm。遗留：0.2.3 真机 UI 端到端未复验（探针 API 级已全覆盖）；upstream reload 审计行缺失待上游复核。
+- 2026-12-16 00:05 残余风险闭合——0.2.3 真机 UI 端到端复验通过（oj 0.2.3 DSN 站 `-b /api` + 仓库 Vite `VITE_REAL_API=1` 代理 + Playwright）：服务端模式全链（探测 200→提示条+6 行真实流水含 stage/rollback/revert 徽标+actor）、刷新链路（revert→stage→新行可见）、404 拦截回退（页面侧列表拉取 200）均实锤；截图留档 `up-01..03-*.png`（job tmp）。UI 登录链路一处环境坑入档：ojm 站 `server.base` 缺省 `/v1/api` 与仓库 Vite proxy `/api` 前缀不衔接，真机复验须 `oj serve -b /api` 对齐（T19 站 base 恰为 `/api` 故未暴露）。
