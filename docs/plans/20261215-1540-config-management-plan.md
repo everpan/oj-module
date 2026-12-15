@@ -411,9 +411,9 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 
 ### Task 18: 静态门禁全绿
 
-- [ ] **Step 1**: `pnpm lint && pnpm typecheck && pnpm test && pnpm check:circular-deps` 全绿（模板侧 `pnpm -C packages/cli/templates typecheck:api` + templates vitest 一并）
-- [ ] **Step 2: 修复发现的问题**（如有，逐项 commit）
-- [ ] **Step 3: Commit**（若有修复）`fix: 配置管理静态门禁修复`
+- [x] **Step 1**: `pnpm lint && pnpm typecheck && pnpm test && pnpm check:circular-deps` 全绿（模板侧 `pnpm -C packages/cli/templates typecheck:api` + templates vitest 一并）
+- [x] **Step 2: 修复发现的问题**（如有，逐项 commit）——补 T15 漏重生成的模板 `openapi.json` + `__client` + `host-versions.json` 0.2.204（86bdbea5）
+- [x] **Step 3: Commit**（若有修复）`fix(templates): 同步配置审计契约产物与宿主版本锚点`
 
 ### Task 19: §7.9 DSN 真机验收
 
@@ -460,7 +460,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P5 | T15 模板审计域 | - [x] |
 | P5 | T16 抽屉+快照恢复 | - [x] |
 | P5 | T17 i18n 补全 | - [x] |
-| P6 | T18 静态门禁 | - [ ] |
+| P6 | T18 静态门禁 | - [x] |
 | P6 | T19 真机验收 | - [ ] |
 | P7 | T20 并入 feat/ojm | - [ ] |
 
