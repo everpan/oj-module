@@ -124,6 +124,7 @@
 		"reloadPrecheckFailed": "Precheck failed: cannot fetch server config, please retry later",
 		"stageFailed": "Stage failed: the server did not confirm staging",
 		"workerLagBanner": "Workers {{workers}} lagging behind, waiting for convergence",
+		"convergeTimeout": "Convergence timeout: could not confirm all workers caught up with the new generation; refresh later to check",
 		"restartPendingBadge": "{{n}} section(s) pending restart",
 		"externalGenTitle": "Changes by another admin detected",
 		"externalGenContent": "The server generation has changed (another admin applied new config). Keep this page's draft? Keeping it means your next save will overwrite server content via whole-section merge (verify yourself); discard and refresh adopts the server's current content.",

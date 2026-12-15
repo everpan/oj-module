@@ -230,7 +230,7 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 
 // §4.2 动作条：两个独立脏态（本地未保存 / 服务端已暂存）分条呈现 + 混代警示；
 // reload/revert/rollback 确认流 T12 接线，trigger 后收敛轮询/409 T13 接线
-function ActionBar({ data, staged, isLocalDirty, localCount, staging, reloading, genLagging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, reloading: boolean, genLagging: string[] | undefined, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
+function ActionBar({ data, staged, isLocalDirty, localCount, staging, reloading, mutating, genLagging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, reloading: boolean, mutating: boolean, genLagging: string[] | undefined, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
 	const { t } = useTranslation();
 	// 终审 F4：黄条可展开查看 pending 明细（段+键+展示值，复用 displayValue 凭据自动打码）；无叶子不显示入口
 	const [showStagedDetail, setShowStagedDetail] = useState(false);
@@ -265,11 +265,11 @@ function ActionBar({ data, staged, isLocalDirty, localCount, staging, reloading,
 			{genLagging && genLagging.length > 0 && <Alert type="warning" showIcon message={t("system:config.workerLagBanner", { workers: genLagging.join(", ") })} />}
 			<div className="flex flex-wrap gap-2">
 				<Button type="primary" loading={staging} disabled={!isLocalDirty || staging} onClick={onStage}>{t("system:config.saveStage")}</Button>
-				{/* 轮询期间 reload 禁用（二次点击防重入，§4.2 换代进行中） */}
-				<Button loading={reloading} disabled={!(isLocalDirty || staged) || reloading} onClick={onReload}>{t("system:config.reload")}</Button>
-				<Button disabled={!staged} onClick={onRevert}>{t("system:config.revert")}</Button>
+				{/* 轮询期间 reload 禁用（二次点击防重入，§4.2 换代进行中）；写 busy 态三键同禁（终审 F5） */}
+				<Button loading={reloading} disabled={!(isLocalDirty || staged) || reloading || mutating} onClick={onReload}>{t("system:config.reload")}</Button>
+				<Button disabled={!staged || mutating} onClick={onRevert}>{t("system:config.revert")}</Button>
 				{/* 矩阵条件 apply_status idle/staged；确认框盲操作明示（§4.3） */}
-				<Button disabled={!(staged || data.apply_status === "idle")} onClick={onRollback}>{t("system:config.rollback")}</Button>
+				<Button disabled={!(staged || data.apply_status === "idle") || mutating} onClick={onRollback}>{t("system:config.rollback")}</Button>
 			</div>
 		</div>
 	);
@@ -288,6 +288,8 @@ export default function ConfigView() {
 	const [onlyModified, setOnlyModified] = useState(false);
 	const [newKey, setNewKey] = useState("");
 	const [staging, setStaging] = useState(false);
+	// 终审 F5：写动作 busy 态（确认放行即置位，finally 复位）——防确认后到写返回前连点重入
+	const [mutating, setMutating] = useState(false);
 	const [auditOpen, setAuditOpen] = useState(false);
 	// 保存暂存成功后的乐观置位：202 即真暂存，重 GET 失败不回退黄条（修复轮1），下轮 GET 修正
 	const [stagedHint, setStagedHint] = useState(false);
@@ -507,18 +509,23 @@ export default function ConfigView() {
 	async function pollConvergence(target: number): Promise<boolean> {
 		setReloading(true);
 		let lagging: string[] = [];
+		let sawOk = false;
 		for (let round = 0; round < POLL_MAX_ROUNDS; round++) {
 			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
 			const st = queryClient.getQueryData<LoadState>(["system-config"]);
 			if (st?.kind === "ok") {
+				sawOk = true;
 				const fresh = st.data;
 				if (fresh.generation !== target && dirtyRef.current && !(await confirms.confirmExternalGen())) {
 					clearEdits(); // 丢弃并刷新：草稿清空，服务端以缓存刷新为准，轮询继续
 					setStagedHint(fresh.apply_status === "staged"); // T13 移交钉：discard 后重算暂存信念
 				}
-				// 0.2.2 worker 代际随进程重启独立递增（可为 target+1），仅小于目标代才算落后
-				lagging = (fresh.workers ?? []).filter(w => w.generation < target).map(w => `#${w.worker_index}`);
-				if (lagging.length === 0) {
+				// 0.2.2 worker 代际随进程重启独立递增（可为 target+1），仅小于目标代才算落后；
+				// 终审 F5：workers 空/缺位（0.2.2 DSN 辅助信号形态）以顶层代际达标判收敛——
+				// 陈旧缓存（GET 失败回退旧 ok 数据）workers 可能也空，不得凭空 workers 误判收敛
+				const workers = fresh.workers ?? [];
+				lagging = workers.filter(w => w.generation < target).map(w => `#${w.worker_index}`);
+				if (lagging.length === 0 && (workers.length > 0 || fresh.generation >= target)) {
 					setReloading(false);
 					setGenLagging(undefined);
 					setGen409(false);
@@ -526,13 +533,17 @@ export default function ConfigView() {
 					message.success(t("system:config.reloadConverged"));
 					return true;
 				}
-				setGenLagging(lagging);
+				if (lagging.length > 0)
+					setGenLagging(lagging);
 			}
 			await sleep(POLL_INTERVAL_MS);
 		}
-		// 超时：警示保持（落后已知 → banner 常驻；全程无数据 → 「换代进行中」tag 兜底）
+		// 超时：警示保持。全程无有效 ok 数据 → 收敛超时轻提示（终审 F5），不误置常驻 gen409；
+		// 拿到过数据但未收敛 → 落后 banner 常驻，无 worker 可列时以「换代进行中」tag 兜底
 		setReloading(false);
-		if (lagging.length === 0)
+		if (!sawOk)
+			message.warning(t("system:config.convergeTimeout"));
+		else if (lagging.length === 0)
 			setGen409(true);
 		return false;
 	}
@@ -567,6 +578,8 @@ export default function ConfigView() {
 		}
 		if (!(await confirms.confirmReload({ doc, edits, dirtyPaths: dirtyMap, pending: fresh.pending, generation: fresh.generation, mismatch })))
 			return;
+		// 终审 F5：确认放行即 busy，防确认后到 trigger/轮询返回前连点重入
+		setMutating(true);
 		try {
 			// 并发 mismatch 经用户确认放行时，以本次复核的 fresh 为 reload 前基线（而非旧闭包 cfg）
 			const sha256Before = fresh.sha256;
@@ -615,10 +628,14 @@ export default function ConfigView() {
 			if ((err as { response?: { status?: number } })?.response?.status === 409)
 				setGen409(true);
 		}
+		finally {
+			setMutating(false);
+		}
 	}
 	async function handleRevert(): Promise<void> {
 		if (!(await confirms.confirmRevert()))
 			return;
+		setMutating(true); // 终审 F5：确认放行即 busy，写返回 finally 复位
 		try {
 			const sha256Before = cfg.sha256;
 			await revertSystemConfig();
@@ -639,11 +656,15 @@ export default function ConfigView() {
 		catch {
 			// 409（reload in progress）等由全局 toast 透传，页面不双报
 		}
+		finally {
+			setMutating(false);
+		}
 	}
 	async function handleRollback(): Promise<void> {
 		const from = cfg.generation;
 		if (!(await confirms.confirmRollback(from, from + 1)))
 			return;
+		setMutating(true); // 终审 F5：确认放行即 busy，写返回 finally 复位
 		try {
 			const sha256Before = cfg.sha256;
 			const res = await rollbackSystemConfig();
@@ -663,6 +684,9 @@ export default function ConfigView() {
 		}
 		catch {
 			// 409（reload in progress）等由全局 toast 透传，页面不双报
+		}
+		finally {
+			setMutating(false);
 		}
 	}
 
@@ -737,7 +761,7 @@ export default function ConfigView() {
 			</div>
 			{/* 动作条插槽：只读层不渲染（§3 只读门）；确认矩阵五流 T12 接线，收敛轮询/409 T13 接线 */}
 			<div id="config-actionbar-slot">
-				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} reloading={reloading} genLagging={genLagging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
+				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} reloading={reloading} mutating={mutating} genLagging={genLagging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
 			</div>
 			{isSuper && <ConfigAuditDrawer open={auditOpen} onClose={() => setAuditOpen(false)} onRestore={handleRestoreSnapshot} />}
 		</div>

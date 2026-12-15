@@ -263,6 +263,27 @@ describe("rollback / revert 确认流（§4.3 文案要素）", () => {
 		await waitFor(() => expect(screen.queryByText(zhCN.config.stagedBanner)).toBeNull());
 	});
 
+	it("终审 F5：确认通过即 busy Then 三键禁用防重入；写返回后解禁", async () => {
+		let releaseRevert!: () => void;
+		vi.mocked(revertSystemConfig).mockImplementation(() => new Promise((resolve) => {
+			releaseRevert = () => resolve(undefined);
+		}));
+		vi.mocked(fetchSystemConfig).mockResolvedValue({ ...BASE, apply_status: "staged", pending: { vars: { RELEASE: "r9" } } });
+		await openVars();
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.revert }));
+		await waitFor(() => expect(screen.getByText(zhCN.config.revertDesc)).toBeTruthy());
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(revertSystemConfig).toHaveBeenCalledTimes(1));
+		// revert 挂起期间：reload / revert / rollback 三键全部禁用（确认后到写返回前防连点重入）
+		expect((screen.getByRole("button", { name: zhCN.config.reload }) as HTMLButtonElement).disabled).toBe(true);
+		expect((screen.getByRole("button", { name: zhCN.config.revert }) as HTMLButtonElement).disabled).toBe(true);
+		expect((screen.getByRole("button", { name: zhCN.config.rollback }) as HTMLButtonElement).disabled).toBe(true);
+		act(() => releaseRevert());
+		await waitFor(() => expect((screen.getByRole("button", { name: zhCN.config.revert }) as HTMLButtonElement).disabled).toBe(false));
+		expect((screen.getByRole("button", { name: zhCN.config.reload }) as HTMLButtonElement).disabled).toBe(false);
+		expect((screen.getByRole("button", { name: zhCN.config.rollback }) as HTMLButtonElement).disabled).toBe(false);
+	});
+
 	it("revert Then 文案含「本地编辑」；确认则调用并清空本地草稿", async () => {
 		vi.mocked(fetchSystemConfig).mockResolvedValue({ ...BASE, apply_status: "staged" });
 		await openVars();

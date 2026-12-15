@@ -396,6 +396,42 @@ describe("外部代际变化草稿弹窗（§4.4：保留/丢弃，不静默清�
 	});
 });
 
+describe("终审 F5：收敛兜底（workers 缺位 / 超时无数据）", () => {
+	it("workers 空数组且顶层代际达标 Then 判收敛（黄条转绿 + converged message）", async () => {
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValue({ ...gen4(), workers: [] });
+		await reloadWithDirtyEdit();
+		await waitFor(() => expect(screen.getByText(zhCN.config.reloadConverged)).toBeTruthy());
+		expect(screen.queryByText(zhCN.config.reloadInProgressTag)).toBeNull();
+	});
+
+	it("workers 空数组但顶层代际未达标（陈旧缓存防误判）Then 不误报收敛", async () => {
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValue({ ...BASE, workers: [] }); // gen 3 < 目标 4：陈旧缓存不判收敛
+		await reloadWithDirtyEdit();
+		await advance(30000);
+		await waitFor(() => expect(screen.getByText(zhCN.config.reloadInProgressTag)).toBeTruthy());
+		expect(screen.queryByText(zhCN.config.reloadConverged)).toBeNull();
+	});
+
+	it("超时且轮询全程无有效 ok 数据 Then convergeTimeout 警示、不置常驻换代进行中 tag", async () => {
+		// 轮询 GET 解析出 yaml 态（dsn_mode false）→ st.kind 非 ok：全程拿不到有效收敛数据
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValue({ ...BASE, dsn_mode: false });
+		await reloadWithDirtyEdit();
+		await advance(30000);
+		await waitFor(() => expect(screen.getByText(zhCN.config.convergeTimeout)).toBeTruthy());
+		expect(screen.queryByText(zhCN.config.reloadInProgressTag)).toBeNull();
+		expect(screen.queryByText(zhCN.config.reloadConverged)).toBeNull();
+	});
+});
+
 describe("终审 F4：暂存黄条展开 pending 明细", () => {
 	it("given pending 非空 Then 展开入口可见，点开出现 段.键 = 展示值（凭据打码），再点收起消失", async () => {
 		vi.mocked(fetchSystemConfig).mockResolvedValue({

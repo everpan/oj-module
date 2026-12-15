@@ -124,6 +124,7 @@
 		"reloadPrecheckFailed": "复核失败：无法获取服务端配置，请稍后重试",
 		"stageFailed": "暂存失败：服务端未确认暂存",
 		"workerLagBanner": "worker {{workers}} 未跟上代，等待收敛",
+		"convergeTimeout": "收敛超时：未能确认全部 worker 已跟上新代际，请稍后刷新检查",
 		"restartPendingBadge": "{{n}} 段待重启",
 		"externalGenTitle": "检测到其他管理员的操作",
 		"externalGenContent": "服务端代际已变化（其他管理员已生效新配置）。是否保留本页草稿？保留后保存将按整段合并覆盖服务端内容（请自行确认）；丢弃并刷新将以服务端当前内容为准。",
