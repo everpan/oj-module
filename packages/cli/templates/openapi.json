@@ -5053,6 +5053,232 @@
 				}
 			}
 		},
+		"/api/system/config-audit": {
+			"get": {
+				"operationId": "system_config_audit_get",
+				"summary": "GET api/system/config-audit",
+				"description": "分页查询配置写动作审计流水（按 id 倒序，最新在前），每行含脱敏后的 doc 全量快照。仅超级管理员可读。",
+				"x-oj-file": "app/api/system/config-audit/api.ts",
+				"tags": [
+					"system"
+				],
+				"parameters": [
+					{
+						"name": "page",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "number",
+							"minimum": 1,
+							"description": "页码，从 1 起；非法值回落 1。"
+						}
+					},
+					{
+						"name": "size",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "number",
+							"minimum": 1,
+							"description": "每页条数，默认 20，上限 200（超限静默钳制）。"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "object",
+											"required": [
+												"rows",
+												"total"
+											],
+											"properties": {
+												"rows": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"required": [
+															"id",
+															"username",
+															"action",
+															"generation",
+															"sha256_before",
+															"sha256_after",
+															"patch_keys",
+															"doc_snapshot",
+															"created_at"
+														],
+														"properties": {
+															"id": {
+																"type": "number"
+															},
+															"username": {
+																"type": "string"
+															},
+															"action": {
+																"type": "string",
+																"enum": [
+																	"stage",
+																	"reload",
+																	"rollback",
+																	"revert",
+																	"restore"
+																]
+															},
+															"generation": {
+																"type": "number"
+															},
+															"sha256_before": {
+																"type": "string"
+															},
+															"sha256_after": {
+																"type": "string"
+															},
+															"patch_keys": {
+																"type": "array",
+																"items": {
+																	"type": "string"
+																}
+															},
+															"doc_snapshot": {
+																"description": "脱敏后的配置 doc 全量快照（任意 JSON）。"
+															},
+															"created_at": {
+																"type": "number",
+																"description": "记录时间（epoch 毫秒）。"
+															}
+														}
+													}
+												},
+												"total": {
+													"type": "number",
+													"description": "审计总行数。"
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "system_config_audit_post",
+				"summary": "POST api/system/config-audit",
+				"description": "写入一条配置写动作审计（页面在 stage/reload/rollback/revert/restore 成功后调用，携带 before/after 摘要与脱敏 doc 快照）。仅超级管理员。",
+				"x-oj-file": "app/api/system/config-audit/api.ts",
+				"tags": [
+					"system"
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"action",
+									"generation",
+									"docSnapshot"
+								],
+								"properties": {
+									"action": {
+										"type": "string",
+										"enum": [
+											"stage",
+											"reload",
+											"rollback",
+											"revert",
+											"restore"
+										],
+										"description": "写动作类型。"
+									},
+									"generation": {
+										"type": "number",
+										"minimum": 0,
+										"description": "动作发生时的配置代际。"
+									},
+									"sha256Before": {
+										"type": "string",
+										"description": "动作前配置摘要（首代可为空串）。"
+									},
+									"sha256After": {
+										"type": "string",
+										"description": "动作后配置摘要。"
+									},
+									"patchKeys": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "本次改动的配置段/键清单。"
+									},
+									"docSnapshot": {
+										"description": "脱敏后的配置 doc 全量快照（任意 JSON，供审计抽屉恢复）。"
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "object",
+											"required": [
+												"ok"
+											],
+											"properties": {
+												"ok": {
+													"type": "boolean"
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/system/departments": {
 			"get": {
 				"operationId": "system_departments_get",
