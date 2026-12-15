@@ -190,11 +190,11 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - Modify: `fake/README.md`（文件表加一行）
 
 **Interfaces (Consumes):** §Global Facts 形状；`ojOk` from `fake/utils.ts`。
-- [ ] **Step 1: 实现内存态状态机**：初始 doc = 5 段样例（server/db/vars/auth/tenant；auth 含 `jwt_secret: "******"` 样例、tenant 含 `require_signed_claim: false`）；`apply_status` idle/staged；staged patch 槽 + generation 计数 + 上一代 doc 栈（rollback）；revert 清槽；整份 PUT 支持 masked 还原语义（`******` 键跳过）；restart_pending 返回 `["vars"]`（对齐 §7.9 实锤）；audit 内存数组（供 `/system/config-audit` fake，Task 17 复用）
-- [ ] **Step 2: 路由**（basename /api 已配，url 写相对）：`/_system/config` GET/PUT/POST/DELETE（DELETE 不实现 → 405 文案「页面不含删段能力」）；`/system/config-audit` GET/POST
-- [ ] **Step 3: 自检**：文件内 fixture 断言 `Object.keys(doc)` 恒 5 段（Review Focus #4）
-- [ ] **Step 4: Commit** `feat(fake): platform-config 状态机 mock——暂存/换代/回滚/审计`
-- [ ] **Step 5: Phase P2 小结**：勾选任务表 + 小结段落
+- [x] **Step 1: 实现内存态状态机**：初始 doc = 5 段样例（server/db/vars/auth/tenant；auth 含 `jwt_secret: "******"` 样例、tenant 含 `require_signed_claim: false`）；`apply_status` idle/staged；staged patch 槽 + generation 计数 + 上一代 doc 栈（rollback）；revert 清槽；整份 PUT 支持 masked 还原语义（`******` 键跳过）；restart_pending 返回 `["vars"]`（对齐 §7.9 实锤）；audit 内存数组（供 `/system/config-audit` fake，Task 17 复用）
+- [x] **Step 2: 路由**（basename /api 已配，url 写相对）：`/_system/config` GET/PUT/POST/DELETE（DELETE 不实现 → 405 文案「页面不含删段能力」）；`/system/config-audit` GET/POST
+- [x] **Step 3: 自检**：文件内 fixture 断言 `Object.keys(doc)` 恒 5 段（Review Focus #4）
+- [x] **Step 4: Commit** `feat(fake): platform-config 状态机 mock——暂存/换代/回滚/审计`
+- [x] **Step 5: Phase P2 小结**：勾选任务表 + 小结段落
 
 ---
 
@@ -398,9 +398,9 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P0 | T2 探针② merge 语义 + 非字符串 | - [x] |
 | P0 | T3 探针③ 暂存跨重启 | - [x] |
 | P0/P1 | T4 设计终稿回填 | - [x] |
-| P2 | T5 纯函数层 | - [ ] |
-| P2 | T6 API 域 | - [ ] |
-| P2 | T7 fake | - [ ] |
+| P2 | T5 纯函数层 | - [x] |
+| P2 | T6 API 域 | - [x] |
+| P2 | T7 fake | - [x] |
 | P3 | T8 路由+i18n 骨架 | - [ ] |
 | P3 | T9 浏览视图 | - [ ] |
 | P3 | T10 搜索/筛选 | - [ ] |
@@ -420,6 +420,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 
 - 2026-12-15 15:40 初版（v2 设计稿对齐；P0 三探针含暂存跨重启必答项）。
 - 2026-12-15 P0 回填：Global Facts 补 GET 实测字段全集与段级替换事实；Task 5/6/9/13/19 断言与文案按六条裁定（A-F）同步；T1-4 勾选；追加 Phase P0 小结。
+- 2026-12-15 P2 闭环：T5/T6/T7 勾选；追加 Phase P2 小结。
 
 ## Phase P0 小结（2026-12-15）
 
@@ -429,3 +430,11 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - **环境偏差**：站点 vendored oj 实为 0.1.87（`-c` 不收 DSN、端口 9790），改借 oj-wiki-docs 的 oj 0.2.2 二进制完成；0.2.2 登录签发 JWT `roles:[]` → superadmin 写门禁恒 403（缺陷未修，探针按报错口径自签 token 兜底）——真机验收须 fresh init（ojm 0.2.204 模板，roles-in-payload 已修）+ oj 0.2.2 二进制；DSN 模式默认 db 池按 `doc.db.default` 解析，运行时行写入原库（验收须种子 db.default 指向演练库）。
 - **耗时**：约 40 分钟（含环境排障）。
 - 结论已全部回填设计文档 v3（六条裁定 A-F）与本计划 Global Facts / Task 5 / Task 6 / Task 9 / Task 13 / Task 19。
+
+## Phase P2 小结（2026-12-15）
+
+- **T5 纯函数层**（d8274ade→376cab31，review clean）：flatten/buildSectionPatch（段级替换 + null 删键哨兵）/isDirtyLeaf（类型感知 + masked 触碰判脏）/parseStagedEnvelope（202 msg JSON 专用解析），单测全绿；写侧布尔归一（"true"/"false" 串落布尔）为修复轮补充。
+- **T6 API 域**（460d9fb8→9a22bbf5，review clean）：六函数 `#src/api/platform-config`（fetch 带 silentError、putStage 202 专用路径、写动词不带 silentError）；连带补 `packages/cli/src/build/module-def.ts` 10 条 RUNTIME_STUB（防漂移守卫强制）；`config_path?` 可选字段 + 404 负向钉为修复轮补充。
+- **T7 fake 状态机**（e8435195）：`fake/platform-config.fake.ts` 按真机线格式模拟——5 段 fixture（文件内自检，编造段/乱序即炸）；PUT ?wait=0 → 202 形变（data 缺位、payload 在 msg JSON 串、`ro-<ts>-<n>`）；整份直传 masked `******` 跳过还原；触发 pending 整段并入 doc（gen+1、restart_pending 含 vars 才返回）、回滚弹上一代 doc 栈（gen 继续递增、栈空 rolled_back=false）、revert 清槽回 idle；DELETE 钉 405「页面不含删段能力」；`/system/config-audit` GET 分页（新流水在前）/POST 追加行（Task 17 复用）。冒烟 26 断言全绿（esbuild bundle + node 直调 response 闭包），途中抓出并修复「触发原位改 doc 污染上一代栈」别名缺陷（push 前克隆）。
+- **耗时**：T5/T6 见各自报告；T7 约 25 分钟（含冒烟脚本与别名缺陷排查）。
+- **带去 P3+ 的契约钉**：fake 202 形态与 T6 `parseStagedEnvelope` 对齐（勿改 data）；pending 按段整段暂存、同段覆盖他段保留；页面对 `rolled_back:false`/`unchanged:true` 需有消费分支。
