@@ -62,6 +62,19 @@ describe("buildSectionPatch", () => {
 		});
 	});
 
+	it("布尔写侧归一：base 键为 boolean 时 \"true\"/\"false\" 串转布尔落值（修复轮1）", () => {
+		expect(buildSectionPatch({ f: true }, { f: "false" })).toEqual({ f: false });
+		expect(buildSectionPatch({ f: false }, { f: "true" })).toEqual({ f: true });
+	});
+
+	it("数组整值替换：edit 为数组时整体替换，不按 index 合并", () => {
+		expect(buildSectionPatch({ tags: ["a", "b"] }, { tags: ["c"] })).toEqual({ tags: ["c"] });
+	});
+
+	it("嵌套段删键：null 语义 = 删除（vars 含 Y 不含 X）", () => {
+		expect(buildSectionPatch({ vars: { X: 1, Y: 2 } }, { vars: { X: null } })).toEqual({ vars: { Y: 2 } });
+	});
+
 	it("edits 为空返回 null（免提交不发 PUT）；入参段对象不被改写", () => {
 		const baseline = { R: "r1" };
 		expect(buildSectionPatch(baseline, {})).toBeNull();
@@ -75,6 +88,15 @@ describe("isDirtyLeaf", () => {
 		expect(isDirtyLeaf(leaf(false, "boolean"), "false")).toBe(false);
 		expect(isDirtyLeaf(leaf(false, "boolean"), false)).toBe(false);
 		expect(isDirtyLeaf(leaf(false, "boolean"), true)).toBe(true);
+	});
+
+	it("布尔读侧双向：true 叶遇 \"false\" 串判脏（归一后值确变）；遇 \"true\" 不判脏", () => {
+		expect(isDirtyLeaf(leaf(true, "boolean"), "false")).toBe(true);
+		expect(isDirtyLeaf(leaf(true, "boolean"), "true")).toBe(false);
+	});
+
+	it("number 严格比较：\"8080\" vs 8080 判脏（不静默合型）", () => {
+		expect(isDirtyLeaf(leaf(8080, "number"), "8080")).toBe(true);
 	});
 
 	it("masked：edited 为 ****** 判未改，其他值判触碰", () => {

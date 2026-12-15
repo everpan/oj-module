@@ -61,7 +61,8 @@ function mergeSection(base: Record<string, unknown>, edits: Record<string, unkno
 		else if (isPlainObject(value) && isPlainObject(merged[key]))
 			merged[key] = mergeSection(merged[key], value);
 		else
-			merged[key] = value;
+			// 写侧归一：base 键为 boolean 时 "true"/"false" 串转布尔落值，防类型漂移
+			merged[key] = typeof merged[key] === "boolean" && (value === "true" || value === "false") ? value === "true" : value;
 	}
 	return merged;
 }
