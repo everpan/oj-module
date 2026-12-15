@@ -174,7 +174,6 @@ interface JsonApi {
 
 // 流式写入器（json.stream/json.sse 返回）。
 interface StreamWriter {
-  // 上游 0.2.1 d.ts 误收窄为 string；手册与运行时支持 Uint8Array/ArrayBuffer 走字节通道
   write(chunk: string | Uint8Array | ArrayBuffer): void;
   end(): void;
 }
