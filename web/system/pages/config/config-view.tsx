@@ -7,32 +7,31 @@ import type { ReactNode } from "react";
 
 import { fetchSystemConfig, flattenLeaves, useUserStore } from "@oj-module/runtime";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
+import { Alert, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+
+import { displayValue, filterLeaves, getDirtyPaths } from "./config-filter";
 
 // 设计 §4：危险段目录带 ⚠ 标识
 const DANGER_SECTIONS = new Set(["db", "auth", "server", "tenant"]);
 
-// Ruling D（修复轮1）：凭据型 DSN 叶打码——scheme 保留、userinfo 段替换 ***、host/db 保留；
-// 无 userinfo（如 sqlite://db.sqlite）原样显示。该类叶编辑语义 = 整值替换（T11 落），
-// T11 时此标记应升为 FlatLeaf kind（"credential"）进 runtime 纯函数层。
-// RFC 3986 scheme 大小写不敏感（修复轮2：加 i flag）
-const DSN_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
-
-function displayValue(leaf: FlatLeaf): string {
-	const raw = String(leaf.value);
-	if (leaf.kind === "composite")
-		return JSON.stringify(leaf.value);
-	if (leaf.kind === "string" && DSN_PREFIX_RE.test(raw) && raw.includes("@")) {
-		const schemeEnd = raw.indexOf("://") + 3;
-		// 修复轮2：userinfo 以最后一个 @ 为界——密码含未编码 @ 时残余不回显（单 @ 结果不变）
-		const at = raw.lastIndexOf("@");
-		// "@" 在 scheme 之前（异常形态）不打码，原样透出
-		if (at > schemeEnd)
-			return `${raw.slice(0, schemeEnd)}***${raw.slice(at)}`;
+// §4 命中子串高亮：命中片段以 <mark> 标出、保留原大小写
+function highlight(text: string, query: string): ReactNode {
+	const q = query.trim();
+	if (!q)
+		return text;
+	const lower = text.toLowerCase();
+	const lowerQ = q.toLowerCase();
+	const parts: ReactNode[] = [];
+	let from = 0;
+	for (let idx = lower.indexOf(lowerQ); idx >= 0; idx = lower.indexOf(lowerQ, from)) {
+		parts.push(text.slice(from, idx));
+		parts.push(<mark key={`${idx}`}>{text.slice(idx, idx + q.length)}</mark>);
+		from = idx + q.length;
 	}
-	return raw;
+	parts.push(text.slice(from));
+	return parts;
 }
 
 // 单行 union：eslint 续行规则（operator-linebreak × no-mixed-spaces-and-tabs）在此振荡，拆行即炸
@@ -80,7 +79,7 @@ function useConfigLoad(): { state: LoadState | null, loading: boolean } {
 	return { state: data ?? null, loading: isLoading };
 }
 
-function LeafRow({ leaf }: { leaf: FlatLeaf }) {
+function LeafRow({ leaf, query = "" }: { leaf: FlatLeaf, query?: string }) {
 	const { t } = useTranslation();
 	let control: ReactNode;
 	switch (leaf.kind) {
@@ -101,7 +100,7 @@ function LeafRow({ leaf }: { leaf: FlatLeaf }) {
 	return (
 		<div className="flex items-center gap-3 py-1" data-testid={`config-leaf-${leaf.path}`}>
 			<Tooltip title={leaf.path}>
-				<span className="w-64 truncate font-mono text-xs">{leaf.path}</span>
+				<span className="w-64 truncate font-mono text-xs">{highlight(leaf.path, query)}</span>
 			</Tooltip>
 			{control}
 			{leaf.kind === "composite" && <span className="text-xs text-gray-500">{t("system:config.compositeHint")}</span>}
@@ -144,6 +143,8 @@ export default function ConfigView() {
 	const isSuper = roles.includes("superadmin");
 	const { state, loading } = useConfigLoad();
 	const [current, setCurrent] = useState<string>();
+	const [query, setQuery] = useState("");
+	const [onlyModified, setOnlyModified] = useState(false);
 
 	if (loading)
 		return <div className="flex h-full items-center justify-center"><Spin /></div>;
@@ -156,7 +157,21 @@ export default function ConfigView() {
 	const sections = Object.keys(data.doc);
 	// 单段切换（§4 定稿）：current 失效（doc 变化/未选）时回落第一段
 	const active = current && sections.includes(current) ? current : sections[0];
-	const leaves = flattenLeaves(data.doc[active]);
+	// §4 搜索态：左目录每段命中数徽标；选中段零命中且他段有命中时自动落到首个命中段
+	const counts = query.trim()
+		? Object.fromEntries(sections.map(s => [s, filterLeaves(flattenLeaves(data.doc[s]), query).length]))
+		: undefined;
+	const showSection = counts && counts[active] === 0 && Object.values(counts).some(n => n > 0)
+		? sections.find(s => (counts[s] ?? 0) > 0)!
+		: active;
+	const sectionLeaves = flattenLeaves(data.doc[showSection]);
+	const dirty = onlyModified ? getDirtyPaths() : undefined;
+	const leaves = dirty ? sectionLeaves.filter(l => dirty.has(l.path)) : filterLeaves(sectionLeaves, query);
+	const filtered = Boolean(query.trim()) || onlyModified;
+	function clearFilters(): void {
+		setQuery("");
+		setOnlyModified(false);
+	}
 
 	return (
 		<div className="flex h-full flex-col">
@@ -166,18 +181,35 @@ export default function ConfigView() {
 				<Tag>{`gen ${data.generation}`}</Tag>
 				<Tag color={statusColor(data.apply_status)}>{data.apply_status}</Tag>
 				<span className="flex-1" />
+				<Input
+					allowClear
+					className="w-56"
+					placeholder={t("system:config.searchPlaceholder")}
+					value={query}
+					onChange={e => setQuery(e.target.value)}
+				/>
+				<Checkbox checked={onlyModified} onChange={e => setOnlyModified(e.target.checked)}>{t("system:config.onlyModified")}</Checkbox>
 				{isSuper && <SiteInfo data={data} />}
 			</div>
 			<div className="flex min-h-0 flex-1 gap-4">
 				<Menu
 					mode="inline"
 					className="w-44 shrink-0"
-					selectedKeys={[active]}
-					items={sections.map(s => ({ key: s, label: DANGER_SECTIONS.has(s) ? `⚠ ${s}` : s }))}
+					selectedKeys={[showSection]}
+					items={sections.map((s) => {
+						const label = DANGER_SECTIONS.has(s) ? `⚠ ${s}` : s;
+						return { key: s, label: counts ? `${label} (${counts[s]})` : label };
+					})}
 					onClick={({ key }) => setCurrent(key)}
 				/>
 				<div className="min-w-0 flex-1 overflow-auto">
-					{leaves.map(leaf => <LeafRow key={leaf.path} leaf={leaf} />)}
+					{leaves.length === 0 && filtered
+						? (
+							<Empty className="mt-16" description={t("system:config.noMatch")}>
+								<Button onClick={clearFilters}>{t("system:config.clearSearch")}</Button>
+							</Empty>
+						)
+						: leaves.map(leaf => <LeafRow key={leaf.path} leaf={leaf} query={query} />)}
 				</div>
 			</div>
 			{/* P4（T11+）动作条插槽：保存暂存 / reload / 撤销 / 回滚 / 审计入口渲染于此 */}

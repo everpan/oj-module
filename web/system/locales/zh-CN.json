@@ -77,7 +77,11 @@
 		"leaderStatus": "leader 状态",
 		"workers": "workers",
 		"configPath": "配置文件",
-		"loadFailed": "加载失败"
+		"loadFailed": "加载失败",
+		"searchPlaceholder": "搜索配置项",
+		"onlyModified": "只看已修改",
+		"noMatch": "无匹配配置项",
+		"clearSearch": "清除搜索"
 	},
 	"dept": {
 		"name": "部门名称",

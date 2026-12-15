@@ -77,7 +77,11 @@
 		"leaderStatus": "Leader status",
 		"workers": "workers",
 		"configPath": "Config file",
-		"loadFailed": "Failed to load"
+		"loadFailed": "Failed to load",
+		"searchPlaceholder": "Search config",
+		"onlyModified": "Only modified",
+		"noMatch": "No matching config items",
+		"clearSearch": "Clear search"
 	},
 	"dept": {
 		"name": "Department Name",
