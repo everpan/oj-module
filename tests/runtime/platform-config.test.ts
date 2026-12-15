@@ -179,8 +179,7 @@ describe("systemConfigData", () => {
 			dsn_mode: false,
 			loaded_at: 1710000000,
 		};
-		expect(data.loaded_at > 0).toBe(true);
-		expect(data.loaded_at + 60).toBe(1710000060);
+		expect(data.loaded_at).toBe(1710000000);
 		expect(data.workers[0]?.pid).toBe(123);
 		expect(data.leader_status).toEqual({ role: "leader" });
 	});

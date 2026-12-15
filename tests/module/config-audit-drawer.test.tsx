@@ -295,6 +295,7 @@ describe("写动作留痕（各成功动作恰好 record 一次）", () => {
 			generation: 4,
 			sha256Before: "abc123",
 			sha256After: "after-reload",
+			patchKeys: ["vars.RELEASE"],
 		}));
 	});
 

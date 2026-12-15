@@ -203,8 +203,8 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 		{ key: "generation", label: t("system:config.generation"), children: data.generation },
 		// 首代 sha256 为空串 → 占位「—」
 		{ key: "sha256", label: t("system:config.sha256"), children: data.sha256 || "—" },
-		// loaded_at 数值 epoch 秒，禁按字符串解析；缺位兜底 epoch 0（防 NaN 渲染）
-		{ key: "loadedAt", label: t("system:config.loadedAt"), children: new Date((data.loaded_at ?? 0) * 1000).toLocaleString() },
+		// loaded_at 数值 epoch 秒；0.2.2 DSN GET 可缺位，显示占位而非 epoch 0
+		{ key: "loadedAt", label: t("system:config.loadedAt"), children: data.loaded_at ? new Date(data.loaded_at * 1000).toLocaleString() : "—" },
 		{ key: "dsnMode", label: t("system:config.dsnMode"), children: data.dsn_mode ? "true" : "false" },
 		{ key: "leaderStatus", label: t("system:config.leaderStatus"), children: typeof data.leader_status === "string" ? data.leader_status : JSON.stringify(data.leader_status) },
 		// config_path 仅 yaml 模式存在（裸相对文件名），DSN 模式缺位不显示
@@ -272,7 +272,7 @@ export default function ConfigView() {
 	const [restartPending, setRestartPending] = useState<string[]>();
 	// restart_pending 清除基线：触发前页面 loaded_at；fresh GET loaded_at 变化 = 进程重启证据
 	// （generation 进程内计数、重启归零不可用作证据，§4.4 裁定）
-	const restartBaselineRef = useRef<number | undefined>(undefined);
+	const restartBaselineRef = useRef<string | undefined>(undefined);
 	// 收敛轮询期间本地脏态的活值（轮询 loop 闭包捕获的 isLocalDirty 会过期）
 	const dirtyRef = useRef(false);
 	// §4 点击定位到段+项：切段后滚动到段内首个脏行（ref 挂载即滚；stable 回调防每渲染重触发）
@@ -286,11 +286,15 @@ export default function ConfigView() {
 	}, [isLocalDirty]);
 	// §4.4 离开守卫（T14）：路由离开 / tabbar 关 tab / tabbar 刷新 / 浏览器刷新 同一草稿
 	useConfigLeaveGuard(isLocalDirty, clearEdits);
+	// loaded_at 缺位（0.2.2 DSN）时以 worker pid 集合为进程重启签名
+	function bootSignature(d: SystemConfigData): string {
+		return d.loaded_at != null ? `t:${d.loaded_at}` : `p:${(d.workers ?? []).map(w => w.pid).join(",")}`;
+	}
 	// 缓存流经的 fresh GET（轮询 invalidate / 重聚焦 refetch）统一在此观测 restart_pending 清除
 	useEffect(() => {
 		if (!restartPending?.length || state?.kind !== "ok")
 			return;
-		if (state.data.loaded_at !== restartBaselineRef.current)
+		if (restartBaselineRef.current !== undefined && bootSignature(state.data) !== restartBaselineRef.current)
 			setRestartPending(undefined);
 	}, [state, restartPending]);
 
@@ -363,7 +367,7 @@ export default function ConfigView() {
 			return true;
 		}
 		// restart_pending 清除观测（§4.4：loaded_at 变化 = 进程重启证据；幂等置空）
-		if (fresh && fresh.loaded_at !== restartBaselineRef.current)
+		if (fresh && restartBaselineRef.current !== undefined && bootSignature(fresh) !== restartBaselineRef.current)
 			setRestartPending(undefined);
 		if (!fresh || !recheckMismatch(lastKnownTuple(), fresh))
 			return true;
@@ -477,7 +481,8 @@ export default function ConfigView() {
 					clearEdits(); // 丢弃并刷新：草稿清空，服务端以缓存刷新为准，轮询继续
 					setStagedHint(fresh.apply_status === "staged"); // T13 移交钉：discard 后重算暂存信念
 				}
-				lagging = (fresh.workers ?? []).filter(w => w.generation !== target).map(w => `#${w.worker_index}`);
+				// 0.2.2 worker 代际随进程重启独立递增（可为 target+1），仅小于目标代才算落后
+				lagging = (fresh.workers ?? []).filter(w => w.generation < target).map(w => `#${w.worker_index}`);
 				if (lagging.length === 0) {
 					setReloading(false);
 					setGenLagging(undefined);
@@ -509,7 +514,7 @@ export default function ConfigView() {
 			message.warning(t("system:config.reloadPrecheckFailed"));
 			return;
 		}
-		if (fresh.loaded_at !== restartBaselineRef.current)
+		if (restartBaselineRef.current !== undefined && bootSignature(fresh) !== restartBaselineRef.current)
 			setRestartPending(undefined);
 		const mismatch = recheckMismatch(lastKnownTuple(), fresh);
 		if (mismatch && !(await confirms.confirmMismatch()))
@@ -532,10 +537,12 @@ export default function ConfigView() {
 			const sha256Before = fresh.sha256;
 			const baseGen = fresh.generation;
 			const baseDoc = fresh.doc;
-			// 改动键集：本地草稿叶路径；纯服务端暂存 reload 则取 fresh.pending 叶路径
+			// 改动键集：本地草稿叶路径；纯服务端暂存 reload 则取 fresh.pending 中相对 committed doc 真正变化的叶路径
 			const patchKeys = isLocalDirty
 				? [...dirtyMap].flatMap(([s, paths]) => [...paths].map(p => `${s}.${p}`))
-				: Object.entries(fresh.pending).flatMap(([s, v]) => flattenLeaves(v).map(l => `${s}.${l.path}`));
+				: Object.entries(fresh.pending).flatMap(([s, v]) => flattenLeaves(v)
+					.filter(l => !Object.is((fresh.doc[s] as Record<string, unknown> | undefined)?.[l.path], l.value))
+					.map(l => `${s}.${l.path}`));
 			// 本地脏自动先暂存（用户已在确认框拍板清单，危险段不再二次输入段名）
 			if (isLocalDirty) {
 				await stageSystemConfig(buildPatch());
@@ -544,7 +551,7 @@ export default function ConfigView() {
 			}
 			const result = await triggerSystemConfig();
 			// §4.4 restart_pending：段级待重启徽标（基线 = 触发前页面 loaded_at）
-			restartBaselineRef.current = fresh.loaded_at;
+			restartBaselineRef.current = bootSignature(fresh);
 			setRestartPending(result?.restart_pending ?? []);
 			message.success(t("system:config.reloadTriggered"));
 			const targetGen = result?.generation ?? baseGen + 1;

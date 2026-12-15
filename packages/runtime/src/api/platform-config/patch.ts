@@ -21,7 +21,8 @@ export interface SystemConfigData {
 	workers: Array<{ worker_index: number, pid: number, generation: number }>
 	leader_status: unknown
 	dsn_mode: boolean
-	loaded_at: number
+	// 0.1.87 必有；0.2.2 DSN 模式实测缺位
+	loaded_at?: number
 	// yaml 模式才有（裸相对文件名）；DSN 模式实测无此字段——消费方按缺位处理
 	config_path?: string
 }

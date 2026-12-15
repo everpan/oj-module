@@ -213,6 +213,18 @@ describe("收敛轮询（§4.4：workers 全等目标代才转绿）", () => {
 		expect(screen.getByText(zhCN.config.stagedBanner)).toBeTruthy();
 		expect(screen.queryByText(zhCN.config.reloadConverged)).toBeNull();
 	});
+	it("oj 0.2.2 worker 代际独立递增（顶层 4 / worker 5）Then 收敛转绿并记录 reload 审计", async () => {
+		const { recordConfigAudit } = await import("@oj-module/runtime");
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValueOnce({ ...BASE })
+			.mockResolvedValue(gen4({ loaded_at: undefined, workers: [{ worker_index: 0, pid: 50695, generation: 5 }] }));
+		await reloadWithDirtyEdit();
+		await waitFor(() => expect(screen.getByText(zhCN.config.reloadConverged)).toBeTruthy());
+		expect(screen.queryByText(zhCN.config.reloadInProgressTag)).toBeNull();
+		expect(screen.queryByText(interpolated("workerLagBanner", { workers: "#0" }))).toBeNull();
+		expect(recordConfigAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "reload", generation: 4 }));
+	});
 });
 
 describe("409 reload in progress（§4.2：头部「换代进行中」，不误报成功）", () => {
@@ -256,6 +268,21 @@ describe("restart_pending 会话内持久化（§4.4：loaded_at 变化 = 进程
 		await editTo("RELEASE", "r1", "r2");
 		fireEvent.click(screen.getByRole("button", { name: zhCN.config.saveStage }));
 		// 复核 GET（loaded_at 变化）无 mismatch → PUT 放行 + 徽标清除
+		await waitFor(() => expect(stageSystemConfig).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(screen.queryByText(interpolated("restartPendingBadge", { n: "1" }))).toBeNull());
+	});
+
+	it("loaded_at 缺位（0.2.2 DSN）时以 worker pid 变化为重启证据清除徽标", async () => {
+		vi.mocked(fetchSystemConfig)
+			.mockResolvedValueOnce({ ...BASE, loaded_at: undefined })
+			.mockResolvedValueOnce({ ...BASE, loaded_at: undefined })
+			.mockResolvedValueOnce(gen4({ loaded_at: undefined }))
+			.mockResolvedValue(gen4({ loaded_at: undefined, workers: [{ worker_index: 0, pid: 50622, generation: 5 }] }));
+		vi.mocked(triggerSystemConfig).mockResolvedValue({ generation: 4, applied: [], restart_pending: ["vars"], kept_listener: [] });
+		await reloadWithDirtyEdit();
+		await waitFor(() => expect(screen.getByText(interpolated("restartPendingBadge", { n: "1" }))).toBeTruthy());
+		await editTo("RELEASE", "r1", "r2");
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.saveStage }));
 		await waitFor(() => expect(stageSystemConfig).toHaveBeenCalledTimes(2));
 		await waitFor(() => expect(screen.queryByText(interpolated("restartPendingBadge", { n: "1" }))).toBeNull());
 	});
@@ -342,8 +369,8 @@ describe("外部代际变化草稿弹窗（§4.4：保留/丢弃，不静默清�
 		vi.mocked(fetchSystemConfig)
 			.mockResolvedValueOnce({ ...BASE, apply_status: "staged" })
 			.mockResolvedValueOnce({ ...BASE, apply_status: "staged" })
-			.mockResolvedValueOnce({ ...BASE, apply_status: "idle", generation: 5, workers: [{ worker_index: 0, pid: 101, generation: 5 }] })
-			.mockResolvedValueOnce({ ...BASE, apply_status: "idle", generation: 5, workers: [{ worker_index: 0, pid: 101, generation: 5 }] })
+			.mockResolvedValueOnce({ ...BASE, apply_status: "idle", generation: 5, workers: [{ worker_index: 0, pid: 101, generation: 3 }] })
+			.mockResolvedValueOnce({ ...BASE, apply_status: "idle", generation: 5, workers: [{ worker_index: 0, pid: 101, generation: 3 }] })
 			.mockResolvedValue(gen4());
 		vi.mocked(triggerSystemConfig).mockResolvedValue({ generation: 4, applied: ["vars"], restart_pending: [], kept_listener: [] });
 		renderView();

@@ -19,7 +19,7 @@ const routes: AppRouteRecordRaw[] = [
 			title: "system:menu.system",
 			// 负 order = 底部固定区：系统管理 pin 在侧边栏底部（2026-10-20 序轴约定）
 			order: -100,
-			roles: ["admin"],
+			roles: ["admin", "superadmin"],
 			layout: "container",
 		},
 		children: [
@@ -105,7 +105,7 @@ const routes: AppRouteRecordRaw[] = [
 					icon: createElement(ControlOutlined),
 					title: "system:menu.config",
 					// P0 探针①：GET /system/config 200 开放，与兄弟页同用 admin（非 superadmin-only）
-					roles: ["admin"],
+					roles: ["admin", "superadmin"],
 				},
 			},
 		],
@@ -122,7 +122,7 @@ const mod: ModuleDefinition = {
 		"en-US": () => import("./locales/en-US.json"),
 	},
 	config: {
-		requiredRoles: ["admin"],
+		requiredRoles: ["admin", "superadmin"],
 	},
 };
 

@@ -1,7 +1,6 @@
 import type { RouteObject } from "react-router";
 import type { AppRouteRecordRaw } from "#src/router/types";
 
-import { ROOT_ROUTE_ID } from "#src/router/constants";
 import { loginPath } from "#src/router/extra-info";
 
 /**
@@ -62,13 +61,17 @@ export function resolveLoginRoute(
 	}
 
 	const [root] = rootRoute;
+	// RR 7.18 起 _internalSetRoutes 落入 HMR 树后 patchRoutes 不再重算 branches，
+	// 必须一次性装入过滤后的 base + 全部模块路由，否则动态路由永不参与匹配。
 	router._internalSetRoutes([
 		{
 			...root,
-			children: (root.children ?? []).filter(r => !isInternalLoginRoute(r)),
+			children: [
+				...(root.children ?? []).filter(r => !isInternalLoginRoute(r)),
+				...incoming,
+			],
 		} as RouteObject,
 	]);
-	router.patchRoutes(ROOT_ROUTE_ID, [winner as never]);
 
 	return base.filter(r => !isInternalLoginRoute(r));
 }

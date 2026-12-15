@@ -451,3 +451,13 @@ P6 lint/typecheck/test 全绿 + DSN 真机验收（fresh init + oj 0.2.2 二进�
   写门禁，种子 doc db.default 指向演练库；**F generation 进程内**：重启探测改
   loaded_at / workers pid 集，并发 recheck 保持 (generation, apply_status) 二元组
   （重启后 generation 归零 → 按 mismatch→confirm，安全侧误报）。
+- 2026-12-15 v3.1（T19 oj 0.2.2 真机验收校准）：
+  - **路由与宿主**：`resolveLoginRoute` 改用 `_internalSetRoutes` 一次性装入「过滤后
+    base + 全部模块路由」（RR 7.18 落入 HMR 树后 `patchRoutes` 不再重算 branches，
+    否则动态路由深链/刷新恒 404）；`RouterProvider` 改自 `react-router/dom` 导入以
+    恢复 `flushSync`；`/system` 与 `/system/config` 路由及 `requiredRoles` 显式纳入
+    `"superadmin"`（模板种子 superadmin 仅持 `superadmin` 角色）。
+  - **0.2.2 契约漂移**：DSN GET 可缺位 `loaded_at`（站点信息显示「—」；重启签名回退
+    worker pid 集）；worker 代际随进程重启独立递增（可为顶层 gen+1），收敛判据改
+    `worker.generation < target` 才算落后；首代 `sha256` 已为 64 位非空哈希；
+    `rollback` 清空 `pending`；暂存跨 supervisor 重启持久且不自动生效（复核通过）。

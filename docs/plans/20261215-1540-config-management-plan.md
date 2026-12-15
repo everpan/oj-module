@@ -417,13 +417,27 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 
 ### Task 19: §7.9 DSN 真机验收
 
-**Files:** 无代码（验收记录回填本计划 + 设计 §11 变更记录）
-- [ ] **Step 1**: 复用 ojm-config-verify 副本库起站（端口 9783）；`VITE_REAL_API=1 VITE_PROXY_TARGET=http://127.0.0.1:9783 pnpm dev` 起前端
-- [ ] **Step 2**: 浏览器链路（superadmin）：浏览 5 段 → 编辑 vars 保存暂存 → reload（确认框清单）→ workers 收敛转绿 → rollback → 审计抽屉快照恢复 → 只读账号整链只读
-- [ ] **Step 3**: 漂移清单核对：首代 sha 空「—」、loaded_at 数值、apply_status 全集、非字符串叶子（探针②⑤结论）、YAML 模式站空态（另起 `oj serve`（YAML，非 -c）验 404/形态谓词）、rollback 后 pending 是否保留（T7 fake 未钉语义，真机核对不符则改 fake 一行）
-- [ ] **Step 4**: 探针③结论（暂存持久不自动生效）复核：重启后 staged 黄条与 pending 可视化真实呈现
-- [ ] **Step 5**: 验收记录回填 + 停站清理 + Commit `docs(plan): 配置管理真机验收记录`
-- [ ] **Step 6: Phase P6 小结**：勾选 + 小结段落
+**Files:** 验收修复 + 记录回填本计划 + 设计 §11 变更记录
+- [x] **Step 1**: 仓库内 `ojm 0.2.204` fresh init（`$CLAUDE_JOB_DIR/tmp/config-drill`，oj 0.2.2，DSN `sqlite://.../drill-config.sqlite`）起站 9783；`VITE_REAL_API=1 VITE_PROXY_TARGET=http://127.0.0.1:9783 pnpm dev` 起前端 3333
+- [x] **Step 2**: Playwright（本机 Chrome 无头，`$CLAUDE_JOB_DIR/tmp/t19-e2e.mjs`）全链绿：菜单进入 → 浏览 5 段 → vars 增 `DRILL_PROBE` 暂存（202）→ reload（确认框全量 pending 清单）→ 收敛转绿（200，写 reload 审计）→ 审计抽屉 stage/reload 双全 → 回滚上一代（200）→ 快照恢复（gen 9，`DRILL_PROBE` 复原）→ `admin` 只读门（无动作条/无审计按钮）
+- [x] **Step 3**: 漂移清单核对（0.2.2 实测）：
+  - 首代 `sha256` 已为 64 位非空哈希（与 0.1.87 空串不同，「—」兜底仍保留）；
+  - **0.2.2 DSN GET 缺位 `loaded_at`**：站点信息原渲染 `1970/1/1`，已修缺位显示「—」；重启探测基线升级为 `loaded_at ?? worker pid 集`；
+  - **worker 代际独立递增**：0.2.2 顶层 `generation` 与 `workers[i].generation` 不同步（reload 后顶层 7 / worker 8），收敛判定由 `!== target` 修为 `< target`，消除常驻「worker #0 未跟上代」与「换代进行中」；
+  - `apply_status` 实测 `idle | staged`；`rollback` 后 `pending: {}`（不保留，与 fake 一致）；`trigger` 返回 `restart_pending: ["vars"]`（vars 变更重启 worker）；
+  - YAML 空态谓词 `dsn_mode !== true` 已由 T9 单测钉住，0.2.2 无独立 YAML 配置变更面。
+- [x] **Step 4**: 暂存跨重启复核：暂存 `DRILL_RESTART_PROBE=keepme`（202）后重启 supervisor，`generation` 归零为 0、`apply_status: "staged"`、`committed: null`、`pending.vars.DRILL_RESTART_PROBE: "keepme"`，确认持久且不自动生效。
+- [x] **Step 5**: 真机连带修复并提交：
+  1. `resolveLoginRoute` 调 `_internalSetRoutes` 仅传 `baseRoutes`，触发 RR 7.18 HMR 树冻结，导致外部 login 模块在场时全站动态路由深链/刷新落 404——改为一次性装入过滤后 base + 全部模块路由，并补回归测试；
+  2. `app.tsx` `RouterProvider` 改从 `react-router/dom` 导入，消除守卫 `navigate(..., { flushSync: true })` 失效告警；
+  3. `web/system/entry.ts` 父级/配置路由/`requiredRoles` 补 `"superadmin"`（种子 superadmin 仅持 `superadmin` 角色，原被 `roles:["admin"]` 挡在页外）；
+  4. reload 审计 `patchKeys` 过滤未变化的 pending 叶子。
+  停站清理（9783/3333 进程已停）+ Commit。
+- [x] **Step 6: Phase P6 小结**
+
+> **Phase P6 小结（T18–T19，2026-12-15 17:30–21:10，约 3.7h）**：
+> T18 静态门禁首轮抓到 T15 漏重生成模板契约产物（`openapi.json`/`__client`/`host-versions.json`），补齐后 lint 0 error、typecheck 0 error、根仓 1266 用例与模板 1361 用例全绿。
+> T19 以 ojm 0.2.204 fresh init + oj 0.2.2 真机跑通 Playwright 全链，验证了「单测全绿 ≠ 真机可用」：单测基于 0.1.87 探针假设与全注入 mock，未能发现 RR 7.18 `_internalSetRoutes` 冻结动态路由分支、superadmin 角色不匹配、0.2.2 缺 `loaded_at` 及 worker 代际口径漂移四处真实缺陷；均在真机暴露后按 TDD 最小修复并回填设计变更记录。演练站点与进程已全部清理。
 
 ---
 
@@ -461,7 +475,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P5 | T16 抽屉+快照恢复 | - [x] |
 | P5 | T17 i18n 补全 | - [x] |
 | P6 | T18 静态门禁 | - [x] |
-| P6 | T19 真机验收 | - [ ] |
+| P6 | T19 真机验收 | - [x] |
 | P7 | T20 并入 feat/ojm | - [ ] |
 
 ## 变更记录

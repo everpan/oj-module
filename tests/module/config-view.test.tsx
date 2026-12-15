@@ -154,6 +154,7 @@ describe("配置管理浏览视图（T9）", () => {
 		await waitFor(() => expect(screen.getByText(zhCN.config.siteInfo)).toBeTruthy());
 		fireEvent.click(screen.getByText(zhCN.config.siteInfo));
 		await waitFor(() => expect(screen.getByText(zhCN.config.generation)).toBeTruthy());
+		expect(screen.queryByText(/1970/)).toBeNull();
 	});
 
 	it("given 非 superadmin When 打开 Then 顶部只读 Alert + 输入禁用 + 站点信息折叠区与动作条不渲染", async () => {
