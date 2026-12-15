@@ -25,7 +25,13 @@ const { default: ConfigView } = await import("../../web/system/pages/config/conf
 // 与 BDD 场景「分段浏览与只读基准」同源：auth.token_ttl / vars.RELEASE / tenant.require_signed_claim=false / jwt_secret=******
 const DOC = {
 	server: { port: 9781, host: "0.0.0.0" },
-	db: { default: "postgres://user:pass@dbhost:5432/app", archive: "sqlite://db.sqlite" },
+	db: {
+		default: "postgres://user:pass@dbhost:5432/app",
+		archive: "sqlite://db.sqlite",
+		// 修复轮2 钉：大写 scheme（RFC 3986 不敏感）+ 密码含未编码 @（双 @）
+		legacy: "Postgres://user:pass@dbhost/legacy",
+		pound: "postgres://admin:p@ss@dbhost:5432/x",
+	},
 	vars: { RELEASE: "r1", meta: { notes: "b" } },
 	auth: { token_ttl: "2h", jwt_secret: "******" },
 	tenant: { require_signed_claim: false },
@@ -131,6 +137,20 @@ describe("配置管理浏览视图（T9）", () => {
 		// 无 userinfo 的 DSN 原样显示
 		expect(screen.getByDisplayValue("sqlite://db.sqlite")).toBeTruthy();
 		expect((screen.getByDisplayValue("postgres://***@dbhost:5432/app") as HTMLInputElement).disabled).toBe(true);
+
+		// 修复轮2：scheme 大小写不敏感（RFC 3986）
+		expect(screen.getByDisplayValue("Postgres://***@dbhost/legacy")).toBeTruthy();
+		// 双 @ 密码：以最后一个 @ 为 userinfo 边界，密码残余不回显
+		expect(screen.getByDisplayValue("postgres://***@dbhost:5432/x")).toBeTruthy();
+		expect(document.body.textContent?.includes("p@ss")).toBe(false);
+	});
+
+	it("given workers/loaded_at 缺位 When superadmin 展开站点信息 Then 不崩溃（缺位兜底）", async () => {
+		mockConfig({ workers: undefined, loaded_at: undefined } as Partial<SystemConfigData>);
+		renderView();
+		await waitFor(() => expect(screen.getByText(zhCN.config.siteInfo)).toBeTruthy());
+		fireEvent.click(screen.getByText(zhCN.config.siteInfo));
+		await waitFor(() => expect(screen.getByText(zhCN.config.generation)).toBeTruthy());
 	});
 
 	it("given 非 superadmin When 打开 Then 顶部只读 Alert + 输入禁用 + 站点信息折叠区不渲染", async () => {

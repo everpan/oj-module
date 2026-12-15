@@ -17,7 +17,8 @@ const DANGER_SECTIONS = new Set(["db", "auth", "server", "tenant"]);
 // Ruling D（修复轮1）：凭据型 DSN 叶打码——scheme 保留、userinfo 段替换 ***、host/db 保留；
 // 无 userinfo（如 sqlite://db.sqlite）原样显示。该类叶编辑语义 = 整值替换（T11 落），
 // T11 时此标记应升为 FlatLeaf kind（"credential"）进 runtime 纯函数层。
-const DSN_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\//;
+// RFC 3986 scheme 大小写不敏感（修复轮2：加 i flag）
+const DSN_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 function displayValue(leaf: FlatLeaf): string {
 	const raw = String(leaf.value);
@@ -25,7 +26,8 @@ function displayValue(leaf: FlatLeaf): string {
 		return JSON.stringify(leaf.value);
 	if (leaf.kind === "string" && DSN_PREFIX_RE.test(raw) && raw.includes("@")) {
 		const schemeEnd = raw.indexOf("://") + 3;
-		const at = raw.indexOf("@");
+		// 修复轮2：userinfo 以最后一个 @ 为界——密码含未编码 @ 时残余不回显（单 @ 结果不变）
+		const at = raw.lastIndexOf("@");
 		// "@" 在 scheme 之前（异常形态）不打码，原样透出
 		if (at > schemeEnd)
 			return `${raw.slice(0, schemeEnd)}***${raw.slice(at)}`;
@@ -114,8 +116,8 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 		{ key: "generation", label: t("system:config.generation"), children: data.generation },
 		// 首代 sha256 为空串 → 占位「—」
 		{ key: "sha256", label: t("system:config.sha256"), children: data.sha256 || "—" },
-		// loaded_at 数值 epoch 秒，禁按字符串解析
-		{ key: "loadedAt", label: t("system:config.loadedAt"), children: new Date(data.loaded_at * 1000).toLocaleString() },
+		// loaded_at 数值 epoch 秒，禁按字符串解析；缺位兜底 epoch 0（防 NaN 渲染）
+		{ key: "loadedAt", label: t("system:config.loadedAt"), children: new Date((data.loaded_at ?? 0) * 1000).toLocaleString() },
 		{ key: "dsnMode", label: t("system:config.dsnMode"), children: data.dsn_mode ? "true" : "false" },
 		{ key: "leaderStatus", label: t("system:config.leaderStatus"), children: typeof data.leader_status === "string" ? data.leader_status : JSON.stringify(data.leader_status) },
 		// config_path 仅 yaml 模式存在（裸相对文件名），DSN 模式缺位不显示
@@ -123,7 +125,8 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 		{
 			key: "workers",
 			label: t("system:config.workers"),
-			children: data.workers.map(w => <div key={w.pid}>{`#${w.worker_index} pid ${w.pid} · gen ${w.generation}`}</div>),
+			// workers 缺位兜底空数组（§4.5 辅助信号形态）
+			children: (data.workers ?? []).map(w => <div key={w.pid}>{`#${w.worker_index} pid ${w.pid} · gen ${w.generation}`}</div>),
 		},
 	];
 	return (
