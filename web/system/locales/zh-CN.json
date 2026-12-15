@@ -143,7 +143,13 @@
 		"auditPatchKeys": "改动键",
 		"auditSha": "sha256 前 → 后",
 		"restoreSnapshot": "恢复此版本",
-		"restoreDone": "已恢复所选快照并生成新代际"
+		"restoreDone": "已恢复所选快照并生成新代际",
+		"dangerHintLabel": "风险提示",
+		"dangerHintTenantRequireSignedClaim": "开启后要求 JWT 携带签名租户声明；未同步签发带签名声明的 token 将导致现有 token 校验失败或跨租户请求被拒，请确认签发侧已就绪再开启。",
+		"dangerHintTenantEnable": "开启后启用租户请求头隔离（如 X-Tenant-ID）；缺失或不匹配租户头的请求将落入默认租户或被拒绝，请确认前端与网关已携带正确租户头。",
+		"dangerHintAuthTokenTtl": "访问令牌有效期，同时是改错危险配置后的锁站自救窗口（过期需走带外手术脚本恢复）；过短会频繁掉线，过长会放大误操作风险。",
+		"dangerHintServerPort": "服务监听端口；reload 后新连接切到新端口，旧端口可能保留或释放，防火墙/代理未同步放行会导致站点不可达。",
+		"dangerHintServerHost": "服务监听地址（如 0.0.0.0 / 127.0.0.1）；改为回环或不可达网卡地址后外部请求将无法接入，可能需重启进程或带外恢复。"
 	},
 	"dept": {
 		"name": "部门名称",

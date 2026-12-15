@@ -8,6 +8,7 @@ import type { ConfigAuditInput, ConfigAuditRow, FlatLeaf, SystemConfigData } fro
 import type { ReactNode } from "react";
 import type { RestoreSnapshot } from "./confirm-flows";
 
+import { InfoCircleOutlined } from "@ant-design/icons";
 import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, recheckMismatch, recordConfigAudit, revertSystemConfig, rewriteSystemConfigDoc, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
@@ -15,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import ConfigAuditDrawer from "./audit-drawer";
-import { filterLeaves, mergedLeaves } from "./config-filter";
+import { DANGER_KEY_HINTS, filterLeaves, mergedLeaves } from "./config-filter";
 import { useConfigConfirms } from "./confirm-flows";
 import { useConfigLeaveGuard } from "./leave-guard";
 import { useConfigEditor } from "./use-config-editor";
@@ -105,6 +106,7 @@ function useConfigLoad(): { state: LoadState | null, loading: boolean } {
 
 interface LeafRowProps {
 	leaf: FlatLeaf
+	section: string
 	query?: string
 	editable: boolean
 	edit?: unknown
@@ -113,8 +115,9 @@ interface LeafRowProps {
 	onDelete?: () => void
 }
 
-function LeafRow({ leaf, query = "", editable, edit, onEdit, onRestore, onDelete }: LeafRowProps) {
+function LeafRow({ leaf, section, query = "", editable, edit, onEdit, onRestore, onDelete }: LeafRowProps) {
 	const { t } = useTranslation();
+	const hintKey = DANGER_KEY_HINTS[`${section}.${leaf.path}`];
 	// null edit = 删键哨兵（vars）：行内保留高亮为可还原项（§4.3/§8 数据表）
 	const deleted = edit === null;
 	const dirty = edit !== undefined;
@@ -178,6 +181,11 @@ function LeafRow({ leaf, query = "", editable, edit, onEdit, onRestore, onDelete
 			<Tooltip title={leaf.path}>
 				<span className={`w-64 truncate font-mono text-xs${deleted ? " line-through opacity-60" : ""}`}>{highlight(leaf.path, query)}</span>
 			</Tooltip>
+			{hintKey && (
+				<Tooltip title={t(`system:config.${hintKey}`)}>
+					<InfoCircleOutlined aria-label={t("system:config.dangerHintLabel")} className="shrink-0 cursor-help text-amber-500" />
+				</Tooltip>
+			)}
 			{control}
 			{leaf.kind === "composite" && <span className="text-xs text-gray-500">{t("system:config.compositeHint")}</span>}
 			{dirty && !deleted && <Tag color="blue">{t("system:config.modified")}</Tag>}
@@ -653,6 +661,7 @@ export default function ConfigView() {
 							<div key={leaf.path} ref={i === firstDirtyIdx ? scrollFirstDirty : undefined}>
 								<LeafRow
 									leaf={leaf}
+									section={showSection}
 									query={query}
 									editable={isSuper}
 									edit={sectionEdits[leaf.path]}

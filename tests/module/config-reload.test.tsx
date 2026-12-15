@@ -27,6 +27,7 @@ vi.mock("@oj-module/runtime", async (importOriginal) => {
 		triggerSystemConfig: vi.fn(),
 		revertSystemConfig: vi.fn(),
 		rollbackSystemConfig: vi.fn(),
+		recordConfigAudit: vi.fn(),
 		useUserStore: vi.fn(),
 	};
 });

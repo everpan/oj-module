@@ -36,4 +36,35 @@ describe("配置管理 entry 路由与 i18n 骨架（T8）", () => {
 			expect(json.config?.title, `${locale}: missing config.title`).toBeTruthy();
 		}
 	});
+
+	// T17：module-i18n-consistency 仅扫字面量 t("...")，此处补动态 c("...") 键与全量双语齐套钉
+	it("zh-CN / en-US 全量 key 路径齐套，且 config 源码字面量与动态 c() 键均双语存在", () => {
+		function flattenKeys(obj: Record<string, unknown>, prefix = ""): string[] {
+			return Object.entries(obj).flatMap(([k, v]) => {
+				const key = prefix ? `${prefix}.${k}` : k;
+				return v && typeof v === "object" ? flattenKeys(v as Record<string, unknown>, key) : [key];
+			});
+		}
+		function hasKey(obj: Record<string, unknown>, dotted: string): boolean {
+			const hit = dotted.split(".").reduce<unknown>((acc, part) => (acc && typeof acc === "object" ? (acc as Record<string, unknown>)[part] : undefined), obj);
+			return hit != null;
+		}
+		const localesDir = path.join(MODULES_DIR, "system", "locales");
+		const zh = JSON.parse(fs.readFileSync(path.join(localesDir, "zh-CN.json"), "utf-8"));
+		const en = JSON.parse(fs.readFileSync(path.join(localesDir, "en-US.json"), "utf-8"));
+		expect(flattenKeys(zh).sort()).toEqual(flattenKeys(en).sort());
+
+		const configDir = path.join(MODULES_DIR, "system", "pages", "config");
+		const used = new Set<string>();
+		for (const file of fs.readdirSync(configDir).filter(f => /\.tsx?$/.test(f))) {
+			const src = fs.readFileSync(path.join(configDir, file), "utf-8");
+			for (const m of src.matchAll(/t\("system:([^"]+)"/g)) used.add(m[1]);
+			for (const m of src.matchAll(/\bc\("([^"]+)"/g)) used.add(`config.${m[1]}`);
+		}
+		expect(used.size).toBeGreaterThan(0);
+		for (const key of used) {
+			expect(hasKey(zh, key), `missing zh-CN: ${key}`).toBe(true);
+			expect(hasKey(en, key), `missing en-US: ${key}`).toBe(true);
+		}
+	});
 });

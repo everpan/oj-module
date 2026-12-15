@@ -212,6 +212,28 @@ describe("配置管理浏览视图（T9）", () => {
 		expect(document.querySelector(".ant-message-notice")).toBeNull();
 	});
 
+	it("§4.3 危险键行内渲染 ⓘ 风险说明（双语 i18n），普通键不渲染", async () => {
+		renderView();
+		await waitFor(() => expect(screen.getByText("port")).toBeTruthy());
+		// 默认 server 段：port / host 均带 ⓘ
+		expect(screen.getAllByLabelText(zhCN.config.dangerHintLabel)).toHaveLength(2);
+
+		fireEvent.click(screen.getByText("⚠ auth"));
+		await waitFor(() => expect(screen.getByText("token_ttl")).toBeTruthy());
+		const authHints = screen.getAllByLabelText(zhCN.config.dangerHintLabel);
+		expect(authHints).toHaveLength(1); // jwt_secret 无 ⓘ
+		fireEvent.mouseEnter(authHints[0]);
+		await waitFor(() => expect(screen.getByText(zhCN.config.dangerHintAuthTokenTtl)).toBeTruthy());
+
+		fireEvent.click(screen.getByText("⚠ tenant"));
+		await waitFor(() => expect(screen.getByText("require_signed_claim")).toBeTruthy());
+		expect(screen.getAllByLabelText(zhCN.config.dangerHintLabel)).toHaveLength(1);
+
+		fireEvent.click(screen.getByText("vars"));
+		await waitFor(() => expect(screen.getByText("RELEASE")).toBeTruthy());
+		expect(screen.queryByLabelText(zhCN.config.dangerHintLabel)).toBeNull();
+	});
+
 	it("superadmin 动作条渲染于插槽（T11）：idle 且不脏时保存暂存/reload/撤销暂存禁用、回滚启用（矩阵 §4.2）", async () => {
 		renderView();
 		await waitFor(() => expect(screen.getByText("vars")).toBeTruthy());

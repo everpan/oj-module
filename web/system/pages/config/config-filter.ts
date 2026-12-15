@@ -6,6 +6,15 @@ import { displayValue, flattenLeaves } from "@oj-module/runtime";
 /** 编辑态形状：段 → (段内叶路径 → 编辑值)；null = 删键哨兵（裁定 A：整段替换下 omit 即删） */
 export type ConfigEdits = Record<string, Record<string, unknown>>;
 
+// 设计 §4.3：危险键行内 ⓘ 风险说明映射（`${section}.${leaf.path}` → system:config.* i18n key）
+export const DANGER_KEY_HINTS: Record<string, string> = {
+	"tenant.require_signed_claim": "dangerHintTenantRequireSignedClaim",
+	"tenant.enable": "dangerHintTenantEnable",
+	"auth.token_ttl": "dangerHintAuthTokenTtl",
+	"server.port": "dangerHintServerPort",
+	"server.host": "dangerHintServerHost",
+};
+
 // displayValue 实现已收敛至 runtime 单一来源（T9 parked 项，T11 落地），本文件仅复用
 
 // Ruling D（T9 修复轮1）已被 kind: "credential" + runtime displayValue 取代（T11）。

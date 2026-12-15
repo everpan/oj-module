@@ -380,11 +380,30 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 
 **Files:**
 - Modify: `web/system/locales/zh-CN.json`、`en-US.json`
+- Modify: `web/system/pages/config/config-filter.ts`、`config-view.tsx`（§4.3 危险键行内 ⓘ）
+- Test: `tests/module/config-entry.test.ts`、`config-view.test.tsx`、`config-confirm.test.tsx`、`config-reload.test.tsx`
 
-- [ ] **Step 1**: 补齐全部 `system:config.*` 键双语（含危险键 ⓘ 说明、确认矩阵文案、审计抽屉、空态引导）
-- [ ] **Step 2**: `pnpm vitest run tests/module/module-i18n-consistency.test.ts` 绿
-- [ ] **Step 3: Commit** `feat(system): 配置管理 i18n 双语补全`
-- [ ] **Step 4: Phase P5 小结**：勾选 + 小结段落
+**现状盘点（T17 前置审计）：** 既有 80 个唯一 `system:config.*` 键（55 个字面量 + 27 个动态 `c()`，25 个仅动态引用）在 zh-CN / en-US 全量齐套（0 缺失、0 冗余）；但 `module-i18n-consistency.test.ts` 仅 grep 字面量 `t("system:...")`，漏掉 `confirm-flows.tsx` 的 `c("...")` 动态键与 `system:config.${...}` 模板拼接。
+
+**BDD 用例表：**
+
+| 场景 | Given | When | Then |
+|---|---|---|---|
+| 双语键齐套 | `system/locales/zh-CN.json` 与 `en-US.json` | 拍平比较全量 key 路径 | 两侧 key 集完全一致（0 缺失 / 0 多余） |
+| 动态键可解析 | `pages/config/*.{ts,tsx}` 中全部字面量 `t("system:...")` 与 `c("...")` 调用 | 对照两份 locale 解析嵌套键 | 每个被引用键在 zh/en 均存在 |
+| 危险键行内 ⓘ | `server.port` / `server.host` / `auth.token_ttl` / `tenant.require_signed_claim` / `tenant.enable` | 渲染对应段行 | 标签旁显示 ⓘ 图标，悬停/聚焦出双语风险说明 Tooltip |
+| 普通键无 ⓘ | `auth.jwt_secret`、`vars.RELEASE` 等非危险键 | 渲染对应段行 | 不渲染 ⓘ 风险图标 |
+| 测试输出洁净 | `config-confirm` / `config-reload` 执行写动作 | 运行 vitest | mock `recordConfigAudit`，stderr 无 `ECONNREFUSED 127.0.0.1:3000` |
+
+- [x] **Step 1**: 补齐全部 `system:config.*` 键双语（含危险键 ⓘ 说明、确认矩阵文案、审计抽屉、空态引导）
+- [x] **Step 2**: `pnpm vitest run tests/module/module-i18n-consistency.test.ts` 绿
+- [x] **Step 3: Commit** `feat(system): 配置管理 i18n 双语补全`
+- [x] **Step 4: Phase P5 小结**：勾选 + 小结段落
+
+**Task 17 小结（2026-12-15）：**
+- **关键过程**：先审计 `web/system/pages/config/*.{ts,tsx}` 全部 80 个唯一 `system:config.*` 键（含 `confirm-flows.tsx` 动态 `c("...")` 键），确认既有双语 0 缺失、0 冗余；按 TDD 先补红测（危险键行内 ⓘ Tooltip + `config-entry.test.ts` 双语全量 key 路径齐套与动态 `c()` 键解析钉），再在 `config-filter.ts` 落 `DANGER_KEY_HINTS`（5 个危险键 → i18n key），`config-view.tsx` 行标签旁渲染 `InfoCircleOutlined` + `Tooltip`，zh/en 各补 6 条 `dangerHint*` 文案。连带修复 T16 评审遗留：`config-confirm.test.tsx` / `config-reload.test.tsx` 补 `recordConfigAudit: vi.fn()` mock，消除写动作测试的 `ECONNREFUSED 127.0.0.1:3000` stderr 噪声（`config-view` / `config-leave-guard` 无写动作，核实无噪声）。
+- **验证**：`tests/module/config-*` 8 文件 89 例全绿（0 ECONNREFUSED）；`module-i18n-consistency.test.ts` 绿；`pnpm lint` 0 error；`pnpm typecheck` 干净。
+- **耗时**：约 8 分钟（含前置审计、TDD 红绿循环与静态门禁）。
 
 ---
 
@@ -440,7 +459,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P4 | T14 离开守卫 | - [x] |
 | P5 | T15 模板审计域 | - [x] |
 | P5 | T16 抽屉+快照恢复 | - [x] |
-| P5 | T17 i18n 补全 | - [ ] |
+| P5 | T17 i18n 补全 | - [x] |
 | P6 | T18 静态门禁 | - [ ] |
 | P6 | T19 真机验收 | - [ ] |
 | P7 | T20 并入 feat/ojm | - [ ] |
@@ -484,3 +503,10 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - **T13 reload 收敛与外部代际**（ccb6982f，review clean）：1.5s×10 轮询至 workers generation 全等转绿，超时/落后保留警示；409 换代进行中、restart_pending 持久化与 loaded_at 重启探测；外部代际草稿弹窗（保留/丢弃，丢弃中止当前写）。
 - **T14 离开守卫**（本提交）：`leave-guard.ts` 三路守卫（useBlocker 路由离开、tabs store `beforeClose` 关 tab + 新增 `runBeforeClose` 把守 tabbar 刷新丢 KeepAlive 节点、beforeunload），确认离开同步落 dirtyRef 防二次弹窗、卸载条件清理防幽灵 tab；并落 T13 三处 discard 后 stagedHint 重算与 409 注释修正。
 - **耗时**：T14 约 30 分钟（含子代理 429 中断后控制器接手验证与 lint 修复）；T11–T13 见各自报告。
+
+## Phase P5 小结（2026-12-15）
+
+- **T15 模板审计域**（03878557→f75f9f19，review clean，补防伪冒归属与参数负向用例）：`sys_config_audit` 三方言迁移 + `_platform/schema.yaml` / `manifest.yaml` / `config.yaml` `tenant.shared_allow` 装配声明 + `config-audit.ts` service + `GET/POST /system/config-audit` handler（双端点 `assertSuperAdmin`，username 服务端回填）；按 Ruling G 不改 seed。templates 72 文件 1361 例、CLI 77 文件 792 例全绿。
+- **T16 runtime 审计 API + 抽屉与快照恢复**（456e3300→25313aa3，review clean，fix×1）：`fetchConfigAuditList` / `recordConfigAudit`（双 `silentError` + 调用方静默吞错容错老站点 404）；`audit-drawer.tsx` 分页流水 + §6.4 限制提示 + 内联错误态；stage/reload/revert/rollback/restore 五动作留痕与快照整份回写。修复轮1 闭环审计 POST 竞态、`refetchConfig` `isFresh` 防陈旧缓存冒充写后状态、reload 跨 mismatch 基线取复核 fresh、抽屉分页复位与写失败零留痕负向钉。
+- **T17 i18n 补全与危险键 ⓘ**（本提交）：既有 80 个 `system:config.*` 键审计零缺失，新增动态 `c()` 键与双语全量齐套回归测试；落 §4.3 危险键行内 ⓘ 风险说明（5 键 × 双语）；清理 T16 写动作测试 `recordConfigAudit` 未 mock 导致的 `ECONNREFUSED` stderr 噪声。
+- **耗时**：T15 约 10 分钟，T16 约 30 分钟，T17 约 8 分钟（不含各轮评审等待）。
