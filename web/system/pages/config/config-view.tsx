@@ -14,6 +14,25 @@ import { useTranslation } from "react-i18next";
 // 设计 §4：危险段目录带 ⚠ 标识
 const DANGER_SECTIONS = new Set(["db", "auth", "server", "tenant"]);
 
+// Ruling D（修复轮1）：凭据型 DSN 叶打码——scheme 保留、userinfo 段替换 ***、host/db 保留；
+// 无 userinfo（如 sqlite://db.sqlite）原样显示。该类叶编辑语义 = 整值替换（T11 落），
+// T11 时此标记应升为 FlatLeaf kind（"credential"）进 runtime 纯函数层。
+const DSN_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\//;
+
+function displayValue(leaf: FlatLeaf): string {
+	const raw = String(leaf.value);
+	if (leaf.kind === "composite")
+		return JSON.stringify(leaf.value);
+	if (leaf.kind === "string" && DSN_PREFIX_RE.test(raw) && raw.includes("@")) {
+		const schemeEnd = raw.indexOf("://") + 3;
+		const at = raw.indexOf("@");
+		// "@" 在 scheme 之前（异常形态）不打码，原样透出
+		if (at > schemeEnd)
+			return `${raw.slice(0, schemeEnd)}***${raw.slice(at)}`;
+	}
+	return raw;
+}
+
 // 单行 union：eslint 续行规则（operator-linebreak × no-mixed-spaces-and-tabs）在此振荡，拆行即炸
 type LoadState = { kind: "ok", data: SystemConfigData } | { kind: "yaml" } | { kind: "error", msg: string };
 
@@ -73,11 +92,9 @@ function LeafRow({ leaf }: { leaf: FlatLeaf }) {
 		case "masked":
 			control = <Input type="password" disabled value={String(leaf.value)} className="w-56" aria-label={leaf.path} />;
 			break;
-		case "composite":
-			control = <Input disabled value={JSON.stringify(leaf.value)} className="w-56" aria-label={leaf.path} />;
-			break;
 		default:
-			control = <Input disabled value={String(leaf.value)} className="w-56" aria-label={leaf.path} />;
+			// string（含凭据 DSN 打码）/ composite（JSON 只读）统一走 displayValue
+			control = <Input disabled value={displayValue(leaf)} className="w-56" aria-label={leaf.path} />;
 	}
 	return (
 		<div className="flex items-center gap-3 py-1" data-testid={`config-leaf-${leaf.path}`}>
