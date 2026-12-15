@@ -13,6 +13,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { App as AntdApp } from "antd";
 import i18n from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import zhCN from "../../web/system/locales/zh-CN.json";
@@ -120,11 +121,13 @@ afterEach(() => {
 
 function renderView() {
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	// T14 起 ConfigView 内嵌离开守卫（useBlocker 需 data router 上下文）
+	const router = createMemoryRouter([{ path: "*", element: <ConfigView /> }], { initialEntries: ["/system/config"] });
 	return render(
 		<QueryClientProvider client={qc}>
 			<I18nextProvider i18n={i18n}>
 				<AntdApp>
-					<ConfigView />
+					<RouterProvider router={router} />
 				</AntdApp>
 			</I18nextProvider>
 		</QueryClientProvider>,
@@ -288,6 +291,34 @@ describe("外部代际变化草稿弹窗（§4.4：保留/丢弃，不静默清�
 		await waitFor(() => expect(screen.queryByText("1 项本地修改未暂存")).toBeNull());
 		expect(stageSystemConfig).not.toHaveBeenCalled();
 		await waitFor(() => expect(screen.getByText("gen 4")).toBeTruthy());
+	});
+
+	it("t13 移交钉：丢弃并刷新后重算暂存信念 Then 他人暂存被撤后黄条不残留", async () => {
+		// 场景：本页 stage 成功（hint=true）→ 外部管理员在其上又暂存（refetch 回 gen4 staged，
+		// hint 恒等保持 true）→ 用户再编辑走复核，外部代际又变（gen5 idle，他人已撤销）→
+		// 丢弃并刷新 → stagedHint 须重算为 false（否则黄条常驻）。
+		// GET 序全 resolve（mock 拒绝 × fake 计时器有非确定时序，见修复轮记录）：
+		// 初次 / stage1 复核（无 mismatch）/ stage1 后重 GET / stage2 复核 / discard 后刷新 / 后续
+		// mockReset：beforeEach 仅 clearAllMocks，不清 once 队列——前面用例的 once 链会
+		// 残留串味（反常规：vitest mock 语义），本用例重置后按上序精确排链
+		vi.mocked(fetchSystemConfig).mockReset().mockResolvedValueOnce({ ...BASE }).mockResolvedValueOnce({ ...BASE }).mockResolvedValueOnce({ ...BASE, generation: 4, apply_status: "staged", workers: [{ worker_index: 0, pid: 202, generation: 4 }] }).mockResolvedValue({ ...BASE, generation: 5 });
+		await openVars();
+		await editTo("RELEASE", "r1", "r2");
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.saveStage }));
+		// stage1 成功 → 他人代际 staged：黄条保持（此时 hint=true 且缓存 staged 双真源一致）
+		await waitFor(() => expect(screen.getByText(zhCN.config.stagedBanner)).toBeTruthy());
+		// 再次编辑 → 走 reload 复核（reload 按钮不受 staging loading 门控）发现外部代际
+		// （gen5 idle，他人已撤销）→ 丢弃并刷新 → 暂存信念须重算撤黄条
+		await editTo("RELEASE", "r1", "r3");
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.reload }));
+		await waitFor(() => expect(modalTitle(zhCN.config.mismatchTitle)).toBeTruthy());
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(modalTitle(zhCN.config.externalGenTitle)).toBeTruthy());
+		fireEvent.click(lastBtn(new RegExp(zhCN.config.externalGenDiscard.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))));
+		await waitFor(() => expect(screen.queryByText("1 项本地修改未暂存")).toBeNull());
+		// 服务端 fresh = idle：若无重算，stagedHint=true 残留会让黄条常驻
+		await waitFor(() => expect(screen.queryByText(zhCN.config.stagedBanner)).toBeNull());
+		expect(screen.getByText("gen 5")).toBeTruthy();
 	});
 
 	it("reload 复核 gen 变化 + 本地草稿：丢弃并刷新 Then reload 中止（零写请求）、草稿清空", async () => {

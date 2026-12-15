@@ -304,10 +304,10 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - Modify: `packages/runtime/src/layout/…/tabbar` 关闭动作处（以 useConfigEditor 的 dirty 态为源；hook 点在计划执行时按 tabs store 实际结构落——守卫函数放 `web/system/pages/config/leave-guard.ts`，tabbar 仅注入一个可选回调，不改 tabs store 形状）
 - Test: `tests/module/config-leave-guard.test.tsx`
 
-- [ ] **Step 1: 写失败测试**：本地脏 → `leave-guard.shouldBlock()` true；useBlocker 触发确认文案；无脏 → false 不拦
-- [ ] **Step 2: 跑红 → 实现（React Router `useBlocker` + `beforeunload`；tabbar 回调注入）→ 跑绿**
-- [ ] **Step 3: Commit** `feat(system): 配置页脏态离开守卫（TDD）`
-- [ ] **Step 4: Phase P4 小结**：勾选 + 小结段落
+- [x] **Step 1: 写失败测试**：本地脏 → `leave-guard.shouldBlock()` true；useBlocker 触发确认文案；无脏 → false 不拦
+- [x] **Step 2: 跑红 → 实现（React Router `useBlocker` + `beforeunload`；tabbar 回调注入）→ 跑绿**
+- [x] **Step 3: Commit** `feat(system): 配置页脏态离开守卫（TDD）`
+- [x] **Step 4: Phase P4 小结**：勾选 + 小结段落
 
 ---
 
@@ -405,10 +405,10 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P3 | T9 浏览视图 | - [x] |
 | P3 | T10 搜索/筛选 | - [x] |
 | P3 | T10.5 P3 小结 | - [x] |
-| P4 | T11 编辑态 | - [ ] |
-| P4 | T12 确认矩阵+复核 | - [ ] |
-| P4 | T13 reload 收敛 | - [ ] |
-| P4 | T14 离开守卫 | - [ ] |
+| P4 | T11 编辑态 | - [x] |
+| P4 | T12 确认矩阵+复核 | - [x] |
+| P4 | T13 reload 收敛 | - [x] |
+| P4 | T14 离开守卫 | - [x] |
 | P5 | T15 模板审计域 | - [ ] |
 | P5 | T16 抽屉+快照恢复 | - [ ] |
 | P5 | T17 i18n 补全 | - [ ] |
@@ -447,3 +447,11 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - **T10 搜索与只看已修改**（0d0d11bf→63a2539b）：`config-filter.ts` 纯函数（`filterLeaves` 匹配 key 路径 + 非脱敏值、大小写不敏感、query trim；masked 值不作搜索源——防 `******` 误命中且不泄露；DSN 叶按打码后形态匹配——明文凭据段不可搜、host/db 仍可搜；composite 以 JSON 串为源）+ `getDirtyPaths(): Set<string>` 预留接口（T11 编辑态落地前恒空集）；视图接搜索框（纯前端无防抖）/段命中数徽标 `(N)`/命中子串 `<mark>` 高亮（保原大小写）/选中段零命中自动落到首个命中段/无命中空态 + 清除按钮/「只看已修改」Checkbox（空集行为钉死，文案接线 T11）。测试 9 项（5 单元 + 4 组件）先红后绿；连带把 `displayValue` 迁入 config-filter.ts（react-refresh/only-export-components 门禁要求非组件导出独立文件）。
 - **P3 状态**：T8/T9/T10 全部完成；遗留 parked 项已逐条记 progress.md，P4（T11 编辑态）自 `getDirtyPaths`/整段 patch 契约钉接续。
 - **耗时**：T10 约 15 分钟（含 react-refresh 拆文件返工）；T8/T9 见各自报告。
+
+## Phase P4 小结（2026-12-15）
+
+- **T11 编辑态**（d939b752→f90aedfa，review clean，fix×1）：`useConfigEditor` 覆盖层 + 脏标/还原/vars 增删键/保存暂存；只看已修改×搜索改交集；`getDirtyPaths` 升 `Map<section, Set<path>>`；修复幻影脏项、首脏行 scrollIntoView、hooks 顺序崩溃与暂存乐观 hint。
+- **T12 确认矩阵与并发复核**（7fedecdc，review clean）：`confirm-flows.tsx` 六确认流 + `(generation, apply_status)` 二元组复核（PUT/reload 前，复核 GET 失败放行且注释如实）；裁定取消=零写请求（GET 建清单必需）、stage↔trigger 不二次复核、多危险段字典序锚点。
+- **T13 reload 收敛与外部代际**（ccb6982f，review clean）：1.5s×10 轮询至 workers generation 全等转绿，超时/落后保留警示；409 换代进行中、restart_pending 持久化与 loaded_at 重启探测；外部代际草稿弹窗（保留/丢弃，丢弃中止当前写）。
+- **T14 离开守卫**（本提交）：`leave-guard.ts` 三路守卫（useBlocker 路由离开、tabs store `beforeClose` 关 tab + 新增 `runBeforeClose` 把守 tabbar 刷新丢 KeepAlive 节点、beforeunload），确认离开同步落 dirtyRef 防二次弹窗、卸载条件清理防幽灵 tab；并落 T13 三处 discard 后 stagedHint 重算与 409 注释修正。
+- **耗时**：T14 约 30 分钟（含子代理 429 中断后控制器接手验证与 lint 修复）；T11–T13 见各自报告。

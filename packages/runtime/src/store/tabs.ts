@@ -89,6 +89,14 @@ interface TabsAction {
 	closeLeftTabs: (routePath: string) => Promise<void>
 	closeOtherTabs: (routePath: string) => Promise<void>
 	closeAllTabs: () => Promise<void>
+	/**
+	 * @zh 只运行页签的 beforeClose 守卫（不关闭页签）：供「丢弃页签页面状态但不关页签」
+	 *     的动作复用（如 tabbar「刷新」会丢 KeepAlive 缓存节点）。返回 false = 被守卫否决。
+	 * @en Run a tab's beforeClose guards without closing it: for actions that discard the
+	 *     page's in-memory state but keep the tab (e.g. tabbar refresh drops the KeepAlive
+	 *     cache node). Returns false = vetoed by a guard.
+	 */
+	runBeforeClose: (routePath: string) => Promise<boolean>
 	setActiveKey: (routePath: string) => void
 	resetTabs: () => void
 	changeTabOrder: (from: number, to: number) => void
@@ -299,6 +307,12 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
 					await guardAndClose([...get().openTabs.keys()].filter(k => k !== homePath), () => homePath);
 				},
+
+				/**
+				 * @zh 只运行页签的 beforeClose 守卫（不关闭）
+				 * @en Run a tab's beforeClose guards without closing.
+				 */
+				runBeforeClose: (routePath: string) => guardClose([routePath]),
 
 				/**
 				 * @zh 更改标签页顺序

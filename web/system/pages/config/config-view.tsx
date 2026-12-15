@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import { filterLeaves, mergedLeaves } from "./config-filter";
 import { useConfigConfirms } from "./confirm-flows";
+import { useConfigLeaveGuard } from "./leave-guard";
 import { useConfigEditor } from "./use-config-editor";
 
 // 设计 §4：危险段目录带 ⚠ 标识
@@ -266,6 +267,8 @@ export default function ConfigView() {
 	useEffect(() => {
 		dirtyRef.current = isLocalDirty;
 	}, [isLocalDirty]);
+	// §4.4 离开守卫（T14）：路由离开 / tabbar 关 tab / tabbar 刷新 / 浏览器刷新 同一草稿
+	useConfigLeaveGuard(isLocalDirty, clearEdits);
 	// 缓存流经的 fresh GET（轮询 invalidate / 重聚焦 refetch）统一在此观测 restart_pending 清除
 	useEffect(() => {
 		if (!restartPending?.length || state?.kind !== "ok")
@@ -332,7 +335,8 @@ export default function ConfigView() {
 		return { generation: cfg.generation, apply_status: cfg.apply_status === "staged" || stagedHint ? "staged" : cfg.apply_status };
 	}
 	// §4.4 写前复核（PUT 前双侧之一）：重拉 GET 对比 (generation, apply_status)；
-	// mismatch → 确认框把关（取消不发请求）；复核 GET 失败不阻塞写（服务端 409 兜底）
+	// mismatch → 确认框把关（取消不发请求）；复核 GET 失败不阻塞写——此时零复核防线，
+	// PUT 直接 last-writer-wins（服务端 409 只报 reload-in-progress，不兜暂存冲突）
 	async function precheckWrite(): Promise<boolean> {
 		let fresh: SystemConfigData | undefined;
 		try {
@@ -352,7 +356,13 @@ export default function ConfigView() {
 		// 丢弃 = 清草稿 + 刷新并中止本次写（后续动作以刷新后的服务端为准）
 		if (isLocalDirty && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
 			clearEdits();
+			// T13 移交钉：discard 后按真·新 GET 重算暂存信念（外部代际可能带来/撤走他人暂存；
+			// 复用 handleStage 的 after 恒等比对姿势——fallback 保留旧对象时不动）
+			const before = queryClient.getQueryData<LoadState>(["system-config"]);
 			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			const after = queryClient.getQueryData<LoadState>(["system-config"]);
+			if (after && after !== before && after.kind === "ok")
+				setStagedHint(after.data.apply_status === "staged");
 			return false;
 		}
 		return true;
@@ -396,8 +406,10 @@ export default function ConfigView() {
 			const st = queryClient.getQueryData<LoadState>(["system-config"]);
 			if (st?.kind === "ok") {
 				const fresh = st.data;
-				if (fresh.generation !== target && dirtyRef.current && !(await confirms.confirmExternalGen()))
+				if (fresh.generation !== target && dirtyRef.current && !(await confirms.confirmExternalGen())) {
 					clearEdits(); // 丢弃并刷新：草稿清空，服务端以缓存刷新为准，轮询继续
+					setStagedHint(fresh.apply_status === "staged"); // T13 移交钉：discard 后重算暂存信念
+				}
 				lagging = (fresh.workers ?? []).filter(w => w.generation !== target).map(w => `#${w.worker_index}`);
 				if (lagging.length === 0) {
 					setReloading(false);
@@ -437,7 +449,12 @@ export default function ConfigView() {
 		// 外部代际变化 + 本地草稿（§4.4）：丢弃 = 清草稿 + 刷新并中止本次 reload
 		if (isLocalDirty && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
 			clearEdits();
+			// T13 移交钉：discard 后按真·新 GET 重算暂存信念（同 precheckWrite 姿势）
+			const before = queryClient.getQueryData<LoadState>(["system-config"]);
 			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
+			const after = queryClient.getQueryData<LoadState>(["system-config"]);
+			if (after && after !== before && after.kind === "ok")
+				setStagedHint(after.data.apply_status === "staged");
 			return;
 		}
 		if (!(await confirms.confirmReload({ doc, edits, dirtyPaths: dirtyMap, pending: fresh.pending, generation: fresh.generation, mismatch })))

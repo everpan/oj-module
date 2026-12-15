@@ -103,3 +103,45 @@ describe("tabbar 关闭标签（幽灵 tab 回归）", () => {
 		expect(useTabsStore.getState().openTabs.has(HOME)).toBe(true);
 	});
 });
+
+describe("tabbar 刷新按钮受 beforeClose 把关（T14 离开守卫，设计 §4.4）", () => {
+	function refreshButton(container: HTMLElement): HTMLElement {
+		// 头部刷新按钮：RedoOutlined 图标所在 Button（rotate 270）
+		const icon = container.querySelector(".anticon-redo");
+		expect(icon).toBeTruthy();
+		return icon!.closest("button") as HTMLElement;
+	}
+
+	// isRefresh 置位 500ms 后自动复位（tabbar 内建）→ 事后快照不可判，订阅记录「曾否置位」
+	function watchIsRefresh(): { everRefreshed: () => boolean, unsub: () => void } {
+		let ever = false;
+		const unsub = useTabsStore.subscribe((s) => {
+			if (s.isRefresh)
+				ever = true;
+		});
+		return { everRefreshed: () => ever, unsub };
+	}
+
+	it("守卫否决 Then 不刷新（isRefresh 从未置位）", async () => {
+		seedTabs(PATHS, "/b");
+		useTabsStore.getState().addTab("/b", { beforeClose: () => false });
+		const { container } = render(renderTabbarAt("/b"));
+		const watch = watchIsRefresh();
+
+		fireEvent.click(refreshButton(container));
+		// 越过 isRefresh 自动复位窗口（500ms），确认从未触发
+		await new Promise(r => setTimeout(r, 600));
+		expect(watch.everRefreshed(), "守卫否决后刷新不得执行").toBe(false);
+		watch.unsub();
+	});
+
+	it("无守卫 Then 照常刷新（isRefresh 置位）", async () => {
+		seedTabs(PATHS, "/b");
+		const { container } = render(renderTabbarAt("/b"));
+		const watch = watchIsRefresh();
+
+		fireEvent.click(refreshButton(container));
+		await waitFor(() => expect(watch.everRefreshed()).toBe(true));
+		watch.unsub();
+	});
+});

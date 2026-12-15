@@ -125,6 +125,9 @@
 		"externalGenContent": "服务端代际已变化（其他管理员已生效新配置）。是否保留本页草稿？保留后保存将按整段合并覆盖服务端内容（请自行确认）；丢弃并刷新将以服务端当前内容为准。",
 		"externalGenKeep": "保留我的草稿",
 		"externalGenDiscard": "丢弃并刷新",
+		"leaveGuardTitle": "有未保存的配置修改",
+		"leaveGuardContent": "离开将丢弃当前页面未暂存的本地修改，确定离开？",
+		"leaveGuardLeave": "丢弃并离开",
 		"revertDone": "已撤销暂存",
 		"rollbackDone": "已回滚并生成新代际",
 		"listMore": "…还有 {{n}} 项"

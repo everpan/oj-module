@@ -125,6 +125,9 @@
 		"externalGenContent": "The server generation has changed (another admin applied new config). Keep this page's draft? Keeping it means your next save will overwrite server content via whole-section merge (verify yourself); discard and refresh adopts the server's current content.",
 		"externalGenKeep": "Keep my draft",
 		"externalGenDiscard": "Discard and refresh",
+		"leaveGuardTitle": "Unsaved config changes",
+		"leaveGuardContent": "Leaving will discard unsaved local edits on this page that are not yet staged. Leave anyway?",
+		"leaveGuardLeave": "Discard and leave",
 		"revertDone": "Staged changes reverted",
 		"rollbackDone": "Rolled back; new generation created",
 		"listMore": "…and {{n}} more"

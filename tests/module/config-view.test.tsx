@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App as AntdApp } from "antd";
 import i18n from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import zhCN from "../../web/system/locales/zh-CN.json";
@@ -77,11 +78,13 @@ beforeEach(() => {
 
 function renderView() {
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	// T14 起 ConfigView 内嵌离开守卫（useBlocker 需 data router 上下文）
+	const router = createMemoryRouter([{ path: "*", element: <ConfigView /> }], { initialEntries: ["/system/config"] });
 	return render(
 		<QueryClientProvider client={qc}>
 			<I18nextProvider i18n={i18n}>
 				<AntdApp>
-					<ConfigView />
+					<RouterProvider router={router} />
 				</AntdApp>
 			</I18nextProvider>
 		</QueryClientProvider>,
