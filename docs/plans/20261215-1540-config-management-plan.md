@@ -237,13 +237,13 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - Test: `tests/module/config-filter.test.tsx`
 
 **Interfaces (Produces):** `filterLeaves(leaves: FlatLeaf[], query: string): FlatLeaf[]`（key 路径 + 非脱敏值匹配，大小写不敏感）——放 `patch.ts` 同域或 config-view 内导出，测试直接 import。
-- [ ] **Step 1: 写失败测试**：query 命中子串高亮段落、脱敏值不作为匹配源、无命中空态文案
-- [ ] **Step 2: 跑红 → 实现 → 跑绿**
-- [ ] **Step 3: Commit** `feat(system): 配置搜索与只看已修改筛选`
+- [x] **Step 1: 写失败测试**：query 命中子串高亮段落、脱敏值不作为匹配源、无命中空态文案
+- [x] **Step 2: 跑红 → 实现 → 跑绿**
+- [x] **Step 3: Commit** `feat(system): 配置搜索与只看已修改筛选`
 
 > Phase P3 到此收束。
 
-- [ ] **Step 4: Phase P3 小结**：勾选任务状态表 + 在本文件追加小结段落（关键过程/耗时）
+- [x] **Step 4: Phase P3 小结**：勾选任务状态表 + 在本文件追加小结段落（关键过程/耗时）
 
 ---
 
@@ -401,10 +401,10 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 | P2 | T5 纯函数层 | - [x] |
 | P2 | T6 API 域 | - [x] |
 | P2 | T7 fake | - [x] |
-| P3 | T8 路由+i18n 骨架 | - [ ] |
-| P3 | T9 浏览视图 | - [ ] |
-| P3 | T10 搜索/筛选 | - [ ] |
-| P3 | T10.5 P3 小结 | - [ ] |
+| P3 | T8 路由+i18n 骨架 | - [x] |
+| P3 | T9 浏览视图 | - [x] |
+| P3 | T10 搜索/筛选 | - [x] |
+| P3 | T10.5 P3 小结 | - [x] |
 | P4 | T11 编辑态 | - [ ] |
 | P4 | T12 确认矩阵+复核 | - [ ] |
 | P4 | T13 reload 收敛 | - [ ] |
@@ -421,6 +421,7 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - 2026-12-15 15:40 初版（v2 设计稿对齐；P0 三探针含暂存跨重启必答项）。
 - 2026-12-15 P0 回填：Global Facts 补 GET 实测字段全集与段级替换事实；Task 5/6/9/13/19 断言与文案按六条裁定（A-F）同步；T1-4 勾选；追加 Phase P0 小结。
 - 2026-12-15 P2 闭环：T5/T6/T7 勾选；追加 Phase P2 小结。
+- 2026-12-15 P3 闭环：T8/T9/T10/T10.5 勾选；追加 Phase P3 小结。
 
 ## Phase P0 小结（2026-12-15）
 
@@ -438,3 +439,11 @@ curl -s http://127.0.0.1:9783/api/_system/config -H "authorization: Bearer $T_SU
 - **T7 fake 状态机**（e8435195）：`fake/platform-config.fake.ts` 按真机线格式模拟——5 段 fixture（文件内自检，编造段/乱序即炸）；PUT ?wait=0 → 202 形变（data 缺位、payload 在 msg JSON 串、`ro-<ts>-<n>`）；整份直传 masked `******` 跳过还原；触发 pending 整段并入 doc（gen+1、restart_pending 含 vars 才返回）、回滚弹上一代 doc 栈（gen 继续递增、栈空 rolled_back=false）、revert 清槽回 idle；DELETE 钉 405「页面不含删段能力」；`/system/config-audit` GET 分页（新流水在前）/POST 追加行（Task 17 复用）。冒烟 26 断言全绿（esbuild bundle + node 直调 response 闭包），途中抓出并修复「触发原位改 doc 污染上一代栈」别名缺陷（push 前克隆）。
 - **耗时**：T5/T6 见各自报告；T7 约 25 分钟（含冒烟脚本与别名缺陷排查）。
 - **带去 P3+ 的契约钉**：fake 202 形态与 T6 `parseStagedEnvelope` 对齐（勿改 data）；pending 按段整段暂存、同段覆盖他段保留；页面对 `rolled_back:false`/`unchanged:true` 需有消费分支。
+
+## Phase P3 小结（2026-12-15）
+
+- **T8 路由与 i18n 骨架**（35383557→38d05652，review clean）：`/system/config` 路由 + `system:config.*` 首批 i18n 键（zh/en）；parked info×2（骨架 fs 断言脆、entry 直接 import 对顶层副作用敏感）。
+- **T9 浏览视图**（b141c98e→0d0d11bf，review clean，fix×2）：左段目录（危险段 ⚠）+ 右单段只读表单（§4.1 类型映射全禁用）+ 只读门 + YAML/404/403 分流（silentError 防双报）+ 站点信息折叠区；修复轮1 落 Ruling D 的 DSN 凭据叶打码（scheme 保留/userinfo→`***`/host 保留），修复轮2 加固正则（scheme 大小写 i flag + `lastIndexOf("@")` 防密码残余回显）+ workers/loaded_at 缺位兜底；composite 内嵌 DSN 不打码 deferred→T11（credential kind 升级时覆盖）。
+- **T10 搜索与只看已修改**（0d0d11bf→63a2539b）：`config-filter.ts` 纯函数（`filterLeaves` 匹配 key 路径 + 非脱敏值、大小写不敏感、query trim；masked 值不作搜索源——防 `******` 误命中且不泄露；DSN 叶按打码后形态匹配——明文凭据段不可搜、host/db 仍可搜；composite 以 JSON 串为源）+ `getDirtyPaths(): Set<string>` 预留接口（T11 编辑态落地前恒空集）；视图接搜索框（纯前端无防抖）/段命中数徽标 `(N)`/命中子串 `<mark>` 高亮（保原大小写）/选中段零命中自动落到首个命中段/无命中空态 + 清除按钮/「只看已修改」Checkbox（空集行为钉死，文案接线 T11）。测试 9 项（5 单元 + 4 组件）先红后绿；连带把 `displayValue` 迁入 config-filter.ts（react-refresh/only-export-components 门禁要求非组件导出独立文件）。
+- **P3 状态**：T8/T9/T10 全部完成；遗留 parked 项已逐条记 progress.md，P4（T11 编辑态）自 `getDirtyPaths`/整段 patch 契约钉接续。
+- **耗时**：T10 约 15 分钟（含 react-refresh 拆文件返工）；T8/T9 见各自报告。
