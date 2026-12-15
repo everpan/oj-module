@@ -65,7 +65,19 @@
 		"config": "配置管理"
 	},
 	"config": {
-		"title": "配置管理"
+		"title": "配置管理",
+		"readonlyNotice": "只读：配置修改需要 superadmin 权限",
+		"yamlModeHint": "当前站点未启用配置表模式：YAML 模式请用 oj config 命令或编辑 config.yaml 后 reload 生效；启用表配置模式见 playbook §7.9",
+		"compositeHint": "对象/数组类型不支持表单编辑，请用 CLI（oj config）修改",
+		"siteInfo": "站点信息",
+		"generation": "代际",
+		"sha256": "sha256",
+		"loadedAt": "加载时间",
+		"dsnMode": "配置表模式",
+		"leaderStatus": "leader 状态",
+		"workers": "workers",
+		"configPath": "配置文件",
+		"loadFailed": "加载失败"
 	},
 	"dept": {
 		"name": "部门名称",

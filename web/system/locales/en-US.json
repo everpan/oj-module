@@ -65,7 +65,19 @@
 		"config": "Config Management"
 	},
 	"config": {
-		"title": "Config Management"
+		"title": "Config Management",
+		"readonlyNotice": "Read-only: config changes require superadmin",
+		"yamlModeHint": "This site is not in config-table mode: for YAML mode use the oj config CLI or edit config.yaml then reload; see playbook §7.9 to enable table config",
+		"compositeHint": "Object/array values are not form-editable; use the CLI (oj config) to change them",
+		"siteInfo": "Site Info",
+		"generation": "Generation",
+		"sha256": "sha256",
+		"loadedAt": "Loaded At",
+		"dsnMode": "Config-table mode",
+		"leaderStatus": "Leader status",
+		"workers": "workers",
+		"configPath": "Config file",
+		"loadFailed": "Failed to load"
 	},
 	"dept": {
 		"name": "Department Name",
