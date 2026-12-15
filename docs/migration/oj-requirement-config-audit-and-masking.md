@@ -8,8 +8,8 @@
 
 | # | 缺口 | 风险 | 当前缓解（本仓页面侧） |
 | --- | --- | --- | --- |
-| 一 | 服务端无配置审计/历史代际持久化：`_system/config` 写动词不产生审计流水，页面侧 `system/config-audit`（`sys_config_audit` 表）只覆盖本页动作 | CLI（`oj config`）、SQL、curl 直调均绕过留痕，回滚取证链断裂 | 页面 stage/reload/revert/rollback/restore 全量 POST `system/config-audit` 留痕（`web/system/pages/config/config-view.tsx`）；抽屉 `auditLimitNotice` 明示限制；快照 doc 落库前经 `maskAuditSnapshot` 脱敏 |
-| 二 | GET `_system/config` 对 `db.default` 等凭据型 DSN 返回明文 userinfo（`postgres://user:pass@host/...`） | 任意能过登录的会话拉全量配置即得 DB 口令 | 页面 `displayValue` 打码展示、审计快照 `maskAuditSnapshot` 按「基线打码键 + 密钥名键」替换 `******`；PUT 整份回写 `******` 由 oj 还原真值（页面永不回传明文） |
+| 一 | 服务端无配置审计/历史代际持久化：`_system/config` 写动词不产生审计流水，页面侧 `system/config-audit`（`sys_config_audit` 表）只覆盖本页动作 | CLI（`oj config`）、SQL、curl 直调均绕过留痕，回滚取证链断裂 | 页面 stage/reload/revert/rollback/restore 全量 POST `system/config-audit` 留痕（`web/system/pages/config/config-view.tsx`）；抽屉 `auditLimitNotice` 明示限制；快照 doc 落库前统一经 `maskAuditSnapshot` 脱敏（覆盖全部审计行） |
+| 二 | GET `_system/config` 对 `db.default` 等凭据型 DSN 返回明文 userinfo（`postgres://user:pass@host/...`） | 任意能过登录的会话拉全量配置即得 DB 口令 | 页面 `displayValue` 打码展示；全部审计行（stage/reload/revert/rollback/restore）快照落库前统一经 `maskAuditSnapshot` 按「基线打码键 + 密钥名键」替换 `******`；PUT 整份回写 `******` 由 oj 还原真值（页面永不回传明文） |
 | 三 | GET `_system/config` 对任意登录用户开放读：除 doc 外还含 workers pid、leader_status、loaded_at、sha256 | 拓扑/进程信息泄露面；pid 可辅助定位带外攻击目标 | 页面非 superadmin 只读且隐藏站点信息区（SiteInfo 仅 superadmin 渲染）；写门禁 0.2.2 已收紧 superadmin（见 `oj-requirement-supervisor-idle-exit.md`），读门禁未动 |
 
 ## 2. 诉求（建议上游采纳形态）

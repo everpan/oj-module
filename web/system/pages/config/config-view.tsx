@@ -448,8 +448,9 @@ export default function ConfigView() {
 				sha256Before,
 				sha256After: res?.isFresh ? res.data.sha256 : "",
 				patchKeys: [],
-				// 重 GET 失败时缓存仍是恢复前旧 doc，快照回退为本次恢复的 row.doc_snapshot
-				docSnapshot: res?.isFresh ? res.data.doc : row.doc_snapshot,
+				// 重 GET 失败时缓存仍是恢复前旧 doc，快照回退为本次恢复的 row.doc_snapshot；
+				// 终审 Minor #1：DSN 模式上游 GET 不脱敏——快照行落审计前统一打码
+				docSnapshot: maskAuditSnapshot(cfg.doc, (res?.isFresh ? res.data.doc : row.doc_snapshot) as Record<string, unknown>),
 			});
 			message.success(t("system:config.restoreDone"));
 			return true;
@@ -619,7 +620,8 @@ export default function ConfigView() {
 				sha256Before,
 				sha256After: after?.sha256 ?? "",
 				patchKeys,
-				docSnapshot: after?.doc ?? baseDoc,
+				// 终审 Minor #1：DSN 模式上游 GET 不脱敏——快照行（收敛后 doc 或触发前基线）落审计前统一打码
+				docSnapshot: maskAuditSnapshot(baseDoc, after?.doc ?? baseDoc),
 			});
 		}
 		catch (err) {
@@ -649,7 +651,8 @@ export default function ConfigView() {
 				sha256Before,
 				sha256After: fresh?.sha256 ?? "",
 				patchKeys: [],
-				docSnapshot: fresh?.doc ?? cfg.doc,
+				// 终审 Minor #1：DSN 模式上游 GET 不脱敏——快照行落审计前统一打码
+				docSnapshot: maskAuditSnapshot(cfg.doc, fresh?.doc ?? cfg.doc),
 			});
 			message.success(t("system:config.revertDone"));
 		}
@@ -678,7 +681,8 @@ export default function ConfigView() {
 				sha256Before,
 				sha256After: post?.isFresh ? post.data.sha256 : "",
 				patchKeys: [],
-				docSnapshot: post?.isFresh ? post.data.doc : cfg.doc,
+				// 终审 Minor #1：DSN 模式上游 GET 不脱敏——快照行落审计前统一打码（回滚行与 reload/revert/restore 同形）
+				docSnapshot: maskAuditSnapshot(cfg.doc, post?.isFresh ? post.data.doc : cfg.doc),
 			});
 			message.success(t("system:config.rollbackDone"));
 		}

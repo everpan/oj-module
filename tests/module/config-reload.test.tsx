@@ -432,6 +432,32 @@ describe("终审 F5：收敛兜底（workers 缺位 / 超时无数据）", () =>
 	});
 });
 
+describe("终审 Minor #1：审计快照 DSN 明文全行覆盖", () => {
+	it("reload 审计快照 Then db.default 凭据 DSN 脱敏不落明文", async () => {
+		const { recordConfigAudit } = await import("@oj-module/runtime");
+		// BASE.doc.db.default = postgres://user:pass@…（upstream GET 不脱敏）→ 快照行落审计前须打码
+		vi.mocked(fetchSystemConfig).mockReset().mockResolvedValueOnce({ ...BASE }).mockResolvedValueOnce({ ...BASE }).mockResolvedValue(gen4());
+		await reloadWithDirtyEdit();
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		const reloadEntry = vi.mocked(recordConfigAudit).mock.calls[0]?.[0] as { docSnapshot: Record<string, Record<string, unknown>> };
+		expect(reloadEntry.docSnapshot.db.default).toBe("******");
+		expect(JSON.stringify(reloadEntry)).not.toContain("user:pass");
+	});
+
+	it("revert 审计快照 Then db.default 凭据 DSN 脱敏不落明文", async () => {
+		const { recordConfigAudit } = await import("@oj-module/runtime");
+		vi.mocked(fetchSystemConfig).mockReset().mockResolvedValue({ ...BASE, apply_status: "staged", pending: { vars: { RELEASE: "r9" } } });
+		await openVars();
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.revert }));
+		await waitFor(() => expect(modalTitle(zhCN.config.revertTitle)).toBeTruthy());
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(recordConfigAudit).toHaveBeenCalledTimes(1));
+		const revertEntry = vi.mocked(recordConfigAudit).mock.calls[0]?.[0] as { docSnapshot: Record<string, Record<string, unknown>> };
+		expect(revertEntry.docSnapshot.db.default).toBe("******");
+		expect(JSON.stringify(revertEntry)).not.toContain("user:pass");
+	});
+});
+
 describe("终审 F4：暂存黄条展开 pending 明细", () => {
 	it("given pending 非空 Then 展开入口可见，点开出现 段.键 = 展示值（凭据打码），再点收起消失", async () => {
 		vi.mocked(fetchSystemConfig).mockResolvedValue({
