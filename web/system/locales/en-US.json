@@ -119,6 +119,7 @@
 		"reloadConverged": "Reload applied (all workers converged)",
 		"reloadInProgressTag": "Reload in progress",
 		"reloadPrecheckFailed": "Precheck failed: cannot fetch server config, please retry later",
+		"stageFailed": "Stage failed: the server did not confirm staging",
 		"workerLagBanner": "Workers {{workers}} lagging behind, waiting for convergence",
 		"restartPendingBadge": "{{n}} section(s) pending restart",
 		"externalGenTitle": "Changes by another admin detected",

@@ -119,6 +119,7 @@
 		"reloadConverged": "reload 已生效（全部 worker 已跟上新代际）",
 		"reloadInProgressTag": "换代进行中",
 		"reloadPrecheckFailed": "复核失败：无法获取服务端配置，请稍后重试",
+		"stageFailed": "暂存失败：服务端未确认暂存",
 		"workerLagBanner": "worker {{workers}} 未跟上代，等待收敛",
 		"restartPendingBadge": "{{n}} 段待重启",
 		"externalGenTitle": "检测到其他管理员的操作",

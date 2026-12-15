@@ -439,7 +439,12 @@ export default function ConfigView() {
 			const patch = buildPatch();
 			const patchKeys = [...dirtyMap].flatMap(([s, paths]) => [...paths].map(p => `${s}.${p}`));
 			const sha256Before = cfg.sha256;
-			await stageSystemConfig(patch);
+			const stagedRes = await stageSystemConfig(patch);
+			// 终审 F2：staged=false = 服务端未确认暂存——中止：保留草稿，不置黄条/不刷缓存/不记审计
+			if (!stagedRes.staged) {
+				message.error(t("system:config.stageFailed"));
+				return;
+			}
 			// 成功后本地态并入「服务端已暂存」：清草稿 + 重新 GET（apply_status 以服务端为真源）；
 			// 乐观置位防「重 GET 失败停在 idle」的黄条失败窗口（202 已真暂存），下轮 GET 修正
 			clearEdits();
@@ -543,9 +548,14 @@ export default function ConfigView() {
 				: Object.entries(fresh.pending).flatMap(([s, v]) => flattenLeaves(v)
 					.filter(l => !Object.is((fresh.doc[s] as Record<string, unknown> | undefined)?.[l.path], l.value))
 					.map(l => `${s}.${l.path}`));
-			// 本地脏自动先暂存（用户已在确认框拍板清单，危险段不再二次输入段名）
+			// 本地脏自动先暂存（用户已在确认框拍板清单，危险段不再二次输入段名）；
+			// 终审 F2：staged=false = 服务端未确认暂存——中止 reload（零 trigger/零审计），草稿保留
 			if (isLocalDirty) {
-				await stageSystemConfig(buildPatch());
+				const stagedRes = await stageSystemConfig(buildPatch());
+				if (!stagedRes.staged) {
+					message.error(t("system:config.stageFailed"));
+					return;
+				}
 				clearEdits();
 				setStagedHint(true);
 			}

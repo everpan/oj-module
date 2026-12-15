@@ -251,6 +251,20 @@ describe("写动作留痕（各成功动作恰好 record 一次）", () => {
 		});
 	});
 
+	it("终审 F2：stage 返回 staged=false Then 草稿保留、黄条不亮、零审计、stageFailed 提示", async () => {
+		vi.mocked(stageSystemConfig).mockResolvedValue({ staged: false });
+		renderView();
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: /^vars/ })).toBeTruthy());
+		fireEvent.click(screen.getByRole("menuitem", { name: /^vars/ }));
+		fireEvent.change(await screen.findByDisplayValue("r1"), { target: { value: "r2" } });
+		await waitFor(() => expect(screen.getByText("1 项本地修改未暂存")).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: new RegExp(zhCN.config.saveStage) }));
+		await waitFor(() => expect(screen.getByText(zhCN.config.stageFailed)).toBeTruthy());
+		expect(screen.queryByText("有已暂存未生效的修改")).toBeNull();
+		expect(screen.getByText("1 项本地修改未暂存")).toBeTruthy();
+		expect(recordConfigAudit).not.toHaveBeenCalled();
+	});
+
 	it("stage 时审计 POST 404：吞错不影响暂存成功与清草稿", async () => {
 		let staged = false;
 		vi.mocked(fetchSystemConfig).mockImplementation(async () => ({ ...structuredClone(BASE), apply_status: staged ? "staged" : "idle" }));

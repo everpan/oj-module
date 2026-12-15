@@ -396,6 +396,23 @@ describe("外部代际变化草稿弹窗（§4.4：保留/丢弃，不静默清�
 	});
 });
 
+describe("终审 F2：暂存未确认即中止（staged=false 防假成功）", () => {
+	it("reload 自动暂存返回 staged=false Then 中止（零 trigger/零审计）、草稿保留、黄条不亮、stageFailed 提示", async () => {
+		const { recordConfigAudit } = await import("@oj-module/runtime");
+		vi.mocked(stageSystemConfig).mockResolvedValue({ staged: false });
+		await openVars();
+		await editTo("RELEASE", "r1", "r2");
+		fireEvent.click(screen.getByRole("button", { name: zhCN.config.reload }));
+		await waitFor(() => expect(modalTitle(zhCN.config.reloadTitle)).toBeTruthy());
+		fireEvent.click(okBtn());
+		await waitFor(() => expect(screen.getByText(zhCN.config.stageFailed)).toBeTruthy());
+		expect(triggerSystemConfig).not.toHaveBeenCalled();
+		expect(recordConfigAudit).not.toHaveBeenCalled();
+		expect(screen.getByTestId("config-leaf-RELEASE").textContent).toContain(zhCN.config.modified);
+		expect(screen.queryByText(zhCN.config.stagedBanner)).toBeNull();
+	});
+});
+
 describe("移交①复核 GET 失败轻提示（T12）", () => {
 	it("reload 复核 GET 失败 Then 页面 message.warning 轻提示 + 零写请求", async () => {
 		vi.mocked(fetchSystemConfig)
