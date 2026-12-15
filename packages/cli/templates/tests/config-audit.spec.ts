@@ -101,7 +101,7 @@ describe("listConfigAudit：JSON 还原与分页", () => {
 describe("/api/system/config-audit handler：superadmin 守卫", () => {
 	it("superadmin POST 写入审计（username 取服务端账号），GET 返回流水", async () => {
 		const json = setupHandler(1, "superadmin");
-		g.http.body = ENTRY;
+		g.http.body = { ...ENTRY, username: "spoofed" }; // 自报 username 须被忽略，防伪造归属
 		await configAuditApi.post();
 		expect(json.fail).not.toHaveBeenCalled();
 		expect(json.ok).toHaveBeenCalledTimes(1);
@@ -131,8 +131,15 @@ describe("/api/system/config-audit handler：superadmin 守卫", () => {
 		expect(anon.ok).not.toHaveBeenCalled();
 
 		const json = setupHandler(4, "superadmin");
-		g.http.body = { ...ENTRY, action: "bogus" };
-		await expect(configAuditApi.post()).rejects.toMatchObject({ status: 400 });
+		for (const bad of [
+			{ ...ENTRY, action: "bogus" },
+			{ ...ENTRY, generation: -1 },
+			{ ...ENTRY, generation: 1.5 },
+			{ action: "stage", generation: 1 },
+		]) {
+			g.http.body = bad;
+			await expect(configAuditApi.post()).rejects.toMatchObject({ status: 400 });
+		}
 		expect(json.fail).toHaveBeenCalledWith(400, expect.any(String));
 	});
 });
