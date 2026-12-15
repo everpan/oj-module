@@ -92,3 +92,30 @@ export function fetchConfigAuditList(page = 1, size = 20) {
 export function recordConfigAudit(entry: ConfigAuditInput) {
 	return request.post("system/config-audit", { json: entry, silentError: true }).json<OjEnvelope<{ ok: true }>>().then(env => env.data as { ok: true });
 }
+
+// ---- 服务端审计流水（UP-1，oj >= 0.2.3）：`_system/config/audit`，含 CLI/导入全部动作 ----
+export interface ServerConfigAuditRow {
+	action: string
+	/** `<动词>:<uid>`（如 http_put:1） */
+	actor?: string
+	sections?: string[] | string
+	generation?: number
+	sha256_before?: string
+	/** stage/revert 行为空串（无换代），展示层显「—」 */
+	sha256_after?: string
+	/** stage=本次 patch；revert=null；rollback=上一代整份脱敏 doc（大字段，消费端截断展示） */
+	patch?: Record<string, unknown> | null
+	/** epoch 毫秒 */
+	created_at?: number
+}
+
+/** 服务端审计流水；端点不可用（404 老站 / 409 YAML 模式 / 网络错）返回 null，静默 */
+export async function fetchServerConfigAudit(limit = 200): Promise<ServerConfigAuditRow[] | null> {
+	try {
+		const env = await request.get("_system/config/audit", { searchParams: { limit }, silentError: true }).json<OjEnvelope<ServerConfigAuditRow[]>>();
+		return Array.isArray(env.data) ? env.data : null;
+	}
+	catch {
+		return null;
+	}
+}

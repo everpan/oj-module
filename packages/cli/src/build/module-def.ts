@@ -84,6 +84,7 @@ export const rollbackSystemConfig = _fn;
 export const revertSystemConfig = _fn;
 export const rewriteSystemConfigDoc = _fn;
 export const fetchConfigAuditList = _fn;
+export const fetchServerConfigAudit = _fn;
 export const recordConfigAudit = _fn;
 export const flattenLeaves = _fn;
 export const buildSectionPatch = _fn;
