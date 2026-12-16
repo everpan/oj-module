@@ -13,6 +13,10 @@ export const CONFIG_KEY_DOCS: Record<string, string> = {
 	"auth.anonymous_paths": "docAuthAnonymousPaths",
 	// ---- db ----
 	"db.default": "docDbDefault",
+	// ---- blob ----
+	"blob.driver": "docBlobDriver",
+	"blob.root": "docBlobRoot",
+	"blob.backends": "docBlobBackends",
 	// ---- platform ----
 	"platform.modules": "docPlatformModules",
 	"platform.root": "docPlatformRoot",
