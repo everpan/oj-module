@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { OjProcess } from "../../packages/cli/src/oj";
 import http from "node:http";
 import { PassThrough } from "node:stream";

@@ -102,6 +102,21 @@ export default function LayoutMenu({
 	}, [autoExpandCurrentMenu, openKeys, handleOpenChange]);
 
 	/**
+	 * 顶部横向菜单的下拉（2026-12-16）：antd 默认 hover 触发 + 300ms 弹出动画，
+	 * 首次点击父菜单要到 ~400ms 后才真正出现，用户感知为「第一次点不弹、再点才弹」。
+	 * 改为点击触发并关掉弹出动画，首次点击即刻展开，行为与后续一致。
+	 */
+	const horizontalPopupProps = useMemo(() => {
+		if (mode !== "horizontal") {
+			return {};
+		}
+		return {
+			triggerSubMenuAction: "click" as const,
+			motion: { motionName: "" },
+		};
+	}, [mode]);
+
+	/**
 	 * 侧边菜单展开时，自动展开激活的菜单
 	 * 侧边菜单收起时，自动关闭所有激活的菜单
 	 * @see https://github.com/user-attachments/assets/df2d7b63-acf4-4faa-bea6-7616b7e69621
@@ -156,6 +171,7 @@ export default function LayoutMenu({
 			theme={isDark ? "dark" : sidebarTheme}
 			items={menus as MenuProps["items"]}
 			{...menuOpenProps}
+			{...horizontalPopupProps}
 			selectedKeys={getSelectedKeys}
 			/**
 			 * 使用 onClick 替代 onSelect 事件，原因是当子路由激活父菜单时，点击父菜单依然可以正常导航。

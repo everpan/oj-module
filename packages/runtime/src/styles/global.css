@@ -3,10 +3,8 @@
 
 /* simplebar */
 @layer simplebar {
-	.simplebar-scrollbar::before {
-		background-color: #909399;
-	}
-
+	/* 滚动条配色由 Scrollbar 组件按框架 isDark 主题样式注入（同 basic-table 约定）：
+	 * 明亮 #eaeaea / 暗黑 #909399。此处不再硬编码颜色，避免暗黑模式呈亮白。 */
 	.simplebar-content {
 		height: 100%;
 	}

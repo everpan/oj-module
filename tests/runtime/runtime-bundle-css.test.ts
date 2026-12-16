@@ -33,4 +33,15 @@ describe("runtime 产物自携带 CSS（宿主链路自包含）", () => {
 	it("keep-alive / 动画等自定义样式随产物内联注入", () => {
 		expect(bundle).toMatch(/\.keepalive-fade\.active\s*\{/);
 	});
+
+	it("侧边栏底部菜单 50% 限高（max-h-[50%]）已编译进产物", () => {
+		// layout-sidebar/index.tsx 用 max-h-[50%] 给底部「系统管理」菜单封顶，
+		// 防止它把上方主菜单挤成不可用的窄条。这是 Tailwind 任意值类，
+		// 必须由 @tailwindcss/vite 真实编译成 CSS 规则随 runtime.js 内联注入；
+		// 若类名写错/插件漏配，宿主链路（importmap 消费 dist）布局回到纵向堆叠。
+		// Tailwind 把任意值类名转义成 max-h-\[50\%\]（反斜杠在产物里逐个落），
+		// 并编译出 max-height:50% 声明；两段都钉住，避免类名写错或插件漏配。
+		expect(bundle.includes("max-h-\\\\[50\\\\%\\\\]")).toBe(true);
+		expect(bundle).toMatch(/max-height:\s*50%/);
+	});
 });

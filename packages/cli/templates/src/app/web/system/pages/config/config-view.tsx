@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import type { RestoreSnapshot } from "./confirm-flows";
 
 import { InfoCircleOutlined } from "@ant-design/icons";
-import { buildSectionPatch, displayValue, fetchSystemConfig, fetchSystemConfigPath, flattenLeaves, recheckMismatch, recordConfigAudit, revertSystemConfig, rewriteSystemConfigDoc, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
+import { buildSectionPatch, displayValue, fetchSystemConfig, fetchSystemConfigPath, flattenLeaves, recheckMismatch, recordConfigAudit, revertSystemConfig, rewriteSystemConfigDoc, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, usePreferences, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Dropdown, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -349,6 +349,9 @@ export default function ConfigView() {
 	const confirms = useConfigConfirms();
 	const roles = useUserStore(s => s.roles);
 	const isSuper = roles.includes("superadmin");
+	// 段列表 Menu 的明/暗由 theme prop 显式决定（antd v6 Menu 不随 darkAlgorithm 自动切，
+	// 框架 layout-menu/index.tsx:171 同口径）——暗黑模式下必须传 "dark"，否则白条。
+	const { isDark } = usePreferences();
 	const { state, loading } = useConfigLoad();
 	// R4 数据源：DSN 模式 GET 摘要无 config_path（真机复核）——走匿名 health 端点
 	const { data: configPath } = useQuery({ queryKey: ["system-config-path"], staleTime: 30_000, retry: false, queryFn: fetchSystemConfigPath });
@@ -825,6 +828,7 @@ export default function ConfigView() {
 				<div className="flex w-44 shrink-0 flex-col">
 					<Menu
 						mode="inline"
+						theme={isDark ? "dark" : "light"}
 						className="min-h-0 flex-1 overflow-auto"
 						selectedKeys={[showSection]}
 						items={viewSections.map((s) => {

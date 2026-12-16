@@ -95,4 +95,69 @@ test.describe("侧边栏双菜单滚动", () => {
 		});
 		await expect.poll(() => mainScroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
 	});
+
+	/**
+	 * 2026-12-16 真机回归：非手风琴模式下把底部「系统管理」全部展开（框架管理 11 个子页），
+	 * 底槽曾无高度上限，flex 会把主菜单压到 min-h-10（40px）——SimpleBar 滚动条在 40px
+	 * 视口里不可用，上方主菜单看不到也选不到。底槽封顶 50% 后主菜单恒留约半屏可视区。
+	 */
+	test("底槽全展开时主菜单仍保留可滚动的可视区（非手风琴）", async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await enterTemplateApp(page, { username: "superadmin" });
+
+		// 关手风琴：preferences 的 zustand key 带宿主版本前缀，动态发现避免版本漂移写死
+		await page.evaluate(() => {
+			const key = Object.keys(localStorage).find(k => k.endsWith("-preferences"));
+			if (!key)
+				return;
+			const data = JSON.parse(localStorage.getItem(key)!);
+			data.state.accordion = false;
+			localStorage.setItem(key, JSON.stringify(data));
+		});
+		await page.reload();
+		await expect(page.locator("aside .ant-menu-submenu-title").first()).toBeVisible({ timeout: 20_000 });
+		await page.waitForTimeout(300);
+
+		// 迭代点开所有（含新出现的嵌套）子菜单标题，直到没有闭合项——底部区因此撑到最高
+		const closedTitle = page.locator("aside .ant-menu-submenu:not(.ant-menu-submenu-open) > .ant-menu-submenu-title");
+		for (let guard = 0; guard < 40; guard++) {
+			if (await closedTitle.count() === 0)
+				break;
+			await closedTitle.first().evaluate(el => (el as HTMLElement).click());
+			await page.waitForTimeout(300);
+		}
+
+		// 压到 400px 视口：底槽封顶 50%（200px），主菜单仍留 >100px 可滚动视口
+		await page.setViewportSize({ width: 1280, height: 400 });
+		await page.waitForTimeout(400);
+
+		const geometry = await page.locator("aside").evaluate((aside) => {
+			const main = aside.querySelector("div.flex-1");
+			const bottom = main?.nextElementSibling;
+			const scroller = main?.querySelector(".simplebar-content-wrapper");
+			if (!(main instanceof HTMLElement) || !(bottom instanceof HTMLElement) || !(scroller instanceof HTMLElement))
+				throw new Error("侧栏主/底菜单结构不完整");
+			return {
+				mainHeight: main.getBoundingClientRect().height,
+				mainClientHeight: scroller.clientHeight,
+				mainScrollHeight: scroller.scrollHeight,
+				bottomHeight: bottom.getBoundingClientRect().height,
+				bottomMaxHeight: getComputedStyle(bottom).maxHeight,
+				bottomOverflowY: getComputedStyle(bottom).overflowY,
+			};
+		});
+
+		// 核心：主菜单不再被压成 40px 条带，保留可滚动、可选中的可视区
+		expect(geometry.mainHeight).toBeGreaterThanOrEqual(100);
+		expect(geometry.mainScrollHeight).toBeGreaterThan(geometry.mainClientHeight);
+		// 底槽封顶且自身滚动，剩余空间让给主菜单
+		expect(geometry.bottomHeight).toBeLessThanOrEqual(210);
+		expect(geometry.bottomOverflowY).toBe("auto");
+
+		const mainScroller = page.locator("aside > div.flex-1 .simplebar-content-wrapper");
+		await mainScroller.evaluate((el) => {
+			el.scrollTop = el.scrollHeight;
+		});
+		await expect.poll(() => mainScroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+	});
 });

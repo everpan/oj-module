@@ -78,6 +78,7 @@ export const fetchChangePassword = _fn;
 export const fetchLdapLogin = _fn;
 // 配置管理（api/platform-config + patch 纯函数层）
 export const fetchSystemConfig = _fn;
+export const fetchSystemConfigPath = _fn;
 export const stageSystemConfig = _fn;
 export const triggerSystemConfig = _fn;
 export const rollbackSystemConfig = _fn;

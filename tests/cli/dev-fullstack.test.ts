@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { AddressInfo } from "node:net";
 import type { DevOptions } from "../../packages/cli/src/dev";
 import type { OjProcess } from "../../packages/cli/src/oj";
