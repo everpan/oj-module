@@ -654,6 +654,7 @@
 		"docTenantAllowAsTenant": "服务端推导租户补身份（如企微 302 回调带不了自定义头，用 db.asTenant(推导值) 补）。",
 		"docTenantAnonymousPaths": "豁免缺租户头的路径（去 base 前缀形态）：只给真的拿不到租户头的端点（登录/刷新等无 token 链路）。",
 		"docTenantSharedAllow": "共享表白名单（JSON 数组）：schema 里 tenant: false 的表须在此再列一次（双声明）才豁免租户守卫；只放全局映射/凭证/框架目录表。",
-		"docTenantRequireSignedClaim": "租户强绑定（签名申明校验）：开启后弱绑定链路被拒，须配合签名申明签发。"
+		"docTenantRequireSignedClaim": "租户强绑定（签名申明校验）：开启后弱绑定链路被拒，须配合签名申明签发。",
+		"addSectionButton": "＋ 添加段"
 	}
 }

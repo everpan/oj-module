@@ -72,6 +72,20 @@ describe("模板宿主配置管理页", () => {
 		expect(patchSrc).toMatch(/composite[\s\S]{0,200}JSON\.stringify/);
 	});
 
+	it("r8 添加段：部署形态段骨架字典 + 添加入口 + 骨架随 patch 落库（docs/prd/20261216-1030 §R8）", () => {
+		const docsSrc = fs.readFileSync(path.join(SYSTEM_WEB, "pages", "config", "config-docs.ts"), "utf8");
+		expect(docsSrc).toContain("ADDABLE_SECTIONS");
+		// 用户点名面：redis/es/smtp/oidc 同类部署段须有最小合法骨架（oidc 形状未证不入表）
+		for (const sec of ["redis", "es", "blob", "smtp", "kafkas", "rabbits"]) {
+			expect(docsSrc).toMatch(new RegExp(`^\\t${sec}: `, "m"));
+		}
+		const view = fs.readFileSync(path.join(SYSTEM_WEB, "pages", "config", "config-view.tsx"), "utf8");
+		expect(view).toContain("config-add-section");
+		// 骨架随 patch 落库（未触键也要能整段暂存）
+		expect(view).toContain("pendingNewSections");
+		expect(view).toMatch(/localHasPendingNew/);
+	});
+
 	it("r7 逐 key 文档：config-docs 字典齐备 + LeafRow 行上说明行 + 双语文档键对称", () => {
 		const docsSrc = fs.readFileSync(path.join(SYSTEM_WEB, "pages", "config", "config-docs.ts"), "utf8");
 		expect(docsSrc).toContain("CONFIG_KEY_DOCS");

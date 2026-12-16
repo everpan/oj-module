@@ -15,6 +15,7 @@
 | R3 | 配置管理中的 db 无法添加，需要增加添加键值 | add-key 从 vars 专属泛化为 vars+db；db 仅允许删「本次新增键」 |
 | R4 | db('--config') 也需要只读显示配置表 DSN | db 段顶部只读行：`config_path`（0.2.3 GET 摘要回显打码 DSN） |
 | R5 | serve 配置中 json 配置值用 textarea 表达多行 | `kind === "composite"` 叶改 Input.TextArea（pretty JSON），解析成功才落 edits |
+| R8 | 部署形态段（redis/kafka/es/smtp/oidc 等）也应该有地方添加，否则表配置模式用户无法增加 | 「＋ 添加段」入口（ADDABLE_SECTIONS 骨架字典 6 段：redis/es/blob/smtp/kafkas/rabbits——骨架=最小启用形态，文案源 oj sample/config.yaml）：本地草稿段并入视图/暂存/reload 全套（未触键骨架也随 patch 落库），doc 接管后草稿自动剔除；oidc 形状未证暂不入列表（reload 失败回滚宁缺毋滥） |
 | R7 | 「对象/数组以 JSON 文本编辑」此类提示太多；希望每个配置 key/value 的解释放置到每个配置之前，便于确认如何配置与作用 | 新增 config-docs.ts 逐 key 文档字典（29 键 × 双语，文案源 = oj config.yaml 注释 + api-manual）：LeafRow 在每行上方渲染说明行；composite 脚注提示退场（JSON 编辑语义并入各 key 文档） |
 | R6 | 同样需要展示 platform 相关配置管理；增加 textarea 的宽度 | **两轮演进**：① 先落地只读伪段（oj LOCAL_ONLY 快照展示）；② 用户裁定「web 表单可增加与修改」→ platform 从 LOCAL_ONLY 移出转**常规表管理段**（oj-bin 0e9513e：WRITABLE_SECTIONS+boot 自播种升级兜底；非 superadmin doc 摘段），页面走既有段编辑/暂存/reload 全套并列入 DANGER_SECTIONS；compositeHint 移入编辑器底部一行（原行内常驻提示列挤压 textarea 宽度） |
 

@@ -654,6 +654,7 @@
 		"docTenantAllowAsTenant": "Server-derived tenant identity (e.g. WeCom 302 callbacks cannot carry custom headers — db.asTenant(derived) fills it in).",
 		"docTenantAnonymousPaths": "Paths exempt from the tenant header (base-stripped form): only for endpoints that truly cannot send it (login/refresh token-less links).",
 		"docTenantSharedAllow": "Shared-table allowlist (JSON array): tables marked tenant: false in schema must also be listed here (double declaration) to skip the tenant guard; keep it to global mappings/credentials/framework catalogs.",
-		"docTenantRequireSignedClaim": "Strict tenant binding (signed-claim verification): weak-bound links are rejected; pair with signed-claim issuance."
+		"docTenantRequireSignedClaim": "Strict tenant binding (signed-claim verification): weak-bound links are rejected; pair with signed-claim issuance.",
+		"addSectionButton": "+ Add section"
 	}
 }

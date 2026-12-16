@@ -41,3 +41,15 @@ export const CONFIG_KEY_DOCS: Record<string, string> = {
 	"tenant.shared_allow": "docTenantSharedAllow",
 	"tenant.require_signed_claim": "docTenantRequireSignedClaim",
 };
+
+// 可添加段（R8）：表配置模式下 doc 缺席的部署形态段，经「添加段」以最小合法骨架落库。
+// 骨架文案源 = oj sample/config.yaml（多数段「块存在即启用」，骨架即最小启用形态）；
+// 不在骨架表的段不进入选择列表（形状未证，宁缺毋滥——reload 装配校验失败会整段回滚）。
+export const ADDABLE_SECTIONS: Record<string, unknown> = {
+	redis: { default: "redis://127.0.0.1:6379/1" },
+	es: { endpoint: "http://127.0.0.1:9200" },
+	blob: { driver: "local", root: "uploads" },
+	smtp: { workers: 4, queue_capacity: 256 },
+	kafkas: { default: { brokers: ["127.0.0.1:9092"], group: "default" } },
+	rabbits: { default: { url: "amqp://guest:guest@127.0.0.1:5672" } },
+};

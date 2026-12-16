@@ -11,13 +11,13 @@ import type { RestoreSnapshot } from "./confirm-flows";
 import { InfoCircleOutlined } from "@ant-design/icons";
 import { buildSectionPatch, displayValue, fetchSystemConfig, fetchSystemConfigPath, flattenLeaves, recheckMismatch, recordConfigAudit, revertSystemConfig, rewriteSystemConfigDoc, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
+import { Alert, App, Button, Checkbox, Collapse, Descriptions, Dropdown, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import ConfigAuditDrawer from "./audit-drawer";
 import { maskAuditSnapshot } from "./audit-snapshot";
-import { CONFIG_KEY_DOCS } from "./config-docs";
+import { ADDABLE_SECTIONS, CONFIG_KEY_DOCS } from "./config-docs";
 import { DANGER_KEY_HINTS, filterLeaves, mergedLeaves } from "./config-filter";
 import { useConfigConfirms } from "./confirm-flows";
 import { useConfigLeaveGuard } from "./leave-guard";
@@ -283,7 +283,7 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 
 // §4.2 动作条：两个独立脏态（本地未保存 / 服务端已暂存）分条呈现 + 混代警示；
 // reload/revert/rollback 确认流 T12 接线，trigger 后收敛轮询/409 T13 接线
-function ActionBar({ data, staged, isLocalDirty, localCount, staging, reloading, mutating, genLagging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localCount: number, staging: boolean, reloading: boolean, mutating: boolean, genLagging: string[] | undefined, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
+function ActionBar({ data, staged, isLocalDirty, localHasPendingNew, localCount, staging, reloading, mutating, genLagging, onStage, onReload, onRevert, onRollback }: { data: SystemConfigData, staged: boolean, isLocalDirty: boolean, localHasPendingNew: boolean, localCount: number, staging: boolean, reloading: boolean, mutating: boolean, genLagging: string[] | undefined, onStage: () => void, onReload: () => void, onRevert: () => void, onRollback: () => void }) {
 	const { t } = useTranslation();
 	// 终审 F4：黄条可展开查看 pending 明细（段+键+展示值，复用 displayValue 凭据自动打码）；无叶子不显示入口
 	const [showStagedDetail, setShowStagedDetail] = useState(false);
@@ -317,7 +317,7 @@ function ActionBar({ data, staged, isLocalDirty, localCount, staging, reloading,
 			)}
 			{genLagging && genLagging.length > 0 && <Alert type="warning" showIcon message={t("system:config.workerLagBanner", { workers: genLagging.join(", ") })} />}
 			<div className="flex flex-wrap gap-2">
-				<Button type="primary" loading={staging} disabled={!isLocalDirty || staging} onClick={onStage}>{t("system:config.saveStage")}</Button>
+				<Button type="primary" loading={staging} disabled={(!isLocalDirty && !localHasPendingNew) || staging} onClick={onStage}>{t("system:config.saveStage")}</Button>
 				{/* 轮询期间 reload 禁用（二次点击防重入，§4.2 换代进行中）；写 busy 态三键同禁（终审 F5） */}
 				<Button loading={reloading} disabled={!(isLocalDirty || staged) || reloading || mutating} onClick={onReload}>{t("system:config.reload")}</Button>
 				<Button disabled={!staged || mutating} onClick={onRevert}>{t("system:config.revert")}</Button>
@@ -359,6 +359,9 @@ export default function ConfigView() {
 	// restart_pending 清除基线：触发前页面 loaded_at；fresh GET loaded_at 变化 = 进程重启证据
 	// （generation 进程内计数、重启归零不可用作证据，§4.4 裁定）
 	const restartBaselineRef = useRef<string | undefined>(undefined);
+	// R8 新增段（本地草稿）：表配置模式下 doc 缺席的部署形态段（redis/es/blob/smtp/kafkas/
+	// rabbits），以最小合法骨架进入视图与暂存；reload 生效后从草稿剔除（doc 接管）。
+	const [addedSections, setAddedSections] = useState<Record<string, unknown>>({});
 	// 收敛轮询期间本地脏态的活值（轮询 loop 闭包捕获的 isLocalDirty 会过期）
 	const dirtyRef = useRef(false);
 	// §4 点击定位到段+项：切段后滚动到段内首个脏行（ref 挂载即滚；stable 回调防每渲染重触发）
@@ -371,7 +374,15 @@ export default function ConfigView() {
 		dirtyRef.current = isLocalDirty;
 	}, [isLocalDirty]);
 	// §4.4 离开守卫（T14）：路由离开 / tabbar 关 tab / tabbar 刷新 / 浏览器刷新 同一草稿
-	useConfigLeaveGuard(isLocalDirty, clearEdits);
+	const discardDraft = useCallback(() => {
+		clearEdits();
+		setAddedSections({});
+	}, [clearEdits]);
+	// 离开守卫（R8）：新增段草稿同属未保存草稿（此处早于渲染期 hasPendingNew，按 state 现算）
+	const pendingNewForGuard = Object.entries(addedSections).filter(
+		([k]) => !(state?.kind === "ok" && k in state.data.doc),
+	).length;
+	useConfigLeaveGuard(isLocalDirty || pendingNewForGuard > 0, discardDraft);
 	// loaded_at 缺位（0.2.2 DSN）时以 worker pid 集合为进程重启签名
 	function bootSignature(d: SystemConfigData): string {
 		return d.loaded_at != null ? `t:${d.loaded_at}` : `p:${(d.workers ?? []).map(w => w.pid).join(",")}`;
@@ -394,8 +405,14 @@ export default function ConfigView() {
 	const doc = state.data.doc;
 	const cfg = state.data;
 	const sections = Object.keys(doc);
+	// R8：新增段草稿并入视图段集（doc 接管后自动剔除）
+	const pendingNewSections = Object.fromEntries(
+		Object.entries(addedSections).filter(([k]) => !sections.includes(k)),
+	);
+	const viewSections = [...sections, ...Object.keys(pendingNewSections)];
+	const hasPendingNew = Object.keys(pendingNewSections).length > 0;
 	// 单段切换（§4 定稿）：current 失效（doc 变化/未选）时回落第一段
-	const active = current && sections.includes(current) ? current : sections[0];
+	const active = current && viewSections.includes(current) ? current : sections[0];
 	const dirtyMap = getDirtyPaths();
 	// §4 搜索态：左目录每段命中数徽标（编辑视图口径 = mergedLeaves，新增键可搜）
 	const counts = query.trim()
@@ -408,7 +425,8 @@ export default function ConfigView() {
 		showSection = sections.find(s => (counts[s] ?? 0) > 0)!;
 	const sectionEdits = edits[showSection] ?? {};
 	// F1（T10 移交钉）：onlyModified × query = 交集——filterLeaves 后再取脏项
-	let leaves = mergedLeaves(flattenLeaves(doc[showSection]), sectionEdits);
+	// R8：新增草稿段以骨架为叶基准（doc 未接管前）
+	let leaves = mergedLeaves(flattenLeaves(doc[showSection] ?? pendingNewSections[showSection]), sectionEdits);
 	if (query.trim())
 		leaves = filterLeaves(leaves, query);
 	if (onlyModified)
@@ -423,19 +441,34 @@ export default function ConfigView() {
 	// R3 添加键泛化（vars + db，docs/prd/20261216-1030 §R3）。db 段键=数据库名、值须为合法
 	// DSN——默认 "" 会让新 worker 启动即崩（open db: unknown scheme）→ rollout 回滚
 	// （真机 E2E 实锤），故 db 默认给合法无害的 memory://，用户落库前改真 DSN。
-	const canAddKey = showSection === "vars" || showSection === "db";
+	const canAddKey = showSection === "vars" || showSection === "db" || showSection in pendingNewSections;
 	function addKey(): void {
 		setEdit(showSection, newKey.trim(), showSection === "db" ? "memory://" : "");
 		setNewKey("");
+	}
+	// R8 添加段：骨架入本地草稿并切至该段（可继续逐键编辑后随暂存/reload 生效）
+	function addSection(section: string): void {
+		setAddedSections(prev => ({ ...prev, [section]: structuredClone(ADDABLE_SECTIONS[section]) }));
+		setCurrent(section);
+		setQuery("");
+		setOnlyModified(false);
 	}
 	// 裁定 A：逐段 buildSectionPatch（GET 段值 + edits 深合并，未触碰含 masked 原样回传），
 	// 多段 edits 合并为一个 patch 对象；edits 空段返回 null 不进 patch
 	function buildPatch(): Record<string, unknown> {
 		const patch: Record<string, unknown> = {};
 		for (const [section, pathEdits] of Object.entries(edits)) {
-			const merged = buildSectionPatch(doc[section], pathEdits);
+			const merged = buildSectionPatch(doc[section] ?? addedSections[section], pathEdits);
 			if (merged)
 				patch[section] = merged;
+		}
+		// R8 新增段：未触碰键也须随 patch 落库（「块存在即启用」语义面），骨架即基线
+		for (const [section, skeleton] of Object.entries(pendingNewSections)) {
+			if (!(section in patch)) {
+				const merged = buildSectionPatch(skeleton, edits[section] ?? {});
+				if (merged)
+					patch[section] = merged;
+			}
 		}
 		return patch;
 	}
@@ -464,8 +497,8 @@ export default function ConfigView() {
 			return false;
 		// 外部代际变化 + 本地草稿（§4.4）：mismatch 门已过 → 保留/丢弃草稿；
 		// 丢弃 = 清草稿 + 刷新并中止本次写（后续动作以刷新后的服务端为准）
-		if (isLocalDirty && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
-			clearEdits();
+		if ((isLocalDirty || hasPendingNew) && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
+			discardDraft();
 			// T13 移交钉：discard 后按真·新 GET 重算暂存信念（外部代际可能带来/撤走他人暂存；
 			// 复用 handleStage 的 after 恒等比对姿势——fallback 保留旧对象时不动）
 			const before = queryClient.getQueryData<LoadState>(["system-config"]);
@@ -625,8 +658,8 @@ export default function ConfigView() {
 		if (mismatch && !(await confirms.confirmMismatch()))
 			return;
 		// 外部代际变化 + 本地草稿（§4.4）：丢弃 = 清草稿 + 刷新并中止本次 reload
-		if (isLocalDirty && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
-			clearEdits();
+		if ((isLocalDirty || hasPendingNew) && fresh.generation !== cfg.generation && !(await confirms.confirmExternalGen())) {
+			discardDraft();
 			// T13 移交钉：discard 后按真·新 GET 重算暂存信念（同 precheckWrite 姿势）
 			const before = queryClient.getQueryData<LoadState>(["system-config"]);
 			await queryClient.invalidateQueries({ queryKey: ["system-config"] });
@@ -774,18 +807,36 @@ export default function ConfigView() {
 				{isSuper && <SiteInfo data={state.data} />}
 			</div>
 			<div className="flex min-h-0 flex-1 gap-4">
-				<Menu
-					mode="inline"
-					className="w-44 shrink-0"
-					selectedKeys={[showSection]}
-					items={sections.map((s) => {
-						const label = DANGER_SECTIONS.has(s) ? `⚠ ${s}` : s;
-						// 查询命中徽标 × 脏徽标并存合并为单徽标（T11 移交钉）：查询态显示命中数（含 0），非查询态显示脏数
-						const n = counts ? counts[s] : sectionDirtyCount(s);
-						return { key: s, label: counts || n > 0 ? `${label} (${n})` : label };
-					})}
-					onClick={({ key }) => setCurrent(key)}
-				/>
+				<div className="flex w-44 shrink-0 flex-col">
+					<Menu
+						mode="inline"
+						className="min-h-0 flex-1 overflow-auto"
+						selectedKeys={[showSection]}
+						items={viewSections.map((s) => {
+							const label = DANGER_SECTIONS.has(s) ? `⚠ ${s}` : s;
+							// 查询命中徽标 × 脏徽标并存合并为单徽标（T11 移交钉）：查询态显示命中数（含 0），非查询态显示脏数；
+							// 新增草稿段无计数（doc 未接管）
+							const n = s in pendingNewSections ? undefined : (counts ? counts[s] : sectionDirtyCount(s));
+							return { key: s, label: n === undefined ? label : counts || n > 0 ? `${label} (${n})` : label };
+						})}
+						onClick={({ key }) => setCurrent(key)}
+					/>
+					<Dropdown
+						menu={{
+							items: Object.keys(ADDABLE_SECTIONS)
+								.filter(s => !sections.includes(s) && !(s in pendingNewSections))
+								.map(s => ({ key: s, label: s })),
+							onClick: ({ key }) => addSection(key),
+						}}
+						trigger={["click"]}
+					>
+						<Button block size="small" className="mt-1 mb-2 shrink-0" data-testid="config-add-section">
+							＋
+							{" "}
+							{t("system:config.addSectionButton")}
+						</Button>
+					</Dropdown>
+				</div>
 				<div className="min-w-0 flex-1 overflow-auto">
 					{/* R4（docs/prd/20261216-1030 §R4）：db 段只读 DSN 行——GET 摘要无 config_path
 						    （真机复核），取匿名 health 端点；userinfo 型 DSN 由 oj 侧打码，缺位显「—」 */}
@@ -832,7 +883,7 @@ export default function ConfigView() {
 			</div>
 			{/* 动作条插槽：只读层不渲染（§3 只读门）；确认矩阵五流 T12 接线，收敛轮询/409 T13 接线 */}
 			<div id="config-actionbar-slot">
-				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localCount={localDirtyCount} staging={staging} reloading={reloading} mutating={mutating} genLagging={genLagging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
+				{isSuper && <ActionBar data={state.data} staged={state.data.apply_status === "staged" || stagedHint} isLocalDirty={isLocalDirty} localHasPendingNew={hasPendingNew} localCount={localDirtyCount} staging={staging} reloading={reloading} mutating={mutating} genLagging={genLagging} onStage={() => handleStage()} onReload={() => handleReload()} onRevert={() => handleRevert()} onRollback={() => handleRollback()} />}
 			</div>
 			{isSuper && <ConfigAuditDrawer open={auditOpen} onClose={() => setAuditOpen(false)} onRestore={handleRestoreSnapshot} />}
 		</div>
