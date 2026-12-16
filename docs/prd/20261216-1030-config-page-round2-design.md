@@ -15,6 +15,7 @@
 | R3 | 配置管理中的 db 无法添加，需要增加添加键值 | add-key 从 vars 专属泛化为 vars+db；db 仅允许删「本次新增键」 |
 | R4 | db('--config') 也需要只读显示配置表 DSN | db 段顶部只读行：`config_path`（0.2.3 GET 摘要回显打码 DSN） |
 | R5 | serve 配置中 json 配置值用 textarea 表达多行 | `kind === "composite"` 叶改 Input.TextArea（pretty JSON），解析成功才落 edits |
+| R9 | superadmin 的加密信息在 password 输入框末端加查看明文小眼睛，便于对比设置是否 ok；其余用户只能看密文 | masked 叶：editable（superadmin）改用 `Input.Password`（自带眼睛切换，核对所输入明文）；只读层纯密文 Input 无切换——GET 恒服务端脱敏（******），明文不出网，眼睛只揭示当前输入框内容 |
 | R8.1 | blob 是否也存在 key 命名区分不同存储配置 | 实锤：blob 双形态——平铺单后端（driver/root 直放段下）与 `blob.backends.<name>` 命名多后端（HashMap，与 db/redis 命名模式同构）并存且平铺非默认即歧义报错；补 blob.driver/root/backends 三键双语文档（骨架保持平铺 local 最小启用形态） |
 | R8 | 部署形态段（redis/kafka/es/smtp/oidc 等）也应该有地方添加，否则表配置模式用户无法增加 | 「＋ 添加段」入口（ADDABLE_SECTIONS 骨架字典 6 段：redis/es/blob/smtp/kafkas/rabbits——骨架=最小启用形态，文案源 oj sample/config.yaml）：本地草稿段并入视图/暂存/reload 全套（未触键骨架也随 patch 落库），doc 接管后草稿自动剔除；oidc 形状未证暂不入列表（reload 失败回滚宁缺毋滥） |
 | R7 | 「对象/数组以 JSON 文本编辑」此类提示太多；希望每个配置 key/value 的解释放置到每个配置之前，便于确认如何配置与作用 | 新增 config-docs.ts 逐 key 文档字典（29 键 × 双语，文案源 = oj config.yaml 注释 + api-manual）：LeafRow 在每行上方渲染说明行；composite 脚注提示退场（JSON 编辑语义并入各 key 文档） |

@@ -168,6 +168,8 @@ function LeafRow({ leaf, section, query = "", editable, edit, onEdit, onRestore,
 	const hintKey = DANGER_KEY_HINTS[`${section}.${leaf.path}`];
 	// R7 逐 key 文档：说明行渲染在配置行上方（作用 + 如何配置），缺位则无
 	const docKey = CONFIG_KEY_DOCS[`${section}.${leaf.path}`];
+	// R9 敏感值小眼睛：superadmin 输入明文后可切换核对（对比设置是否 ok）
+	const [revealed, setRevealed] = useState(false);
 	// null edit = 删键哨兵（vars）：行内保留高亮为可还原项（§4.3/§8 数据表）
 	const deleted = edit === null;
 	const dirty = edit !== undefined;
@@ -200,18 +202,31 @@ function LeafRow({ leaf, section, query = "", editable, edit, onEdit, onRestore,
 			);
 			break;
 		case "masked":
-			control = (
-				<Input
-					type="password"
-					disabled={!editable || deleted}
-					value={String(edit ?? leaf.value)}
-					className="w-56"
-					aria-label={leaf.path}
-					// focus 全选打码形态：键入即整值替换，无打码前缀残余（T11 修复轮1）
-					onFocus={e => (e.target as HTMLInputElement).select()}
-					onChange={e => onEdit(e.target.value)}
-				/>
-			);
+			// R9 敏感值小眼睛：editable=superadmin 用 Input.Password（自带眼睛切换明文，
+			// 便于输入后对比核对）；只读层保持纯密文、无切换（GET 恒 ****** 脱敏，明文
+			// 不出网——眼睛只揭示当前输入框内容，非服务端存储值）。
+			control = editable
+				? (
+					<Input.Password
+						disabled={deleted}
+						value={String(edit ?? leaf.value)}
+						className="w-56"
+						aria-label={leaf.path}
+						visibilityToggle={{ visible: revealed, onVisibleChange: setRevealed }}
+						// focus 全选打码形态：键入即整值替换，无打码前缀残余（T11 修复轮1）
+						onFocus={e => (e.target as HTMLInputElement).select()}
+						onChange={e => onEdit(e.target.value)}
+					/>
+				)
+				: (
+					<Input
+						type="password"
+						disabled
+						value={String(edit ?? leaf.value)}
+						className="w-56"
+						aria-label={leaf.path}
+					/>
+				);
 			break;
 		case "composite":
 			// R5：对象/数组叶 = 多行 JSON textarea（合法 JSON 才落 edits，见 CompositeEditor）

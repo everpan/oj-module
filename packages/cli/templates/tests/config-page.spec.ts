@@ -68,6 +68,10 @@ describe("模板宿主配置管理页", () => {
 		expect(view).toContain("Input.TextArea");
 		expect(view).toContain("jsonInvalid");
 		expect(view).not.toContain("t(\"system:config.compositeHint\")");
+		// R9：masked 叶 superadmin 用 Input.Password（自带小眼睛核对明文输入），只读层
+		// 纯密文 Input 无切换（GET 恒脱敏，明文不出网）
+		expect(view).toContain("Input.Password");
+		expect(view).toContain("visibilityToggle");
 		// runtime isDirtyLeaf：composite 深度比对（JSON.parse 新对象不得恒判脏）
 		expect(patchSrc).toMatch(/composite[\s\S]{0,200}JSON\.stringify/);
 	});
