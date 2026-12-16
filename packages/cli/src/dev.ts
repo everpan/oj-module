@@ -23,7 +23,7 @@ import type { OjProcess, StartOjPoll } from "./oj";
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, watch } from "node:fs";
+import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
 import http from "node:http";
 
 import { join, relative, resolve } from "node:path";
@@ -70,6 +70,75 @@ export function resolveConfigTableDsn(projectRoot: string, opt: string | boolean
  */
 export function maskDsnForLog(dsn: string): string {
 	return dsn.replace(/^(\w+:\/\/[^@/:]+:)[^@]*@/, "$1******@");
+}
+
+/**
+ * converge token 按 DSN 持久化（20261216 修复「出厂对账 converge HTTP 404」）：
+ * 表配置模式下服务端 vars 来自首次 import_if_empty 的表快照——token 每次启动重新随机
+ * 会与表内旧值漂移（端点 fail-closed 把不匹配摘成 404）。持久化于
+ * `<root>/.ojm-dev-converge-tokens.json`（{dsn: token}）：首启生成后按 DSN 复用；
+ * 表重置（rm sqlite → 首启重导入 yaml）亦能对上（yaml 携带同一持久化 token）。
+ * YAML 模式服务端直接读派生 yaml、本无漂移，共用同一持久化值保持双模式一致。
+ * 返回 64 hex；写失败时回落新生成值（yaml 模式无损，表模式下次启动再对齐）。
+ */
+export function resolveConvergeToken(projectRoot: string, dsn: string | undefined): string {
+	const file = join(projectRoot, ".ojm-dev-converge-tokens.json");
+	let map: Record<string, string> = {};
+	try {
+		map = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
+	}
+	catch {
+		// 首启/文件损坏 → 重建
+	}
+	const key = dsn ?? "(yaml)";
+	const existing = map[key];
+	if (typeof existing === "string" && /^[0-9a-f]{64}$/.test(existing))
+		return existing;
+	const token = randomBytes(32).toString("hex");
+	map[key] = token;
+	try {
+		writeFileSync(file, `${JSON.stringify(map, null, "\t")}\n`);
+	}
+	catch {
+		// 写失败回落随机——yaml 模式无损，表模式下次启动再对齐
+	}
+	return token;
+}
+
+/**
+ * 存量表 converge token 对齐（node:sqlite，仅本地 sqlite 文件 DSN）：
+ * 存量表的 vars 行里是首启导入的旧 token——与本次持久化 token 漂移即 converge 404
+ * （端点 fail-closed）。config init 只写空表，帮不了已建表站点；此处在 init 后、worker
+ * 读取前把 vars 行的 ojm_converge_token 对齐为当前 token。vars 为可写段、dev-only 凭据，
+ * SQL 直写绕审计的已知限制可接受（登录态/方案数据不受影响）。非 sqlite DSN（远程
+ * mysql/pg）CLI 无从直写——跳过，漂移留给表重置或手动 PUT 收敛。
+ */
+async function alignConvergeTokenInTable(dsn: string, token: string): Promise<void> {
+	if (!dsn.startsWith("sqlite://"))
+		return;
+	const file = dsn.slice("sqlite://".length);
+	if (!file || file.startsWith(":") || !existsSync(file))
+		return; // 全新库 → config init 已导入 yaml（内含同一 token）；memory:// 非持久
+	try {
+		const { DatabaseSync } = await import("node:sqlite");
+		const db = new DatabaseSync(file);
+		try {
+			const row = db.prepare("SELECT value_json FROM _oj_config WHERE section = ?").get("vars") as { value_json?: string } | undefined;
+			const vars = row?.value_json ? (JSON.parse(row.value_json) as Record<string, unknown>) : {};
+			if (vars.ojm_converge_token === token)
+				return; // 已对齐（全新库导入 / 上次已写）
+			vars.ojm_converge_token = token;
+			db.prepare("UPDATE _oj_config SET value_json = ?, updated_at = ?, updated_by = ? WHERE section = ?")
+				.run(JSON.stringify(vars), new Date().toISOString(), "ojm-dev-align", "vars");
+			console.log("[ojm] 已对齐配置表 converge token（存量表升级路径）");
+		}
+		finally {
+			db.close();
+		}
+	}
+	catch (error) {
+		console.warn(`[ojm] ⚠️ converge token 表内对齐失败（不阻断启动；404 将留到 token 对齐后自愈）：${error instanceof Error ? error.message : String(error)}`);
+	}
 }
 
 /**
@@ -209,10 +278,12 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 		// 相对路径解析不变。
 		// 出厂即装（支柱三）：后端就绪后 fire-and-forget 触发一次随站 bundle 收敛
 		// （POST /oj-market/converge，token 持有型证明；服务端 isolate 无定时器，只能 riding 请求）。
-		// token 每次启动随机生成——经派生 config vars.ojm_converge_token 注入服务端（.ojm-tmp-*
-		// gitignored），替代早期账密登录（密码被改则登录 401 被吞咽、零首装仪式静默失效）。
-		// 失败吞咽——不阻断 dev 启动，首个真实请求对账兜底。
-		const convergeToken = randomBytes(32).toString("hex");
+		// token 按 DSN 持久化（resolveConvergeToken；曾每次启动随机——表配置模式服务端
+		// vars 来自首次导入的表快照，随机 token 与表内旧值漂移 → converge 404，20261216 修）。
+		// 经派生 config vars.ojm_converge_token 注入服务端（.ojm-tmp-* gitignored），替代早期
+		// 账密登录（密码被改则登录 401 被吞咽、零首装仪式静默失效）。失败吞咽不阻断启动。
+		const dsn = resolveConfigTableDsn(projectRoot, opts.configTable);
+		const convergeToken = resolveConvergeToken(projectRoot, dsn);
 		const effectiveConfigPath = mergeConfigForDev(projectRoot, configPath, { extraVars: { ojm_converge_token: convergeToken } });
 		await ensureDevCert(effectiveConfigPath);
 		const fallbackStarter = (cfg: string, b: string, apiSrc: string | string[], poll?: StartOjPoll, extraArgs?: string[], logsDir?: string, serveOverride?: string) => startOj(cfg, b, apiSrc, poll, extraArgs, logsDir, serveOverride);
@@ -220,7 +291,6 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 		// 配置表（DSN）模式（设计稿 20261216-0038）：tmp yaml 派生链照常（端口预检/健康
 		// 检查/初始 doc 来源都读它），只把 oj serve 的 -c 实参换成 DSN。首启导入每次跑
 		// （oj config init 幂等），失败仅告警不阻断。
-		const dsn = resolveConfigTableDsn(projectRoot, opts.configTable);
 		if (dsn !== undefined) {
 			console.log(`[ojm] 配置表模式 DSN：${maskDsnForLog(dsn)}（导入来源：${explicitFrom !== undefined ? relative(projectRoot, explicitFrom) : ".ojm-tmp-config.yaml（dev 合并产物）"}）`);
 			try {
@@ -229,6 +299,8 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 			catch (error) {
 				console.warn(`[ojm] ⚠️ config init 失败（不阻断启动；若为全新库请检查 DSN 可达性）：${error instanceof Error ? error.message : String(error)}`);
 			}
+			// 存量表 token 对齐（20261216 converge 404 修复的存量路径；幂等）
+			await alignConvergeTokenInTable(dsn, convergeToken);
 		}
 		// yaml 恒第一参（port/host/健康检查信息源）；DSN 模式只经 serveOverride 进 -c（CT-2 双职责拆分）
 		oj = starter(effectiveConfigPath, apiBase, apiSource, undefined, undefined, undefined, dsn);

@@ -27,3 +27,4 @@ cdn/*.tgz
 cdn/*.sig
 cdn/bundles.yaml
 cdn/manifests.yaml
+.ojm-dev-converge-tokens.json

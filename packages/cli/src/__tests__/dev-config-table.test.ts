@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { devServer, maskDsnForLog, resolveConfigFrom, resolveConfigTableDsn } from "../dev";
+import { devServer, maskDsnForLog, resolveConfigFrom, resolveConfigTableDsn, resolveConvergeToken } from "../dev";
 import { UsageError } from "../exit-codes";
 import { startOj } from "../oj";
 
@@ -226,5 +226,29 @@ describe("startOj serveConfigOverride（CT-2 真机实锤回归钉）", () => {
 		expect(argv[argv.indexOf("-c") + 1]).toBe(dsn);
 		// yaml 信息源未被 override 破坏：readOjPort(configPath) 在 spawn 前执行，走到这里即证 port/host 解析未踩 DSN
 		expect(fs.existsSync(configPath)).toBe(true);
+	});
+});
+
+describe("resolveConvergeToken（纯函数，按 DSN 持久化）", () => {
+	it("①given 同 DSN 两次调用 When 解析 Then 复用同一 token（表模式漂移修复）", () => {
+		const projectRoot = newProject();
+		const t1 = resolveConvergeToken(projectRoot, "sqlite:///x/.ojm-dev-config.sqlite");
+		const t2 = resolveConvergeToken(projectRoot, "sqlite:///x/.ojm-dev-config.sqlite");
+		expect(t1).toBe(t2);
+		expect(t1).toMatch(/^[0-9a-f]{64}$/);
+	});
+
+	it("②given 不同 DSN When 解析 Then 各自独立 token", () => {
+		const projectRoot = newProject();
+		const a = resolveConvergeToken(projectRoot, "sqlite:///a.sqlite");
+		const b = resolveConvergeToken(projectRoot, "sqlite:///b.sqlite");
+		expect(a).not.toBe(b);
+	});
+
+	it("③given 无 DSN（yaml 模式）When 解析 Then 走 (yaml) 键且复用", () => {
+		const projectRoot = newProject();
+		const y1 = resolveConvergeToken(projectRoot, undefined);
+		const y2 = resolveConvergeToken(projectRoot, undefined);
+		expect(y1).toBe(y2);
 	});
 });
