@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 
 import ConfigAuditDrawer from "./audit-drawer";
 import { maskAuditSnapshot } from "./audit-snapshot";
+import { CONFIG_KEY_DOCS } from "./config-docs";
 import { DANGER_KEY_HINTS, filterLeaves, mergedLeaves } from "./config-filter";
 import { useConfigConfirms } from "./confirm-flows";
 import { useConfigLeaveGuard } from "./leave-guard";
@@ -147,8 +148,6 @@ function CompositeEditor({ leaf, editable, edit, onEdit }: { leaf: FlatLeaf, edi
 				}}
 			/>
 			{invalid && <div className="mt-1 text-xs text-amber-500">{t("system:config.jsonInvalid")}</div>}
-			{/* 提示收进编辑器底部一行（第二轮用户反馈：行内常驻提示列挤压 textarea 宽度） */}
-			<div className="mt-1 text-xs text-gray-500 opacity-70">{t("system:config.compositeHint")}</div>
 		</div>
 	);
 }
@@ -167,6 +166,8 @@ interface LeafRowProps {
 function LeafRow({ leaf, section, query = "", editable, edit, onEdit, onRestore, onDelete }: LeafRowProps) {
 	const { t } = useTranslation();
 	const hintKey = DANGER_KEY_HINTS[`${section}.${leaf.path}`];
+	// R7 逐 key 文档：说明行渲染在配置行上方（作用 + 如何配置），缺位则无
+	const docKey = CONFIG_KEY_DOCS[`${section}.${leaf.path}`];
 	// null edit = 删键哨兵（vars）：行内保留高亮为可还原项（§4.3/§8 数据表）
 	const deleted = edit === null;
 	const dirty = edit !== undefined;
@@ -230,20 +231,23 @@ function LeafRow({ leaf, section, query = "", editable, edit, onEdit, onRestore,
 			);
 	}
 	return (
-		<div className={`flex items-center gap-3 py-1${dirty && !deleted ? " border-l-2 border-blue-500 pl-2" : ""}`} data-testid={`config-leaf-${leaf.path}`}>
-			<Tooltip title={leaf.path}>
-				<span className={`w-64 truncate font-mono text-xs${deleted ? " line-through opacity-60" : ""}`}>{highlight(leaf.path, query)}</span>
-			</Tooltip>
-			{hintKey && (
-				<Tooltip title={t(`system:config.${hintKey}`)}>
-					<InfoCircleOutlined aria-label={t("system:config.dangerHintLabel")} className="shrink-0 cursor-help text-amber-500" />
+		<div className="py-1" data-testid={`config-leaf-${leaf.path}`}>
+			{docKey && <div className="mb-0.5 text-xs text-gray-500">{t(`system:config.${docKey}`)}</div>}
+			<div className={`flex items-center gap-3${dirty && !deleted ? " border-l-2 border-blue-500 pl-2" : ""}`}>
+				<Tooltip title={leaf.path}>
+					<span className={`w-64 shrink-0 truncate font-mono text-xs${deleted ? " line-through opacity-60" : ""}`}>{highlight(leaf.path, query)}</span>
 				</Tooltip>
-			)}
-			{control}
-			{dirty && !deleted && <Tag color="blue">{t("system:config.modified")}</Tag>}
-			{deleted && <Tag color="red">{t("system:config.deleted")}</Tag>}
-			{dirty && <Button size="small" type="text" onClick={onRestore}>{t("system:config.restore")}</Button>}
-			{editable && !deleted && leaf.kind !== "composite" && onDelete && <Button size="small" type="text" onClick={onDelete}>{t("system:config.deleteKey")}</Button>}
+				{hintKey && (
+					<Tooltip title={t(`system:config.${hintKey}`)}>
+						<InfoCircleOutlined aria-label={t("system:config.dangerHintLabel")} className="shrink-0 cursor-help text-amber-500" />
+					</Tooltip>
+				)}
+				{control}
+				{dirty && !deleted && <Tag color="blue">{t("system:config.modified")}</Tag>}
+				{deleted && <Tag color="red">{t("system:config.deleted")}</Tag>}
+				{dirty && <Button size="small" type="text" onClick={onRestore}>{t("system:config.restore")}</Button>}
+				{editable && !deleted && leaf.kind !== "composite" && onDelete && <Button size="small" type="text" onClick={onDelete}>{t("system:config.deleteKey")}</Button>}
+			</div>
 		</div>
 	);
 }

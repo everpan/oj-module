@@ -62,13 +62,44 @@ describe("模板宿主配置管理页", () => {
 		// 确认）、编辑/暂存/reload 走既有全套；非 superadmin doc 内该段省略（oj 侧门禁）
 		expect(view).toMatch(/DANGER_SECTIONS = new Set\(\[[^\]]*"platform"[^\]]*\]\)/);
 		expect(patchSrc).toContain("trusted_paths");
-		// R5：composite 叶走 TextArea（多行 JSON），非法 JSON 不落 edits
+		// R5：composite 叶走 TextArea（多行 JSON），非法 JSON 不落 edits；行内重复提示
+		// 降噪——compositeHint 脚注退场，逐 key 文档吸收 JSON 编辑语义（R7）
 		expect(view).toContain("case \"composite\"");
 		expect(view).toContain("Input.TextArea");
 		expect(view).toContain("jsonInvalid");
+		expect(view).not.toContain("t(\"system:config.compositeHint\")");
 		// runtime isDirtyLeaf：composite 深度比对（JSON.parse 新对象不得恒判脏）
 		expect(patchSrc).toMatch(/composite[\s\S]{0,200}JSON\.stringify/);
 	});
+
+	it("r7 逐 key 文档：config-docs 字典齐备 + LeafRow 行上说明行 + 双语文档键对称", () => {
+		const docsSrc = fs.readFileSync(path.join(SYSTEM_WEB, "pages", "config", "config-docs.ts"), "utf8");
+		expect(docsSrc).toContain("CONFIG_KEY_DOCS");
+		// 框架键覆盖面：auth/db/platform/server/tenant 五段均有条目
+		for (const sec of ["auth", "db", "platform", "server", "tenant"]) {
+			expect(docsSrc).toMatch(new RegExp(`"${sec}\\.`));
+		}
+		const view = fs.readFileSync(path.join(SYSTEM_WEB, "pages", "config", "config-view.tsx"), "utf8");
+		expect(view).toContain("CONFIG_KEY_DOCS");
+		// 行上说明行渲染（键名 → i18n doc 键）
+		expect(view).toMatch(/CONFIG_KEY_DOCS\[`?\$\{section\}/);
+		const zh = JSON.parse(fs.readFileSync(path.join(SYSTEM_WEB, "locales", "zh-CN.json"), "utf8")) as Record<string, any>;
+		const en = JSON.parse(fs.readFileSync(path.join(SYSTEM_WEB, "locales", "en-US.json"), "utf8")) as Record<string, any>;
+		const docs = CONFIG_KEY_DOCS_SHAPE(docsSrc);
+		expect(Object.keys(docs).length).toBeGreaterThanOrEqual(25);
+		for (const i18nKey of Object.values(docs)) {
+			expect(zh.config?.[i18nKey], `zh 缺 ${i18nKey}`).toBeTruthy();
+			expect(en.config?.[i18nKey], `en 缺 ${i18nKey}`).toBeTruthy();
+		}
+	});
+
+	// 从字典源码提取映射键（测试辅助：仅识别 `\"a.b\": \"docX\"` 形态的行）
+	function CONFIG_KEY_DOCS_SHAPE(src: string): Record<string, string> {
+		const out: Record<string, string> = {};
+		for (const m of src.matchAll(/"([a-z]+\.\w+)":\s*"(doc[A-Za-z0-9]+)"/g))
+			out[m[1]] = m[2];
+		return out;
+	}
 
 	it("pages/config 八文件齐备且 import 全部来自 @oj-module/runtime（无 #src 内部别名泄漏）", () => {
 		for (const f of PAGE_FILES) {
