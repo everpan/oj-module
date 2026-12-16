@@ -50,9 +50,9 @@ describe("模板宿主配置管理页", () => {
 		// R3：add-key 不再 vars 专属——vars 与 db 两段都可添加；db 删键仅限新增键
 		expect(view).toMatch(/showSection === "vars" \|\| showSection === "db"/);
 		expect(view).toContain("config-add-key");
-		// R4：db 段只读 DSN 行（0.2.3 GET 摘要 config_path 回显打码 DSN）
+		// R4：db 段只读 DSN 行（GET 摘要无 config_path——真机复核，走匿名 health 端点）
 		expect(view).toContain("config-db-dsn");
-		expect(view).toContain("config_path");
+		expect(view).toContain("fetchSystemConfigPath");
 		// R5：composite 叶走 TextArea（多行 JSON），非法 JSON 不落 edits
 		expect(view).toContain("case \"composite\"");
 		expect(view).toContain("Input.TextArea");

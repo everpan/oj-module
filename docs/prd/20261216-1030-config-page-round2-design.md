@@ -47,8 +47,13 @@ routes.ts：`/system/config` 路由对象整体移入 `/system/framework` childr
 
 ### R4 db 段只读 DSN 行
 db 段叶子列表顶部插入只读行（data-testid="config-db-dsn"）：label
-「配置表 DSN（--config）」，值 `state.data.config_path ?? "—"`（mono 只读 Input，可复制不可改；
-缺位 = 旧版 oj，占位「—」）。不新增请求——复用 GET 摘要字段。
+「配置表 DSN（--config）」，mono 只读 Input 可复制不可改，缺位显「—」。
+**数据源修正（真机复核 2026-12-16）**：oj changelog 称「GET 摘要回显 config_path」，实机
+DSN 模式 GET `_system/config` 顶层键 apply_status/doc/dsn_mode/generation/leader_status/
+pending/sha256/workers——**无 config_path**（upstream 反例，登记）；该字段在匿名
+`GET _system/health` 上。故 runtime 新增 `fetchSystemConfigPath()`（health，silentError，
+失败/缺位 null），页面 react-query 消费、30s stale。userinfo 型 DSN 由 oj 侧
+redact_dsn_shape 打码后回显，页面不再二次打码。
 
 ### R5 composite JSON textarea
 LeafRow 新增 `composite` 分支（全段通用，不止 serve——同一代码路径，不加段判断）：
@@ -99,12 +104,19 @@ LeafRow 新增 `composite` 分支（全段通用，不止 serve——同一代�
 | `templates/tests/config-page.spec.ts` | 路由断言改钉 + R3/R4/R5 防漂移钉 |
 | **门禁** | runtime src 变更 → `pnpm -C packages/cli build:shell` 重建 shell-dist 后才可 dev 真机验证 |
 
-## §5 已知限制
+## §5 已知限制与真机学习（2026-12-16 E2E 复核）
 
+- **db 段键=数据库名、值须合法 DSN**（`open db '<名>': unknown db scheme` 实锤）：
+  db 段「添加键」默认值取 `memory://`（合法无害、落库前改真 DSN）——默认 "" 会让新 worker
+  启动即崩 → rollout 3 连败自动回滚（fail-safe 正确，但用户困惑）。vars 段默认 "" 不变。
+- **db 段「删除已有键」本轮不开**（保守面）：键 apply 进 committed doc 后 UI 无法删
+  （含 drill 残留清理须走 API 整段替换 patch——PUT patch 为整段替换语义，P0 探针② 口径
+  二次实锤：部分删除形态 `{key:null}` 会被当作「名为 key 的库、DSN null」→ 同样 3 连败回滚）。
 - composite 编辑要求合法 JSON 全文（增量输入中途必经非法态 → 行内红字提示为预期交互，非缺陷）。
-- db 段「删除已有键」本轮不开（危险面，用户未诉求）；vars 删键语义不变。
 - `/system/config` 旧路径不重定向（内部站点无书签负担，直改直用）。
 - **web/system（仓库自带模块）不随本轮同步**：其路由为旧扁平结构（无「基础管理」分组）、
   宿主 fake 站恒 YAML 模式（config 页空态，R3/R4 无消费面）。R2-R5 单侧落 templates
   （新结构真源），与 20261216-0008 移植先例同口径；未来 web/system 升级 framework 分组时
   整体对位。
+- **upstream 反例登记**：oj changelog 称 GET 摘要回显 `config_path`，DSN 模式实机顶层键无此
+  字段（health 端点才有）——R4 数据源已改走 health。

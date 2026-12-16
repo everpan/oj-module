@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import type { RestoreSnapshot } from "./confirm-flows";
 
 import { InfoCircleOutlined } from "@ant-design/icons";
-import { buildSectionPatch, displayValue, fetchSystemConfig, flattenLeaves, recheckMismatch, recordConfigAudit, revertSystemConfig, rewriteSystemConfigDoc, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
+import { buildSectionPatch, displayValue, fetchSystemConfig, fetchSystemConfigPath, flattenLeaves, recheckMismatch, recordConfigAudit, revertSystemConfig, rewriteSystemConfigDoc, rollbackSystemConfig, stageSystemConfig, triggerSystemConfig, useUserStore } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Empty, Input, InputNumber, Menu, Spin, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -330,6 +330,8 @@ export default function ConfigView() {
 	const roles = useUserStore(s => s.roles);
 	const isSuper = roles.includes("superadmin");
 	const { state, loading } = useConfigLoad();
+	// R4 数据源：DSN 模式 GET 摘要无 config_path（真机复核）——走匿名 health 端点
+	const { data: configPath } = useQuery({ queryKey: ["system-config-path"], staleTime: 30_000, retry: false, queryFn: fetchSystemConfigPath });
 	const queryClient = useQueryClient();
 	const [current, setCurrent] = useState<string>();
 	const [query, setQuery] = useState("");
@@ -413,10 +415,12 @@ export default function ConfigView() {
 		setQuery("");
 		setOnlyModified(false);
 	}
-	// R3 添加键泛化（vars + db，docs/prd/20261216-1030 §R3）：空 string 进 edits（默认 string 输入，§8 数据表）
+	// R3 添加键泛化（vars + db，docs/prd/20261216-1030 §R3）。db 段键=数据库名、值须为合法
+	// DSN——默认 "" 会让新 worker 启动即崩（open db: unknown scheme）→ rollout 回滚
+	// （真机 E2E 实锤），故 db 默认给合法无害的 memory://，用户落库前改真 DSN。
 	const canAddKey = showSection === "vars" || showSection === "db";
 	function addKey(): void {
-		setEdit(showSection, newKey.trim(), "");
+		setEdit(showSection, newKey.trim(), showSection === "db" ? "memory://" : "");
 		setNewKey("");
 	}
 	// 裁定 A：逐段 buildSectionPatch（GET 段值 + edits 深合并，未触碰含 masked 原样回传），
@@ -778,12 +782,12 @@ export default function ConfigView() {
 					onClick={({ key }) => setCurrent(key)}
 				/>
 				<div className="min-w-0 flex-1 overflow-auto">
-					{/* R4（docs/prd/20261216-1030 §R4）：db 段只读 DSN 行——0.2.3 起 GET 摘要回显
-					    打码形态 config_path；旧版 oj 缺位显「—」 */}
+					{/* R4（docs/prd/20261216-1030 §R4）：db 段只读 DSN 行——GET 摘要无 config_path
+					    （真机复核），取匿名 health 端点；userinfo 型 DSN 由 oj 侧打码，缺位显「—」 */}
 					{showSection === "db" && (
 						<div className="mb-2 flex items-center gap-3 py-1" data-testid="config-db-dsn">
 							<span className="w-64 shrink-0 truncate font-mono text-xs">{t("system:config.dbDsnLabel")}</span>
-							<Input readOnly value={cfg.config_path ?? "—"} aria-label="config-dsn" className="min-w-0 flex-1 font-mono text-xs" />
+							<Input readOnly value={configPath ?? "—"} aria-label="config-dsn" className="min-w-0 flex-1 font-mono text-xs" />
 						</div>
 					)}
 					{leaves.length === 0 && filtered

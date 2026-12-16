@@ -33,6 +33,22 @@ export function fetchSystemConfig() {
 	return request.get("_system/config", { silentError: true }).json<OjEnvelope<SystemConfigData>>().then(env => env.data as SystemConfigData);
 }
 
+/**
+ * 配置表 DSN（--config 实参，20261216-1030 §R4）：真机实锤 DSN 模式 GET 摘要**无**
+ * config_path（changelog「GET 摘要回显」与实现不符）——匿名 health 端点才有。userinfo 型
+ * DSN 由 oj 侧 redact_dsn_shape 打码后回显；端点失败/缺位返回 null，页面显「—」。
+ */
+export async function fetchSystemConfigPath(): Promise<string | null> {
+	try {
+		// health 返回裸对象（非 OjEnvelope 信封，真机实锤）——顶层直取
+		const body = await request.get("_system/health", { silentError: true }).json<{ config_path?: string }>();
+		return body?.config_path ?? null;
+	}
+	catch {
+		return null;
+	}
+}
+
 // ---- 暂存（202 形变：专用 parseStagedEnvelope，禁用通用 data 解包——会把 staged 吞成 undefined） ----
 export function stageSystemConfig(patch: Record<string, unknown>) {
 	return request.put("_system/config?wait=0", { json: { patch } }).json<OjEnvelope<unknown>>().then(parseStagedEnvelope);
