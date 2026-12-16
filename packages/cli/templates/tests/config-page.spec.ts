@@ -58,10 +58,9 @@ describe("模板宿主配置管理页", () => {
 		// R4：db 段只读 DSN 行（GET 摘要无 config_path——真机复核，走匿名 health 端点）
 		expect(view).toContain("config-db-dsn");
 		expect(view).toContain("fetchSystemConfigPath");
-		// R6：platform 只读伪段（LOCAL_ONLY 快照展示，superadmin 有快照才入菜单）
-		expect(view).toContain("config-platform");
-		expect(view).toContain("platformSectionLabel");
-		expect(view).toContain("platformLocalOnlyHint");
+		// R6（转段模型裁定 2026-12-16）：platform 为常规表管理段——危险段门控（stage 输段名
+		// 确认）、编辑/暂存/reload 走既有全套；非 superadmin doc 内该段省略（oj 侧门禁）
+		expect(view).toMatch(/DANGER_SECTIONS = new Set\(\[[^\]]*"platform"[^\]]*\]\)/);
 		expect(patchSrc).toContain("trusted_paths");
 		// R5：composite 叶走 TextArea（多行 JSON），非法 JSON 不落 edits
 		expect(view).toContain("case \"composite\"");

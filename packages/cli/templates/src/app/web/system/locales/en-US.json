@@ -538,8 +538,6 @@
 		"compositeHint": "Object/array values are edited as JSON text (only valid JSON is applied)",
 		"jsonInvalid": "Invalid JSON — text not applied (last valid value will be staged)",
 		"dbDsnLabel": "Config DSN (--config)",
-		"platformSectionLabel": "platform (local)",
-		"platformLocalOnlyHint": "Local-only section (LOCAL_ONLY): read-only view of the platform privilege surface snapshotted from the local config.yaml at supervisor boot; table-config rewrites are rejected. Edit the local config.yaml and restart or trigger a reload to change it.",
 		"siteInfo": "Site Info",
 		"generation": "Generation",
 		"sha256": "sha256",
