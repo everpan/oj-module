@@ -26,6 +26,14 @@ export interface SystemConfigData {
 	// yaml 模式 = 裸相对文件名；DSN 模式 GET 摘要实测无此字段（0.2.3 真机复核）——
 	// DSN 形态走匿名 GET _system/health 的 config_path（userinfo 型 oj 侧已打码）
 	config_path?: string
+	// 本机 platform 段快照（LOCAL_ONLY 禁止入库/表改写；oj 起始版本见 api-manual 门禁表）：
+	// superadmin 专属只读展示，非 superadmin 字段省略，本机无段/旧版 oj 为 null/缺位
+	platform?: {
+		modules?: string[]
+		root?: string
+		trusted_paths?: string[]
+		exec?: Record<string, { allow?: string[], env?: string[] }>
+	} | null
 }
 
 const MASK = "******";

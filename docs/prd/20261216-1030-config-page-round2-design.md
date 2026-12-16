@@ -15,6 +15,7 @@
 | R3 | 配置管理中的 db 无法添加，需要增加添加键值 | add-key 从 vars 专属泛化为 vars+db；db 仅允许删「本次新增键」 |
 | R4 | db('--config') 也需要只读显示配置表 DSN | db 段顶部只读行：`config_path`（0.2.3 GET 摘要回显打码 DSN） |
 | R5 | serve 配置中 json 配置值用 textarea 表达多行 | `kind === "composite"` 叶改 Input.TextArea（pretty JSON），解析成功才落 edits |
+| R6 | 同样需要展示 platform 相关配置管理；增加 textarea 的宽度 | GET 摘要新增 superadmin 只读 `platform` 块（oj 侧 LOCAL_ONLY 快照）+ 页面只读伪段；compositeHint 移入编辑器底部一行（原行内常驻提示列挤压 textarea 宽度） |
 
 ## §1 关键事实（代码考古）
 
@@ -90,6 +91,14 @@ LeafRow 新增 `composite` 分支（全段通用，不止 serve——同一代�
   且 改为合法 JSON → 蓝框脏标识、暂存 patch 内为对象（非字符串）
   且 改为非法 JSON → 行内红字提示、不产生脏标识、暂存不含该键
   且 「还原」恢复基线后脏标识消失（深度比对生效）
+  且 提示文案收进编辑器底部一行，textarea 占满行宽（R6 用户反馈）
+
+场景: platform 只读伪段（R6，跨仓：oj-bin GET 摘要新增 superadmin 只读 platform 块）
+  假设 superadmin 登录且本机 config.yaml 含 platform 段（supervisor 启动期快照进 GET 摘要）
+  当 选中菜单底部「platform（本机）」
+  那么 只读面板逐字段展示 modules/root/trusted_paths/exec
+  且 面板顶部提示 LOCAL_ONLY 语义（表配置不可改写；改本机 config.yaml 后重启/热更）
+  且 无叶行/无添加键/不进暂存；非 superadmin 菜单无此项（字段省略，旧版 oj 为 null 同隐）
 ```
 
 ## §4 改动面与同步点

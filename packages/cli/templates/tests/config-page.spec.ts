@@ -45,23 +45,29 @@ describe("模板宿主配置管理页", () => {
 		expect(rolesConst).toContain("\"superadmin\"");
 	});
 
-	it("第二轮 R3/R4/R5：db 添加键泛化 + db 段只读 DSN 行 + composite JSON textarea（docs/prd/20261216-1030 §2）", () => {
+	it("第二轮 R3-R6：db 添加键泛化 + DSN 只读行 + composite textarea + platform 只读伪段（docs/prd/20261216-1030 §2）", () => {
 		const view = fs.readFileSync(path.join(SYSTEM_WEB, "pages", "config", "config-view.tsx"), "utf8");
+		// runtime 单源（isDirtyLeaf 深度比对 / platform 类型）
+		const patchSrc = fs.readFileSync(
+			path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../runtime/src/api/platform-config/patch.ts"),
+			"utf8",
+		);
 		// R3：add-key 不再 vars 专属——vars 与 db 两段都可添加；db 删键仅限新增键
 		expect(view).toMatch(/showSection === "vars" \|\| showSection === "db"/);
 		expect(view).toContain("config-add-key");
 		// R4：db 段只读 DSN 行（GET 摘要无 config_path——真机复核，走匿名 health 端点）
 		expect(view).toContain("config-db-dsn");
 		expect(view).toContain("fetchSystemConfigPath");
+		// R6：platform 只读伪段（LOCAL_ONLY 快照展示，superadmin 有快照才入菜单）
+		expect(view).toContain("config-platform");
+		expect(view).toContain("platformSectionLabel");
+		expect(view).toContain("platformLocalOnlyHint");
+		expect(patchSrc).toContain("trusted_paths");
 		// R5：composite 叶走 TextArea（多行 JSON），非法 JSON 不落 edits
 		expect(view).toContain("case \"composite\"");
 		expect(view).toContain("Input.TextArea");
 		expect(view).toContain("jsonInvalid");
 		// runtime isDirtyLeaf：composite 深度比对（JSON.parse 新对象不得恒判脏）
-		const patchSrc = fs.readFileSync(
-			path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../runtime/src/api/platform-config/patch.ts"),
-			"utf8",
-		);
 		expect(patchSrc).toMatch(/composite[\s\S]{0,200}JSON\.stringify/);
 	});
 

@@ -538,6 +538,8 @@
 		"compositeHint": "对象/数组以 JSON 文本编辑（合法 JSON 才落编辑）",
 		"jsonInvalid": "JSON 解析失败——当前文本未落编辑（暂存将使用最近一次合法值）",
 		"dbDsnLabel": "配置表 DSN（--config）",
+		"platformSectionLabel": "platform（本机）",
+		"platformLocalOnlyHint": "本机段（LOCAL_ONLY）：只读展示 supervisor 启动期自本机 config.yaml 快照的 platform 特权面，禁止经配置表改写；修改请编辑本机 config.yaml 后重启或触发热更。",
 		"siteInfo": "站点信息",
 		"generation": "代际",
 		"sha256": "sha256",

@@ -147,6 +147,8 @@ function CompositeEditor({ leaf, editable, edit, onEdit }: { leaf: FlatLeaf, edi
 				}}
 			/>
 			{invalid && <div className="mt-1 text-xs text-amber-500">{t("system:config.jsonInvalid")}</div>}
+			{/* 提示收进编辑器底部一行（第二轮用户反馈：行内常驻提示列挤压 textarea 宽度） */}
+			<div className="mt-1 text-xs text-gray-500 opacity-70">{t("system:config.compositeHint")}</div>
 		</div>
 	);
 }
@@ -238,7 +240,6 @@ function LeafRow({ leaf, section, query = "", editable, edit, onEdit, onRestore,
 				</Tooltip>
 			)}
 			{control}
-			{leaf.kind === "composite" && <span className="text-xs text-gray-500">{t("system:config.compositeHint")}</span>}
 			{dirty && !deleted && <Tag color="blue">{t("system:config.modified")}</Tag>}
 			{deleted && <Tag color="red">{t("system:config.deleted")}</Tag>}
 			{dirty && <Button size="small" type="text" onClick={onRestore}>{t("system:config.restore")}</Button>}
@@ -273,6 +274,31 @@ function SiteInfo({ data }: { data: SystemConfigData }) {
 			size="small"
 			items={[{ key: "site", label: t("system:config.siteInfo"), children: <Descriptions size="small" column={1} items={items} /> }]}
 		/>
+	);
+}
+
+// 本机 platform 段只读面板（R6，docs/prd/20261216-1030 §2）：LOCAL_ONLY——禁止入库/表
+// 改写（config_policy validate_writable_section 拒写），故仅只读展示 supervisor 启动期
+// 自本机 config.yaml 快照的 platform 段；修改须编辑本机 config.yaml 后重启/热更。
+function PlatformPanel({ platform }: { platform: NonNullable<SystemConfigData["platform"]> }) {
+	const { t } = useTranslation();
+	const items = [
+		{ key: "modules", label: "modules", children: (platform.modules ?? []).join(", ") || "—" },
+		{ key: "root", label: "root", children: platform.root ?? "—" },
+		{ key: "trustedPaths", label: "trusted_paths", children: (platform.trusted_paths ?? []).join(", ") || "—" },
+		...Object.entries(platform.exec ?? {}).map(([m, e]) => ({
+			key: `exec.${m}`,
+			label: `exec.${m}`,
+			children: (
+				<span className="font-mono text-xs">{`allow: ${(e.allow ?? []).join(" ; ") || "—"} ｜ env: ${(e.env ?? []).join(", ") || "—"}`}</span>
+			),
+		})),
+	];
+	return (
+		<div data-testid="config-platform">
+			<Alert className="mb-2" type="info" showIcon message={t("system:config.platformLocalOnlyHint")} />
+			<Descriptions size="small" column={1} items={items} />
+		</div>
 	);
 }
 
@@ -389,8 +415,10 @@ export default function ConfigView() {
 	const doc = state.data.doc;
 	const cfg = state.data;
 	const sections = Object.keys(doc);
+	// R6：本机 platform 段只读伪段（有快照才入菜单；doc 段集不含它）
+	const menuSections = cfg.platform ? [...sections, "platform"] : sections;
 	// 单段切换（§4 定稿）：current 失效（doc 变化/未选）时回落第一段
-	const active = current && sections.includes(current) ? current : sections[0];
+	const active = current && menuSections.includes(current) ? current : sections[0];
 	const dirtyMap = getDirtyPaths();
 	// §4 搜索态：左目录每段命中数徽标（编辑视图口径 = mergedLeaves，新增键可搜）
 	const counts = query.trim()
@@ -773,56 +801,72 @@ export default function ConfigView() {
 					mode="inline"
 					className="w-44 shrink-0"
 					selectedKeys={[showSection]}
-					items={sections.map((s) => {
-						const label = DANGER_SECTIONS.has(s) ? `⚠ ${s}` : s;
-						// 查询命中徽标 × 脏徽标并存合并为单徽标（T11 移交钉）：查询态显示命中数（含 0），非查询态显示脏数
+					items={menuSections.map((s) => {
+						const label = s === "platform"
+							? t("system:config.platformSectionLabel")
+							: DANGER_SECTIONS.has(s)
+								? `⚠ ${s}`
+								: s;
+						// 查询命中徽标 × 脏徽标并存合并为单徽标（T11 移交钉）：查询态显示命中数（含 0），非查询态显示脏数；
+						// platform 伪段无计数（只读、不参与搜索/暂存）
+						if (s === "platform")
+							return { key: s, label };
 						const n = counts ? counts[s] : sectionDirtyCount(s);
 						return { key: s, label: counts || n > 0 ? `${label} (${n})` : label };
 					})}
 					onClick={({ key }) => setCurrent(key)}
 				/>
 				<div className="min-w-0 flex-1 overflow-auto">
-					{/* R4（docs/prd/20261216-1030 §R4）：db 段只读 DSN 行——GET 摘要无 config_path
-					    （真机复核），取匿名 health 端点；userinfo 型 DSN 由 oj 侧打码，缺位显「—」 */}
-					{showSection === "db" && (
-						<div className="mb-2 flex items-center gap-3 py-1" data-testid="config-db-dsn">
-							<span className="w-64 shrink-0 truncate font-mono text-xs">{t("system:config.dbDsnLabel")}</span>
-							<Input readOnly value={configPath ?? "—"} aria-label="config-dsn" className="min-w-0 flex-1 font-mono text-xs" />
-						</div>
-					)}
-					{leaves.length === 0 && filtered
+					{/* R6：platform 只读伪段渲染分支（无叶/无暂存/无添加键） */}
+					{showSection === "platform" && cfg.platform
 						? (
-							<Empty className="mt-16" description={t("system:config.noMatch")}>
-								<Button onClick={clearFilters}>{t("system:config.clearSearch")}</Button>
-							</Empty>
+							<PlatformPanel platform={cfg.platform} />
 						)
-						: leaves.map((leaf, i) => (
-							<div key={leaf.path} ref={i === firstDirtyIdx ? scrollFirstDirty : undefined}>
-								<LeafRow
-									leaf={leaf}
-									section={showSection}
-									query={query}
-									editable={isSuper}
-									edit={sectionEdits[leaf.path]}
-									onEdit={v => setEdit(showSection, leaf.path, v)}
-									onRestore={() => restore(showSection, leaf.path)}
-									// R3：vars 全量可删；db 仅「本次新增键」可删（已有键删除不开，保守面）
-									onDelete={showSection === "vars" || (showSection === "db" && !(doc[showSection] as Record<string, unknown> | undefined)?.[leaf.path]) ? () => setEdit(showSection, leaf.path, null) : undefined}
-								/>
-							</div>
-						))}
-					{canAddKey && isSuper && (
-						<div className="mt-2 flex items-center gap-2" data-testid="config-add-key">
-							<Input
-								allowClear
-								className="w-64"
-								placeholder={t("system:config.newKeyPlaceholder")}
-								value={newKey}
-								onChange={e => setNewKey(e.target.value)}
-							/>
-							<Button disabled={!newKey.trim()} onClick={addKey}>{t("system:config.addKey")}</Button>
-						</div>
-					)}
+						: (
+							<>
+								{/* R4（docs/prd/20261216-1030 §R4）：db 段只读 DSN 行——GET 摘要无 config_path
+						    （真机复核），取匿名 health 端点；userinfo 型 DSN 由 oj 侧打码，缺位显「—」 */}
+								{showSection === "db" && (
+									<div className="mb-2 flex items-center gap-3 py-1" data-testid="config-db-dsn">
+										<span className="w-64 shrink-0 truncate font-mono text-xs">{t("system:config.dbDsnLabel")}</span>
+										<Input readOnly value={configPath ?? "—"} aria-label="config-dsn" className="min-w-0 flex-1 font-mono text-xs" />
+									</div>
+								)}
+								{leaves.length === 0 && filtered
+									? (
+										<Empty className="mt-16" description={t("system:config.noMatch")}>
+											<Button onClick={clearFilters}>{t("system:config.clearSearch")}</Button>
+										</Empty>
+									)
+									: leaves.map((leaf, i) => (
+										<div key={leaf.path} ref={i === firstDirtyIdx ? scrollFirstDirty : undefined}>
+											<LeafRow
+												leaf={leaf}
+												section={showSection}
+												query={query}
+												editable={isSuper}
+												edit={sectionEdits[leaf.path]}
+												onEdit={v => setEdit(showSection, leaf.path, v)}
+												onRestore={() => restore(showSection, leaf.path)}
+												// R3：vars 全量可删；db 仅「本次新增键」可删（已有键删除不开，保守面）
+												onDelete={showSection === "vars" || (showSection === "db" && !(doc[showSection] as Record<string, unknown> | undefined)?.[leaf.path]) ? () => setEdit(showSection, leaf.path, null) : undefined}
+											/>
+										</div>
+									))}
+								{canAddKey && isSuper && (
+									<div className="mt-2 flex items-center gap-2" data-testid="config-add-key">
+										<Input
+											allowClear
+											className="w-64"
+											placeholder={t("system:config.newKeyPlaceholder")}
+											value={newKey}
+											onChange={e => setNewKey(e.target.value)}
+										/>
+										<Button disabled={!newKey.trim()} onClick={addKey}>{t("system:config.addKey")}</Button>
+									</div>
+								)}
+							</>
+						)}
 				</div>
 			</div>
 			{/* 动作条插槽：只读层不渲染（§3 只读门）；确认矩阵五流 T12 接线，收敛轮询/409 T13 接线 */}
