@@ -656,8 +656,8 @@
 		"docTenantSharedAllow": "共享表白名单（JSON 数组）：schema 里 tenant: false 的表须在此再列一次（双声明）才豁免租户守卫；只放全局映射/凭证/框架目录表。",
 		"docTenantRequireSignedClaim": "租户强绑定（签名申明校验）：开启后弱绑定链路被拒，须配合签名申明签发。",
 		"addSectionButton": "＋ 添加段",
-		"docBlobDriver": "存储驱动：local | s3。平铺单后端形态（与 backends 二选一，并存且平铺非默认会歧义报错）。",
-		"docBlobRoot": "local 驱动专用：存储根目录（相对 config 目录绝对化，需写权限）。",
-		"docBlobBackends": "命名多后端（JSON 对象：后端名 → {driver/root/endpoint/bucket/region/access_key/secret_key/path_style}），与 db/redis 的命名模式同构；MinIO 等 path_style 需 true。"
+		"docBlobDriver": "存储驱动：local | s3。平铺单后端形态的驱动键——推荐改用 backends 命名多后端（每个后端自包含，切换驱动只改本后端对象）；平铺与 backends 并存且平铺非默认会歧义报错。",
+		"docBlobRoot": "平铺 local 驱动专用：存储根目录（相对 config 目录绝对化，需写权限）。backends 形态下该键在各后端对象内。",
+		"docBlobBackends": "命名多后端（推荐形态，JSON 对象：后端名 → {driver/root/endpoint/bucket/region/access_key/secret_key/path_style} 自包含对象），与 db/redis 的命名模式同构；切换驱动整对象一起改；MinIO 等 path_style 需 true。"
 	}
 }

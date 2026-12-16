@@ -52,7 +52,10 @@ export const CONFIG_KEY_DOCS: Record<string, string> = {
 export const ADDABLE_SECTIONS: Record<string, unknown> = {
 	redis: { default: "redis://127.0.0.1:6379/1" },
 	es: { endpoint: "http://127.0.0.1:9200" },
-	blob: { driver: "local", root: "uploads" },
+	// blob 用命名 backends 自包含形态（平铺换 driver 需跨键联动易漏配成无效配置）：
+	// 切 local→s3 只改 default 后端对象（driver/endpoint/bucket/region/access_key/
+	// secret_key/path_style 一起改）；平铺与 backends 并存且平铺非默认 = 歧义报错。
+	blob: { backends: { default: { driver: "local", root: "uploads" } } },
 	smtp: { workers: 4, queue_capacity: 256 },
 	kafkas: { default: { brokers: ["127.0.0.1:9092"], group: "default" } },
 	rabbits: { default: { url: "amqp://guest:guest@127.0.0.1:5672" } },

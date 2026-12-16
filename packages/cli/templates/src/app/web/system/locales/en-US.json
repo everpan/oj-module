@@ -656,8 +656,8 @@
 		"docTenantSharedAllow": "Shared-table allowlist (JSON array): tables marked tenant: false in schema must also be listed here (double declaration) to skip the tenant guard; keep it to global mappings/credentials/framework catalogs.",
 		"docTenantRequireSignedClaim": "Strict tenant binding (signed-claim verification): weak-bound links are rejected; pair with signed-claim issuance.",
 		"addSectionButton": "+ Add section",
-		"docBlobDriver": "Storage driver: local | s3. Flat single-backend form (mutually exclusive with backends — both present with a non-default flat form is an ambiguity error).",
-		"docBlobRoot": "local driver only: storage root directory (resolved relative to the config dir; needs write permission).",
-		"docBlobBackends": "Named multi-backends (JSON object: name → {driver/root/endpoint/bucket/region/access_key/secret_key/path_style}), same named pattern as db/redis; MinIO-style access needs path_style: true."
+		"docBlobDriver": "Storage driver: local | s3. Flat single-backend form's driver key — prefer the named backends form (each backend self-contained; switching drivers only edits that backend object). Flat + backends with a non-default flat form is an ambiguity error.",
+		"docBlobRoot": "Flat local driver only: storage root directory (resolved relative to the config dir; needs write permission). In the backends form this key lives inside each backend object.",
+		"docBlobBackends": "Named multi-backends (recommended form; JSON object: name → self-contained {driver/root/endpoint/bucket/region/access_key/secret_key/path_style}), same named pattern as db/redis; switch drivers by editing the whole backend object; MinIO-style access needs path_style: true."
 	}
 }
