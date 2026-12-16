@@ -150,6 +150,24 @@ describe("反常识行为修正（20261023-0937）", () => {
 		const r = unknownCommandResult("nope", "zh-CN", false);
 		expect(r.text).toBe(usageText("zh-CN"));
 		expect(r.code).toBe(2);
+		expect(r.toStderr).toBe(false);
+	});
+
+	it("unknownCommandResult：已移除的 upgrade 给迁移指引而非一屏帮助（双语，exit 2，走 stderr）", async () => {
+		const { unknownCommandResult } = await import("../cli");
+		const { usageText } = await import("../usage");
+		for (const [lang, musts] of [
+			["zh-CN", ["已移除", "ojm deploy", "ojm deploy update", "ojm update"]],
+			["en-US", ["has been removed", "ojm deploy", "ojm deploy update", "ojm update"]],
+		] as const) {
+			const r = unknownCommandResult("upgrade", lang, false);
+			expect(r.code).toBe(2);
+			expect(r.toStderr).toBe(true);
+			expect(r.text).not.toBe(usageText(lang));
+			for (const m of musts)
+				expect(r.text).toContain(m);
+			expect(r.summary).toBe(r.text);
+		}
 	});
 
 	it("localizeCacError：未知选项本地化（双语）+ 指引", async () => {

@@ -383,7 +383,7 @@ async function runUpdateDeployment(ctx: Ctx, projectRoot: string, opts: DeployOp
 	log(`bin/（oj 二进制）：本地 ${localOj ?? "未安装"} → 将由新 CLI ojm vendor 覆盖升级（@oj-bin/oj latest）`);
 	const drift = collectDefaultModuleDrift(projectRoot, path.join(stage.dir, "templates"));
 	if (drift)
-		log(`保护根相对新版本模板漂移预览：${fmtDrift(drift)}（有漂移时 ojm build 会被门禁拦下；请先 ojm update --yes 同步内置模块源码，同步后无需再跑 deploy update）`);
+		log(`保护根相对新版本模板漂移预览：${fmtDrift(drift)}（有漂移时 ojm build 会被门禁拦下；下一步直接跑：ojm update --to ${target} --yes —— 会备份并覆盖内置模块的本地修改，同步后无需再跑 deploy update）`);
 	const tplConfig = path.join(stage.dir, "templates", "config.yaml");
 	const projConfig = path.join(projectRoot, "config.yaml");
 	if (fs.existsSync(tplConfig) && fs.existsSync(projConfig)) {

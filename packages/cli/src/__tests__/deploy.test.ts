@@ -142,7 +142,7 @@ describe("功能: deploy update 升级评估（只读）", () => {
 		expect(out).toContain("vendor");
 		expect(out).toContain("modified");
 		expect(out).toContain("src/app/api/x.ts");
-		expect(out).toContain("ojm update --yes");
+		expect(out).toContain("ojm update --to 0.2.98 --yes");
 		expect(out).toContain("不做源码同步");
 		expect(out).toContain("new_key");
 		expect(out).toContain("--yes");

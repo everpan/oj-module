@@ -28,18 +28,38 @@ export function rewriteHelpArgv(argv: string[]): string[] {
 }
 
 /**
+ * 已移除命令的迁移提示：旧命令名 → 新口径（zh/en）。
+ *
+ * 不再注册为 cac 命令（不恢复旧语义，D1 保持），只在未知命令兜底里识别，避免
+ * `ojm upgrade` 落得「打一屏帮助 + exit 2」却不说去哪——上游实测反馈这正是
+ * 把人带偏的地方。exit 仍为用法错误（2），只是 text/summary 换成可行动的迁移指引。
+ */
+const REMOVED_COMMAND_HINTS: Record<string, { zh: string, en: string }> = {
+	upgrade: {
+		zh: "ojm upgrade 已移除：空目录首装用 ojm deploy，只升站点编译产物用 ojm deploy update，更新脚手架源码用 ojm update（原 ojm upgrade 的产物面语义已并入 ojm deploy update）。运行 ojm --help 查看全部命令。",
+		en: "ojm upgrade has been removed: use ojm deploy for a fresh install, ojm deploy update to upgrade only the site's compiled artifacts, and ojm update to refresh scaffold source (the old ojm upgrade artifact semantics now live in ojm deploy update). Run ojm --help for the full command list.",
+	},
+};
+
+/**
  * 未知命令兜底结果（index.ts 打印 + 退出用）。
  * help 形态（ojm nope --help / ojm help nope）：报「未知命令」exit 2——拼错属于**用法错误**，
  * 与业务失败（1）分开，CI 才不会把「脚本写错」当成「发版被拒」。
+ * 已移除命令（如 upgrade）额外给迁移指引，不再只甩一屏帮助。
  * `summary` 是给机器通道的一句话（`--json` 信封的 message），`text` 是给人看的（可能是一屏帮助）。
  */
-export function unknownCommandResult(cmd: string, lang: Lang, helpRequested: boolean): { text: string, code: number, summary: string } {
+export function unknownCommandResult(cmd: string, lang: Lang, helpRequested: boolean): { text: string, code: number, summary: string, toStderr: boolean } {
+	const removed = REMOVED_COMMAND_HINTS[cmd];
+	if (removed) {
+		const text = lang === "zh-CN" ? `[ojm] ${removed.zh}` : `[ojm] ${removed.en}`;
+		return { text, code: EXIT_USAGE, summary: text, toStderr: true };
+	}
 	const summary = lang === "zh-CN"
 		? `[ojm] 未知命令：${cmd}（ojm --help 查看全部命令）`
 		: `[ojm] Unknown command: ${cmd} (run ojm --help for the full command list)`;
 	if (helpRequested)
-		return { text: summary, code: EXIT_USAGE, summary };
-	return { text: usageText(lang), code: EXIT_USAGE, summary };
+		return { text: summary, code: EXIT_USAGE, summary, toStderr: true };
+	return { text: usageText(lang), code: EXIT_USAGE, summary, toStderr: false };
 }
 
 /**
@@ -53,7 +73,7 @@ export function reportUnknownCommand(cmd: string, lang: Lang, helpRequested: boo
 		console.error(r.text);
 		console.log(JSON.stringify(failEnvelope(cmd, "usage_error", r.summary)));
 	}
-	else if (helpRequested) {
+	else if (r.toStderr) {
 		console.error(r.text);
 	}
 	else {
