@@ -643,6 +643,7 @@ function copyIfAbsent(src: string, dest: string, report: InitReport): void {
 const SCAFFOLD_GITIGNORE = `node_modules/
 bin/
 .ojm-tmp-*
+.ojm-dev-config.sqlite
 # ojm upgrade 的备份目录（升级前 tracked 文件快照，供回滚；绝不入仓）
 .ojm-upgrade/
 # ojm preview 的派生 config（临时产物，进程退出即删；见 preview-config.ts）
