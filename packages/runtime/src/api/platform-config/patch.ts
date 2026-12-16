@@ -23,8 +23,8 @@ export interface SystemConfigData {
 	dsn_mode: boolean
 	// 0.1.87 必有；0.2.2 DSN 模式实测缺位
 	loaded_at?: number
-	// yaml 模式 = 裸相对文件名；DSN 模式 0.2.3 起 GET 摘要亦回显（构造期过
-	// redact_dsn_shape 打码 scheme://user:******@host/…）——旧版 oj 缺位，消费方按缺位处理
+	// yaml 模式 = 裸相对文件名；DSN 模式 GET 摘要实测无此字段（0.2.3 真机复核）——
+	// DSN 形态走匿名 GET _system/health 的 config_path（userinfo 型 oj 侧已打码）
 	config_path?: string
 }
 
