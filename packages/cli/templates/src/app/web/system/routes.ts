@@ -114,14 +114,15 @@ export const routes: AppRouteRecordRaw[] = [
 						Component: Bot,
 						handle: { title: "system:menu.bot", roles: SYSTEM_ROLES },
 					},
+					{
+						// 平台配置管理（20261216-0008 真机缺陷回填：模板此前漏声明本路由，任何角色
+						// 都看不到菜单；第二轮 R2 下沉基础管理成为子菜单——
+						// docs/prd/20261216-1030 §R2；admin/superadmin 双角色可见）
+						path: "/system/framework/config",
+						Component: Config,
+						handle: { title: "system:menu.config", roles: SYSTEM_ROLES },
+					},
 				],
-			},
-			{
-				// 平台配置管理（20261216-0008 真机缺陷回填：模板此前漏声明本路由，任何角色
-				// 都看不到菜单；与仓库 web/system 同构移植，admin/superadmin 双角色可见）
-				path: "/system/config",
-				Component: Config,
-				handle: { title: "system:menu.config", roles: SYSTEM_ROLES },
 			},
 		],
 	},

@@ -31,16 +31,38 @@ function leafKeys(obj: Record<string, unknown>, prefix = ""): string[] {
 }
 
 describe("模板宿主配置管理页", () => {
-	it("routes.ts 声明 /system/config 子路由（title=system:menu.config、roles=SYSTEM_ROLES、lazy 指向 pages/config）", () => {
+	it("routes.ts 声明 /system/framework/config 子路由（title=system:menu.config、roles=SYSTEM_ROLES、lazy 指向 pages/config；第二轮 R2 下沉基础管理）", () => {
 		const routes = fs.readFileSync(path.join(SYSTEM_WEB, "routes.ts"), "utf8");
-		expect(routes).toContain("path: \"/system/config\"");
+		expect(routes).toContain("path: \"/system/framework/config\"");
+		// 旧二级路径必须消失（下沉后不保留别名路由）
+		expect(routes).not.toContain("path: \"/system/config\"");
 		expect(routes).toContain("title: \"system:menu.config\"");
 		expect(routes).toContain("lazy(() => import(\"./pages/config\"))");
 		// roles 挂 SYSTEM_ROLES 常量（与 /system 根同门禁），常量值必须含 admin 与 superadmin
-		expect(routes).toMatch(/path: "\/system\/config"[\s\S]{0,200}roles: SYSTEM_ROLES/);
+		expect(routes).toMatch(/path: "\/system\/framework\/config"[\s\S]{0,200}roles: SYSTEM_ROLES/);
 		const rolesConst = routes.match(/const SYSTEM_ROLES = (\[[^\]]*\])/)?.[1] ?? "";
 		expect(rolesConst).toContain("\"admin\"");
 		expect(rolesConst).toContain("\"superadmin\"");
+	});
+
+	it("第二轮 R3/R4/R5：db 添加键泛化 + db 段只读 DSN 行 + composite JSON textarea（docs/prd/20261216-1030 §2）", () => {
+		const view = fs.readFileSync(path.join(SYSTEM_WEB, "pages", "config", "config-view.tsx"), "utf8");
+		// R3：add-key 不再 vars 专属——vars 与 db 两段都可添加；db 删键仅限新增键
+		expect(view).toMatch(/showSection === "vars" \|\| showSection === "db"/);
+		expect(view).toContain("config-add-key");
+		// R4：db 段只读 DSN 行（0.2.3 GET 摘要 config_path 回显打码 DSN）
+		expect(view).toContain("config-db-dsn");
+		expect(view).toContain("config_path");
+		// R5：composite 叶走 TextArea（多行 JSON），非法 JSON 不落 edits
+		expect(view).toContain("case \"composite\"");
+		expect(view).toContain("Input.TextArea");
+		expect(view).toContain("jsonInvalid");
+		// runtime isDirtyLeaf：composite 深度比对（JSON.parse 新对象不得恒判脏）
+		const patchSrc = fs.readFileSync(
+			path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../runtime/src/api/platform-config/patch.ts"),
+			"utf8",
+		);
+		expect(patchSrc).toMatch(/composite[\s\S]{0,200}JSON\.stringify/);
 	});
 
 	it("pages/config 八文件齐备且 import 全部来自 @oj-module/runtime（无 #src 内部别名泄漏）", () => {

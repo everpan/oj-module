@@ -23,7 +23,8 @@ export interface SystemConfigData {
 	dsn_mode: boolean
 	// 0.1.87 必有；0.2.2 DSN 模式实测缺位
 	loaded_at?: number
-	// yaml 模式才有（裸相对文件名）；DSN 模式实测无此字段——消费方按缺位处理
+	// yaml 模式 = 裸相对文件名；DSN 模式 0.2.3 起 GET 摘要亦回显（构造期过
+	// redact_dsn_shape 打码 scheme://user:******@host/…）——旧版 oj 缺位，消费方按缺位处理
 	config_path?: string
 }
 
@@ -106,6 +107,10 @@ export function isDirtyLeaf(leaf: FlatLeaf, edited: unknown): boolean {
 	// 类型感知：布尔段值经控件回读可能是字符串形态（"true"/"false"），归一后再比
 	if (leaf.kind === "boolean" && (edited === "true" || edited === "false"))
 		return leaf.value !== (edited === "true");
+	// composite（第二轮 R5）：编辑态是 JSON.parse 产物（新对象引用恒不等）→ 深度比对，
+	// 否则 textarea 一挂编辑态就恒判脏、还原永不生效
+	if (leaf.kind === "composite")
+		return JSON.stringify(leaf.value) !== JSON.stringify(edited);
 	return leaf.value !== edited;
 }
 

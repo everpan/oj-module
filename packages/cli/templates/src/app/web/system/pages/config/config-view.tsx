@@ -107,6 +107,50 @@ function useConfigLoad(): { state: LoadState | null, loading: boolean } {
 	return { state: data ?? null, loading: isLoading };
 }
 
+// R5（docs/prd/20261216-1030 §R5）：composite 叶 = 多行 JSON textarea。
+// 本地文本态 + 提交式解析：合法 JSON 才落 edits（存解析后对象，buildSectionPatch 深合并
+// 语义不变）；非法文本不落编辑、行内提示（暂存用最近合法值）；edit 变化（还原 / 改回
+// 基线自动撤 edit / 合法提交）统一重置文本为当前值 pretty 形态。
+function CompositeEditor({ leaf, editable, edit, onEdit }: { leaf: FlatLeaf, editable: boolean, edit?: unknown, onEdit: (value: unknown) => void }) {
+	const { t } = useTranslation();
+	const baseline = edit !== undefined ? edit : leaf.value;
+	const [text, setText] = useState(() => JSON.stringify(baseline, null, 2));
+	const [invalid, setInvalid] = useState(false);
+	const prevBaseRef = useRef(baseline);
+	useEffect(() => {
+		if (prevBaseRef.current !== baseline) {
+			prevBaseRef.current = baseline;
+			setText(JSON.stringify(baseline, null, 2));
+			setInvalid(false);
+		}
+	}, [baseline]);
+	return (
+		<div className="min-w-0 flex-1">
+			<Input.TextArea
+				disabled={!editable}
+				value={text}
+				className="font-mono text-xs"
+				autoSize={{ minRows: 2, maxRows: 16 }}
+				aria-label={leaf.path}
+				status={invalid ? "error" : undefined}
+				onChange={(e) => {
+					const raw = e.target.value;
+					setText(raw);
+					try {
+						const parsed = JSON.parse(raw) as unknown;
+						setInvalid(false);
+						onEdit(parsed);
+					}
+					catch {
+						setInvalid(true);
+					}
+				}}
+			/>
+			{invalid && <div className="mt-1 text-xs text-amber-500">{t("system:config.jsonInvalid")}</div>}
+		</div>
+	);
+}
+
 interface LeafRowProps {
 	leaf: FlatLeaf
 	section: string
@@ -165,6 +209,10 @@ function LeafRow({ leaf, section, query = "", editable, edit, onEdit, onRestore,
 					onChange={e => onEdit(e.target.value)}
 				/>
 			);
+			break;
+		case "composite":
+			// R5：对象/数组叶 = 多行 JSON textarea（合法 JSON 才落 edits，见 CompositeEditor）
+			control = <CompositeEditor leaf={leaf} editable={editable} edit={edit} onEdit={onEdit} />;
 			break;
 		default:
 			// string / credential（DSN 打码展示、整值替换无打码回填）统一走 displayValue
@@ -365,9 +413,10 @@ export default function ConfigView() {
 		setQuery("");
 		setOnlyModified(false);
 	}
-	// vars 添加键：空 string 进 edits（默认 string 输入，§8 数据表）
-	function addVarKey(): void {
-		setEdit("vars", newKey.trim(), "");
+	// R3 添加键泛化（vars + db，docs/prd/20261216-1030 §R3）：空 string 进 edits（默认 string 输入，§8 数据表）
+	const canAddKey = showSection === "vars" || showSection === "db";
+	function addKey(): void {
+		setEdit(showSection, newKey.trim(), "");
 		setNewKey("");
 	}
 	// 裁定 A：逐段 buildSectionPatch（GET 段值 + edits 深合并，未触碰含 masked 原样回传），
@@ -729,6 +778,14 @@ export default function ConfigView() {
 					onClick={({ key }) => setCurrent(key)}
 				/>
 				<div className="min-w-0 flex-1 overflow-auto">
+					{/* R4（docs/prd/20261216-1030 §R4）：db 段只读 DSN 行——0.2.3 起 GET 摘要回显
+					    打码形态 config_path；旧版 oj 缺位显「—」 */}
+					{showSection === "db" && (
+						<div className="mb-2 flex items-center gap-3 py-1" data-testid="config-db-dsn">
+							<span className="w-64 shrink-0 truncate font-mono text-xs">{t("system:config.dbDsnLabel")}</span>
+							<Input readOnly value={cfg.config_path ?? "—"} aria-label="config-dsn" className="min-w-0 flex-1 font-mono text-xs" />
+						</div>
+					)}
 					{leaves.length === 0 && filtered
 						? (
 							<Empty className="mt-16" description={t("system:config.noMatch")}>
@@ -745,11 +802,12 @@ export default function ConfigView() {
 									edit={sectionEdits[leaf.path]}
 									onEdit={v => setEdit(showSection, leaf.path, v)}
 									onRestore={() => restore(showSection, leaf.path)}
-									onDelete={showSection === "vars" ? () => setEdit(showSection, leaf.path, null) : undefined}
+									// R3：vars 全量可删；db 仅「本次新增键」可删（已有键删除不开，保守面）
+									onDelete={showSection === "vars" || (showSection === "db" && !(doc[showSection] as Record<string, unknown> | undefined)?.[leaf.path]) ? () => setEdit(showSection, leaf.path, null) : undefined}
 								/>
 							</div>
 						))}
-					{showSection === "vars" && isSuper && (
+					{canAddKey && isSuper && (
 						<div className="mt-2 flex items-center gap-2" data-testid="config-add-key">
 							<Input
 								allowClear
@@ -758,7 +816,7 @@ export default function ConfigView() {
 								value={newKey}
 								onChange={e => setNewKey(e.target.value)}
 							/>
-							<Button disabled={!newKey.trim()} onClick={addVarKey}>{t("system:config.addKey")}</Button>
+							<Button disabled={!newKey.trim()} onClick={addKey}>{t("system:config.addKey")}</Button>
 						</div>
 					)}
 				</div>
