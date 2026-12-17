@@ -44,7 +44,11 @@ export default function KeepAliveLayer() {
 	useEffect(() => {
 		const cacheNodes = aliveRef.current?.getCacheNodes?.();
 		cacheNodes?.forEach((node) => {
-			if (!openTabs.has(node.cacheKey)) {
+			// cacheKey 是 pathname + search，而 openTabs 以 pathname 为键；带 query 的页签
+			// （如 /office/docs?docId=…）须按 pathname 判归属，否则 setTableTitle/addTab
+			// 更新 openTabs 时会把当前激活的缓存节点误删成白屏。
+			const tabPath = node.cacheKey.replace(/[?#].*$/, "");
+			if (!openTabs.has(tabPath)) {
 				aliveRef.current?.destroy(node.cacheKey);
 			}
 		});
