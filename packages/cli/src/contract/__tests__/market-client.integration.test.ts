@@ -36,7 +36,7 @@ vi.mock("@oj-module/runtime", async () => {
 interface Call {
 	method: string
 	url: string
-	opts?: { searchParams?: Record<string, string | number | boolean>, json?: unknown }
+	opts?: { searchParams?: Record<string, string | number | boolean>, json?: unknown, timeout?: number | false, retry?: number }
 }
 
 function mockRequest(responder: (c: Call) => { status?: number, data?: unknown }) {
@@ -113,6 +113,9 @@ describe("httpMarketClient · 统一委托生成 client 集成回归", () => {
 		const r = await httpMarketClient.install({ name: "alpha", version: "2.0", source: "file" });
 		expect(mock.calls[0]).toMatchObject({ method: "post", url: "oj-market/install" });
 		expect(mock.calls[0].opts?.json).toEqual({ name: "alpha", version: "2.0", source: "file" });
+		// 长耗时写面：关超时 + 禁重试（否则 34MB 大包 ~12s 撞默认 10s 超时，请求先断而服务端已装完）
+		expect(mock.calls[0].opts?.timeout).toBe(false);
+		expect(mock.calls[0].opts?.retry).toBe(0);
 		expect(r).toEqual({ task_id: "t-1" });
 	});
 
@@ -165,6 +168,9 @@ describe("httpMarketClient · 统一委托生成 client 集成回归", () => {
 		bindMock(mock);
 		const r = await httpMarketClient.uninstall("a");
 		expect(mock.calls[0]).toMatchObject({ method: "post", url: "oj-market/uninstall" });
+		// 卸载同属长耗时写面（删表/清目录同步走完）：关超时 + 禁重试
+		expect(mock.calls[0].opts?.timeout).toBe(false);
+		expect(mock.calls[0].opts?.retry).toBe(0);
 		expect(mock.calls[0].opts?.json).toEqual({ name: "a" });
 		expect(r).toEqual({ ok: true, message: "removed" });
 	});

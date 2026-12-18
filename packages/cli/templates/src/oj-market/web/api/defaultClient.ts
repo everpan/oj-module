@@ -28,7 +28,6 @@ import {
 	ojMarketEnablePost,
 	ojMarketHistoryDelete,
 	ojMarketHistoryGet,
-	ojMarketInstallPost,
 	ojMarketMcpCatalogGet,
 	ojMarketMetaGet,
 	ojMarketReleasesGet,
@@ -37,7 +36,6 @@ import {
 	ojMarketTrustPost,
 	ojMarketTrustReviewGet,
 	ojMarketUninstallImpactGet,
-	ojMarketUninstallPost,
 } from "../__client";
 
 // 绑定运行时 request 到生成 client 的模块级单槽（生成 client 是静态单例，必须由某处
@@ -63,6 +61,17 @@ interface HttpPostLike {
 	) => Promise<{ json: <R = T>() => Promise<R> }>
 }
 
+/**
+ * ky 形态 JSON post 子集（长耗时写面直连 request：install/uninstall 同步走完全程，
+ *  默认 10s 超时不够——timeout:false 关超时 + retry:0 禁重试；生成 client 不暴露这两项）
+ */
+interface HttpJsonPostLike {
+	post: (
+		url: string,
+		opts?: { json?: unknown, timeout?: number | false, retry?: number },
+	) => Promise<{ json: <R = unknown>() => Promise<R> }>
+}
+
 /** 与运行时/生成客户端一致的响应信封（DIP：服务端统一 {code,msg,data} 包裹） */
 interface OjEnvelope<T> {
 	code: number
@@ -81,6 +90,21 @@ const MARKET = "oj-market";
  */
 function isUnconfigured(e: unknown): boolean {
 	return (e as { response?: { status?: number } } | null)?.response?.status === 503;
+}
+
+/**
+ * 长耗时写面（install/uninstall）：直连 request 关超时 + 禁重试。
+ * install 同步执行全流程（下载 + 校验 + 解压 + 迁移 + 部署 + 冒烟）：小包 5~10s、
+ * 大包（office 34MB）实测 12s+，超过运行时默认 10s 超时 → 请求在客户端先断，
+ * 服务端却已装完（任务 id 没到手）；重试还会叠加互斥 busy。
+ */
+async function postLongEnvelope<T>(endpoint: string, body: unknown, fallbackMsg: string): Promise<T> {
+	const r = await (request as unknown as HttpJsonPostLike)
+		.post(`${MARKET}/${endpoint}`, { json: body, timeout: false, retry: 0 });
+	const env = await r.json() as OjEnvelope<T>;
+	if ((typeof env.code === "number" && env.code !== 0) || env.data == null)
+		throw new Error(typeof env.msg === "string" && env.msg !== "" ? env.msg : fallbackMsg);
+	return env.data;
 }
 
 export const httpMarketClient: MarketClient = {
@@ -109,12 +133,12 @@ export const httpMarketClient: MarketClient = {
 		}
 	},
 	async install(input: InstallInput) {
-		const data = await ojMarketInstallPost({
+		const data = await postLongEnvelope<{ task_id: string }>("install", {
 			name: input.name,
 			version: input.version ?? null,
 			source: input.source ?? "cdn",
-		});
-		return data as { task_id: string };
+		}, "安装失败（响应信封异常）");
+		return data;
 	},
 	async task(id: string) {
 		// 生成 Data 为空 schema（仅 DEV catchall 校验），经 unknown 桥接领域类型；
@@ -167,8 +191,7 @@ export const httpMarketClient: MarketClient = {
 		return (await ojMarketUninstallImpactGet({ name })) as unknown as UninstallImpact;
 	},
 	async uninstall(name: string) {
-		const data = await ojMarketUninstallPost({ name });
-		return data as { ok: boolean, message: string };
+		return postLongEnvelope<{ ok: boolean, message: string }>("uninstall", { name }, "卸载失败（响应信封异常）");
 	},
 	async mcpCatalog() {
 		// 生成 client 已解包信封 + DEV 校验；此处仅对齐领域类型。

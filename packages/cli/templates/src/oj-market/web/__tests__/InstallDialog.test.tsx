@@ -132,6 +132,16 @@ describe("installDialog 安装进度（BDD）", () => {
 		await waitFor(() => expect(client.calls.filter(c => c.startsWith("install:")).length).toBe(2));
 	});
 
+	it("given 安装请求本身失败（超时/403，任务 id 未到手）When 打开 Then 展示错误且不拿 __error__ 当任务轮询", async () => {
+		const client = new InMemoryMarketClient({ installError: new Error("Request timed out: POST /api/oj-market/install") });
+		renderWithProviders(<InstallDialog row={row} open onClose={() => {}} />, client);
+		await waitFor(() => expect(screen.getByText("Request timed out: POST /api/oj-market/install")).toBeTruthy(), { timeout: 5000 });
+		// 不得把异常包装成 __error__… 任务 id 去查 task（那会渲染「任务不存在或已过期」误导文案）
+		expect(client.calls.filter(c => c.startsWith("task:")).length).toBe(0);
+		expect(screen.queryByText(/任务不存在或已过期/)).toBeNull();
+		expect(screen.getByText("关闭")).toBeTruthy();
+	});
+
 	it("given 终态 When 父级每次渲染都换 onDone 身份 Then 只通告一次（防 onDone→重渲染→onDone 死循环）", async () => {
 		const done: TaskRecord = {
 			id: "t1",

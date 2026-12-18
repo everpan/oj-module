@@ -12,6 +12,8 @@ export interface FakeState {
 	enableResult?: { ok: boolean, message: string }
 	uninstallResult?: { ok: boolean, message: string }
 	installResult?: { task_id: string }
+	/** 安装请求本身失败（超时/403 等，任务 id 未到手） */
+	installError?: Error
 	trustResult?: { result: string, key_id: string, fingerprint: string }
 	/** 信任审核区数据源（发布管理页「信任审核」列表） */
 	trustReviewRows?: TrustReviewItem[]
@@ -58,6 +60,8 @@ export class InMemoryMarketClient implements MarketClient {
 
 	async install(input: InstallInput) {
 		this.calls.push(`install:${input.name}@${input.version ?? "latest"}`);
+		if (this.state.installError)
+			throw this.state.installError;
 		return this.state.installResult ?? { task_id: "t1" };
 	}
 

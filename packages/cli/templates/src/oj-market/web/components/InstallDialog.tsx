@@ -40,6 +40,7 @@ export function InstallDialog({ row, open, onClose, onDone, version, mode }: Ins
 	const [started, setStarted] = useState(false);
 	const [trusting, setTrusting] = useState(false);
 	const [trustError, setTrustError] = useState<string | null>(null);
+	const [installError, setInstallError] = useState<string | null>(null);
 	const { record, done } = useInstallTask(taskId);
 	// onDone 对同一任务只通告一次：父级每次渲染都会换 onDone 身份，若只靠 deps 触发，
 	// 终态后 onDone → index.retry() → 父级重渲染 → onDone 身份变 → 再触发，会形成
@@ -65,7 +66,7 @@ export function InstallDialog({ row, open, onClose, onDone, version, mode }: Ins
 			client
 				.install({ name: row.name, version: targetVersion, source: "cdn" })
 				.then(res => setTaskId(res.task_id))
-				.catch(e => setTaskId(`__error__${e instanceof Error ? e.message : String(e)}`));
+				.catch(e => setInstallError(e instanceof Error ? e.message : String(e)));
 		}
 		if (!open) {
 			// eslint-disable-next-line react/set-state-in-effect -- 有意：关闭弹窗时清空任务，下次打开是全新一次安装
@@ -74,6 +75,8 @@ export function InstallDialog({ row, open, onClose, onDone, version, mode }: Ins
 			setStarted(false);
 			// eslint-disable-next-line react/set-state-in-effect -- 有意：关闭时清掉信任错误，避免残留到下次打开
 			setTrustError(null);
+			// eslint-disable-next-line react/set-state-in-effect -- 有意：关闭时清掉安装启动错误
+			setInstallError(null);
 			notifiedTaskIdRef.current = null;
 		}
 	}, [open, row, started, client, targetVersion]);
@@ -89,7 +92,7 @@ export function InstallDialog({ row, open, onClose, onDone, version, mode }: Ins
 
 	// TOFU 确认：确认入库后重试同一安装（服务端 staging 未清场，续跑不重下）
 	const handleTrustConfirm = async () => {
-		if (taskId === null || taskId.startsWith("__error__"))
+		if (taskId === null)
 			return;
 		setTrusting(true);
 		setTrustError(null);
@@ -111,14 +114,13 @@ export function InstallDialog({ row, open, onClose, onDone, version, mode }: Ins
 	const needsTrust = record?.status === "needs_trust";
 	const succeeded = record?.status === "done";
 	const failed = record?.status === "failed" || record?.status === "partial";
-	const errorTask = typeof taskId === "string" && taskId.startsWith("__error__");
 
 	return (
 		<Modal
 			title={title}
 			open={open}
 			onCancel={onClose}
-			footer={terminal ? <Button onClick={onClose}>{t("oj-market:task:close")}</Button> : null}
+			footer={terminal || installError ? <Button onClick={onClose}>{t("oj-market:task:close")}</Button> : null}
 			data-testid="install-dialog"
 		>
 			{/* 安装确认元信息（P-2）：装之前把「装哪个版本、什么许可」摆在明面上 */}
@@ -139,8 +141,8 @@ export function InstallDialog({ row, open, onClose, onDone, version, mode }: Ins
 					)}
 				</div>
 			)}
-			{errorTask && <Alert type="error" message={taskId!.slice("__error__".length)} />}
-			{!errorTask && !record && (
+			{installError && <Alert type="error" showIcon message={installError} />}
+			{!installError && !record && (
 				<Typography.Text>
 					{t("oj-market:task:installing")}
 					…
