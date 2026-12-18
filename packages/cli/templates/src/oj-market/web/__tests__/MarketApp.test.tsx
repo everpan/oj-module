@@ -67,4 +67,12 @@ describe("marketApp · 安装完成刷新提示（fix A 菜单断路：新方案
 		// 失败不是「完成」：不得弹出刷新提示盖住错误与重试入口
 		expect(screen.queryByTestId("refresh-prompt")).toBeNull();
 	});
+
+	it("given publisher 角色 When 渲染市场 Then 写操作按钮可用且不显示仅超级管理员提示", async () => {
+		useUserStore.setState({ roles: ["publisher"] });
+		renderWithProviders(<MarketApp />, new InMemoryMarketClient({ indexPage }));
+		const installBtn = await screen.findByRole("button", { name: "安装" }) as HTMLButtonElement;
+		expect(installBtn.disabled).toBe(false);
+		expect(screen.queryByText(/仅超级管理员可安装/)).toBeNull();
+	});
 });

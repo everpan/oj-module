@@ -7,7 +7,11 @@
 // 本地零状态，纯转发（uninstall.ts 同款）；operator 由站点侧按登录用户反查，CLI 不传。
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import process from "node:process";
+import { exportRawPublicKeyHex } from "./lifecycle/sign";
 import { callApi, login, resolveSite } from "./site";
 
 export interface TrustOptions {
@@ -45,9 +49,41 @@ function printRows(rows: TrustKeyRow[]): void {
 		console.log(`[ojm] ${r.key_id}  added_at=${new Date(r.added_at).toISOString()}  fp=${formatFingerprint(fingerprintOf(r.public_key))}`);
 }
 
+/** 本地密钥目录 ~/.ojm/keys/<key_id>/（keygen 落盘点；可经 OJM_KEYS_DIR 覆盖） */
+function localKeyDir(keyId: string): string | null {
+	if (keyId.includes("/") || keyId.includes("\\") || keyId.includes(".."))
+		return null;
+	const root = process.env.OJM_KEYS_DIR ?? path.join(os.homedir(), ".ojm", "keys");
+	return path.join(root, keyId);
+}
+
+/** 从本地密钥派生公钥 hex（private.pem → raw 32B；public.hex 回落；都无 → null） */
+function localPublicKeyHex(keyId: string): string | null {
+	const dir = localKeyDir(keyId);
+	if (dir === null)
+		return null;
+	try {
+		const pemFile = path.join(dir, "private.pem");
+		if (fs.existsSync(pemFile))
+			return exportRawPublicKeyHex(fs.readFileSync(pemFile, "utf8"));
+	}
+	catch {}
+	try {
+		const hexFile = path.join(dir, "public.hex");
+		if (fs.existsSync(hexFile)) {
+			const hex = fs.readFileSync(hexFile, "utf8").trim();
+			if (/^[0-9a-f]{64}$/i.test(hex))
+				return hex.toLowerCase();
+		}
+	}
+	catch {}
+	return null;
+}
+
 /**
- * 子命令分派：ls / add <key_id> <pubkey_hex> / revoke <key_id>。
+ * 子命令分派：ls / add <key_id> [pubkey_hex] / revoke <key_id>。
  * 站点侧拒（key_id 命名空间/公钥形态 400、撞绑定 409）打印人话 message 并 exitCode 1。
+ * add 的 pubkey_hex 可省略：从本地 ~/.ojm/keys/<key_id>/private.pem 派生（私钥不出目录）。
  */
 export async function trustCommand(sub: string, args: string[], opts: TrustOptions = {}): Promise<void> {
 	// 先校验后登录（uninstall.ts 同纪律：用法错误不发网络）
@@ -55,9 +91,13 @@ export async function trustCommand(sub: string, args: string[], opts: TrustOptio
 		case "ls":
 			break;
 		case "add": {
-			const [keyId, publicKey] = args;
-			if (!keyId || !publicKey)
-				throw new Error("[ojm] 用法：ojm trust add <key_id> <pubkey_hex>——key_id 形如 <publisher>.<id>（全小写），pubkey_hex 为 64 hex Ed25519 公钥");
+			const [keyId, givenPublicKey] = args;
+			if (!keyId)
+				throw new Error("[ojm] 用法：ojm trust add <key_id> [pubkey_hex]——key_id 形如 <publisher>.<id>（全小写），pubkey_hex 为 64 hex Ed25519 公钥；省略时从本地 ~/.ojm/keys/<key_id>/ 派生公钥");
+			const publicKey = givenPublicKey ?? localPublicKeyHex(keyId) ?? undefined;
+			if (publicKey === undefined)
+				throw new Error(`[ojm] 用法：ojm trust add ${keyId} <pubkey_hex>——未给公钥且本地 ~/.ojm/keys/${keyId}/private.pem 不存在；请显式给 64 hex 公钥，或先用 ojm keygen 生成私钥`);
+			args = [keyId, publicKey];
 			break;
 		}
 		case "revoke": {

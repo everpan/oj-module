@@ -80,7 +80,7 @@
 		"tenantPlaceholder": "Leave empty for all tenants"
 	},
 	"trustReview": {
-		"title": "Trust review (superadmin)",
+		"title": "Trust review (admin / publisher)",
 		"desc": "A first install from an unknown publisher stops at needs_trust; the public-key fingerprint is submitted with the install task. Verify the publisher and fingerprint, then approve to add the key to the trust store so the installer can retry.",
 		"colSolution": "Solution",
 		"colKeyId": "Publisher key",
@@ -91,7 +91,7 @@
 	},
 	"offlineUpload": {
 		"title": "Offline package upload (intranet upgrade)",
-		"desc": "No publisher private key inside the intranet: upload the signed package (.tgz + .sig sidecar) and the server verifies the pair on the spot (signature bound to the exact bytes). Packages whose publisher fingerprint is not in the trust store are still catalogued; installation pauses at needs_trust until a superadmin approves and the install is retried.",
+		"desc": "No publisher private key inside the intranet: upload the signed package (.tgz + .sig sidecar) and the server verifies the pair on the spot (signature bound to the exact bytes). Packages whose publisher fingerprint is not in the trust store are still catalogued; installation pauses at needs_trust until a superadmin or publisher approves and the install is retried.",
 		"tgzLabel": "Package (.tgz)",
 		"sigLabel": "Signature sidecar (.tgz.sig)",
 		"selectFile": "Select file",

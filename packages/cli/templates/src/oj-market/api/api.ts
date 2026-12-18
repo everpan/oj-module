@@ -1,8 +1,9 @@
 import type { BundledEntry } from "#/_platform/_lifecycle/bundle-converge";
 // 编排端点 + 市场目录（P1-12，R9/ISP；v4 §四：市场域 api 自 _platform 迁入本模块）：/api/oj-market/*
 // 端点族同文件嵌套 handler 组（oj v0.1.64 组形态，notification/api.ts 同款；组名 = 路径段）。
-// 门（R9）：写面编排（install/task/enable/uninstall/trust/backfill 等）assertSuperAdmin 独占
-// （市场页是「市场即样例」的第一方特权例外，R29；权限码不构成门——admin 超集链恒通过）。
+// 门（R9 + 20261218-1627）：写面编排（install/task/enable/uninstall/trust/upload）superadmin / publisher 放行，
+// backfill / trust.key / history.del / mcp.catalog 仍 assertSuperAdmin 独占；
+// install/task/uninstall/uninstall-impact 另放行 market_owner_key 归属者。
 // 读面（index/history/releases/catalog）登录即可：产品口径「admin 能看到入口与卡片，安装/
 // 回滚/卸载等敏感操作需 superadmin」（PRODUCT.md §4.1）；meta 登录即可（peerPlatform 预检先于判权）。
 // 职责边界（ISP）：端点只做 门禁 + 目录解析（安装器不拼 URL，installer.ts 同纪律）+
@@ -373,20 +374,27 @@ async function ownsSolution(userId: number, name: string): Promise<boolean> {
 }
 
 /**
- * 装/卸判权（计划 20261122-1155）：superadmin 恒过；否则该方案归属者过（目录任一行
- * 发布 key 绑定属于当前用户）。file 源安装无目录行 → 无归属 → 非 superadmin 403（有意设计）。
+ * 装/卸判权：superadmin / publisher 恒过；否则该方案归属者过（目录任一行
+ * 发布 key 绑定属于当前用户）。file 源安装无目录行 → 无归属 → 普通用户 403（有意设计）。
  */
 async function assertSolutionOperator(name: string): Promise<void> {
 	const { roles } = await currentAccess();
-	if (roles.includes("superadmin"))
+	if (roles.includes("superadmin") || roles.includes("publisher"))
 		return;
-	// 无 name 无从判归属：非 superadmin 一律 403（不泄露参数形状——拒权先于取参，R9 旧口径保持）
+	// 无 name 无从判归属：非授权角色一律 403（不泄露参数形状——拒权先于取参，R9 旧口径保持）
 	if (name === "")
 		fail(403, "forbidden");
 	const uid = currentUserId();
 	if (uid !== null && await ownsSolution(uid, name))
 		return;
-	fail(403, `「${name}」的安装/卸载仅限方案归属者或 superadmin（归属 key 绑定：ojm market bind-key）`);
+	fail(403, `「${name}」的安装/卸载仅限方案归属者或 superadmin / publisher（归属 key 绑定：ojm market bind-key）`);
+}
+
+/** 市场发布/信任审核/启停判权：superadmin 或 publisher（不含仅绑定 key 的归属者） */
+async function assertPublisherOrAdmin(): Promise<void> {
+	const { roles } = await currentAccess();
+	if (!roles.includes("superadmin") && !roles.includes("publisher"))
+		fail(403, "forbidden");
 }
 
 /**
@@ -1109,14 +1117,14 @@ export function createMarketApi(env: MarketEnv) {
 				});
 			},
 		},
-		// POST /api/oj-market/enable —— 生命周期开关（superadmin；P1-13 瘦客户端触发面）。
+		// POST /api/oj-market/enable —— 生命周期开关（superadmin / publisher；P1-13 瘦客户端触发面）。
 		// 端点只做门禁 + 取参 + SetEnabledInput 组装，四处同写全归 setEnabled（D12，installer.ts 同纪律）；
 		// 领域拒绝（未装/空锁/版本目录缺失）返回 {ok:false, message} 200——操作已执行、被域逻辑拒绝，
 		// 人话在 message，CLI/市场页照 ok 位渲染。
 		"enable": {
 			async post() {
 				await respond(async () => {
-					await assertSuperAdmin();
+					await assertPublisherOrAdmin();
 					const body = isObj(http.body) ? http.body : {};
 					const name = String(body.name ?? "").trim();
 					if (name === "")
@@ -1291,7 +1299,7 @@ export function createMarketApi(env: MarketEnv) {
 		"upload": {
 			async post() {
 				await respond(async () => {
-					await assertSuperAdmin();
+					await assertPublisherOrAdmin();
 					return await uploadPackageBody({
 						cdnDir: env.cdnDir ?? "cdn",
 						// 与安装器 staging 分离（cdn 面 .staging-upload 同款纪律）：manifestOfUpload 常量名
@@ -1310,14 +1318,14 @@ export function createMarketApi(env: MarketEnv) {
 		"trust": {
 			async get() {
 				await respond(async () => {
-					await assertSuperAdmin();
+					await assertPublisherOrAdmin();
 					const store = createTrustStore(env.trustPath);
 					return { keys: await store.list(), note: store.corruptNote?.() ?? null };
 				});
 			},
 			async post() {
 				await respond(async () => {
-					await assertSuperAdmin();
+					await assertPublisherOrAdmin();
 					const body = isObj(http.body) ? http.body : {};
 					const taskId = String(body.task_id ?? "").trim();
 					if (taskId === "")
@@ -1364,7 +1372,7 @@ export function createMarketApi(env: MarketEnv) {
 			review: {
 				async get() {
 					await respond(async () => {
-						await assertSuperAdmin();
+						await assertPublisherOrAdmin();
 						const tasks = await readTasks(env.taskDir);
 						// 已入库 key 不再回列表：审批/凭证表新增后列表即净——否则确认成功后同一行仍带着
 						// 「确认信任」按钮常驻（TASK_KEEP 轮转才消失），超管无从分辨已审/待审
@@ -1424,15 +1432,18 @@ export function createMarketApi(env: MarketEnv) {
 				});
 			},
 		},
-		// GET /api/oj-market/uninstall-impact?name= —— 卸载影响面预检（superadmin，R9）。
+		// GET /api/oj-market/uninstall-impact?name= —— 卸载影响面预检（superadmin / publisher / 方案归属者，R9）。
 		// 返回前端二次确认所需的影响计数（角色数 + 受影响用户数），不改动任何状态。
 		"uninstall-impact": {
 			async get() {
 				await respond(async () => {
-					await assertSuperAdmin();
 					const name = String((http as { query?: Record<string, unknown> }).query?.name ?? "").trim();
-					if (name === "")
+					if (name === "") {
+						// 拒权先于取参（非授权角色缺 name 仍 403，同 task.get 口径）
+						await assertSolutionOperator("");
 						fail(400, "name is required");
+					}
+					await assertSolutionOperator(name);
 					return await computeUninstallImpact({
 						name,
 						sharedRoot: env.sharedRoot,

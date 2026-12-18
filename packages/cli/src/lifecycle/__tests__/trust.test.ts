@@ -1,7 +1,11 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import process from "node:process";
 // BDD：ojm trust 瘦客户端（P2-2，C2-38/39）——纯转发（uninstall.test.ts 同范式）：
 // 登录 → GET/POST/DELETE /api/oj-market/trust* → 打印人话；fetch 全 stub 不真发网络。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateKeyPair } from "../../lifecycle/keygen";
 import { formatFingerprint, trustCommand } from "../../trust";
 
 function fetchStub(handlers: Record<string, (url: string, init?: RequestInit) => unknown>): {
@@ -87,7 +91,17 @@ describe("trustCommand · add / revoke（P2-2）", () => {
 
 	it("add 缺参 → 人话用法报错（不发网络）", async () => {
 		const { fetchFn, calls } = fetchStub({});
-		await expect(trustCommand("add", ["ojm.test"], { ...SITE, fetchFn })).rejects.toThrow(/用法/);
+		const saved = process.env.OJM_KEYS_DIR;
+		process.env.OJM_KEYS_DIR = path.join(os.tmpdir(), "ojm-trust-nonexistent-keys");
+		try {
+			await expect(trustCommand("add", ["ojm.test"], { ...SITE, fetchFn })).rejects.toThrow(/用法/);
+		}
+		finally {
+			if (saved === undefined)
+				delete process.env.OJM_KEYS_DIR;
+			else
+				process.env.OJM_KEYS_DIR = saved;
+		}
 		expect(calls).toHaveLength(0);
 	});
 
@@ -122,6 +136,34 @@ describe("trustCommand · add / revoke（P2-2）", () => {
 	it("未知子命令 → 人话报错（列可用子命令）", async () => {
 		const { fetchFn } = fetchStub({});
 		await expect(trustCommand("frobnicate", [], { ...SITE, fetchFn })).rejects.toThrow(/可用：ls/);
+	});
+});
+
+describe("trustCommand · add 省略公钥（本地派生）", () => {
+	it("add <key_id> 不带公钥 → 从本地 ~/.ojm/keys/<key_id>/private.pem 派生并 POST 到 trust/key", async () => {
+		const keysDir = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-trust-keys-"));
+		const kp = generateKeyPair();
+		fs.mkdirSync(path.join(keysDir, "ojm.test"), { recursive: true });
+		fs.writeFileSync(path.join(keysDir, "ojm.test", "private.pem"), kp.privateKeyPem);
+		const saved = process.env.OJM_KEYS_DIR;
+		process.env.OJM_KEYS_DIR = keysDir;
+		try {
+			const { fetchFn, calls } = fetchStub({
+				"/api/auth/login": () => ok({ access_token: "tok", refresh_token: "r", expires_in: 1 }),
+				"/api/oj-market/trust/key": () => ok({ result: "added" }),
+			});
+			await trustCommand("add", ["ojm.test"], { ...SITE, fetchFn });
+			const call = calls[1]!;
+			expect(call.init?.method).toBe("POST");
+			expect(JSON.parse(String(call.init?.body))).toEqual({ key_id: "ojm.test", public_key: kp.publicKeyHex });
+		}
+		finally {
+			if (saved === undefined)
+				delete process.env.OJM_KEYS_DIR;
+			else
+				process.env.OJM_KEYS_DIR = saved;
+			fs.rmSync(keysDir, { recursive: true, force: true });
+		}
 	});
 });
 

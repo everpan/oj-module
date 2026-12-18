@@ -160,6 +160,24 @@ describe("remotePublish 错误映射数据表（401/403/409/413 + 半成功幂�
 		await expect(pushWith(status, message)).rejects.toThrow(pattern);
 	});
 
+	it("403（key 不在信任库）→ 错误文案附 superadmin 登记命令（key_id + 公钥）且不进入半成功分支", async () => {
+		let caught: unknown;
+		try {
+			await pushWith(403, "发布 key「test.publisher」不在本站点信任库——请站点 superadmin 经市场信任确认（或 ojm trust add）入录后重试", "sig");
+		}
+		catch (error) {
+			caught = error;
+		}
+		const message = (caught as Error).message;
+		expect(message).toContain("信任库");
+		expect(message).toContain("下一步");
+		expect(message).toContain("ojm trust add test.publisher ");
+		expect(message).toContain(kp.publicKeyHex);
+		expect(message).toContain(SITE);
+		expect(message).toContain("--site-url");
+		expect(message).toMatch(/信任审核/);
+	});
+
 	it("sig 已推、tgz 被拒（半成功）→ 错误文案含「重跑本命令幂等补齐」", async () => {
 		await expect(pushWith(409, "「demo-solution@0.1.0」已存在且字节不一致——同一版本号只允许一份字节", "tgz"))
 			.rejects

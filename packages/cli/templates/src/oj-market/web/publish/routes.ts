@@ -28,24 +28,24 @@ export const routes: AppRouteRecordRaw[] = [
 		},
 	},
 	{
-		// 信任审核独立页（2026-11-10 拆分）：upload/trust 端点后端本就 403，
+		// 信任审核独立页（2026-11-10 拆分）：superadmin / publisher 可见（20261218-1627 开放 publisher），
 		// roles 只管菜单/路由可见性（system:menu.settings 同款机制），判权仍在服务端
 		path: "publish/trust-review",
 		Component: TrustReviewPage,
 		handle: {
 			title: "publish:menu.trustReview",
 			icon: createElement(AuditOutlined),
-			roles: ["superadmin"],
+			roles: ["publisher", "superadmin"],
 		},
 	},
 	{
-		// 离线包上传独立页（2026-11-10 拆分）：upload 端点 superadmin 专属（api 面 2026-11-10 round 3）
+		// 离线包上传独立页（2026-11-10 拆分）：superadmin / publisher 可见（20261218-1627 开放 publisher）
 		path: "publish/offline-upload",
 		Component: OfflineUploadPage,
 		handle: {
 			title: "publish:menu.offlineUpload",
 			icon: createElement(CloudUploadOutlined),
-			roles: ["superadmin"],
+			roles: ["publisher", "superadmin"],
 		},
 	},
 	{

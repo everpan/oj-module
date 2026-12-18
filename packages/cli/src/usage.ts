@@ -381,9 +381,9 @@ export const HELP_GROUPS: HelpGroup[] = [
 						en: "ojm trust ls [key_id prefix?]\n  List trusted keys (grouped display with sha256 fingerprints)",
 					},
 					add: {
-						short: { zh: "新增信任（64 hex 公钥；首次绑定不可改）", en: "Add trust (64-hex public key; first binding immutable)" },
-						zh: "ojm trust add <key_id> <pub>\n  新增信任（64 hex 公钥；首次绑定不可改）",
-						en: "ojm trust add <key_id> <pub>\n  Add trust (64-hex public key; the first binding is immutable)",
+						short: { zh: "新增信任（64 hex 公钥可省：从本地 ~/.ojm/keys/<key_id>/ 派生；首次绑定不可改）", en: "Add trust (64-hex public key optional: derived from local ~/.ojm/keys/<key_id>/; first binding immutable)" },
+						zh: "ojm trust add <key_id> [pub]\n  新增信任（首次绑定不可改）；省略 pub 时从本地 ~/.ojm/keys/<key_id>/private.pem 派生公钥（私钥不出目录）",
+						en: "ojm trust add <key_id> [pub]\n  Add trust (the first binding is immutable); pub is a 64-hex public key — omit it to derive the key from local ~/.ojm/keys/<key_id>/private.pem (the private key never leaves its directory)",
 					},
 					revoke: {
 						short: { zh: "吊销（阻断新装/升级，不动已装方案）", en: "Revoke (blocks new installs/upgrades, installed untouched)" },
@@ -517,6 +517,7 @@ export const HELP_GROUPS: HelpGroup[] = [
 					{ raw: "--new-pass <pass>", zh: "首次改密期的新密码（setup）", en: "New password during the forced-reset period (setup)" },
 					{ raw: "--fixture <name@version>", zh: "合成 fixture 方案包（publish / trial）", en: "Synthesize a fixture bundle (publish / trial)" },
 					{ raw: "--real <project>", zh: "走真实方案工程发包（publish）", en: "Publish from a real solution project (publish)" },
+					{ raw: "--name <name>", zh: "多方案工程时选定要发布的方案名（publish --real）", en: "Solution name to publish in a multi-solution project (publish --real)" },
 					{ raw: "--id <key>", zh: "签名 key id（publish / yank 的发布身份）", en: "Signing key id (publisher identity for publish / yank)" },
 					{ raw: "--key <pem>", zh: "签名私钥 pem", en: "Signing private key pem" },
 					{ raw: "--registry-id <registry>", zh: "签发方 registry 身份（包级签名 canonical 首段）", en: "Signer registry identity (first segment of the package signature canonical)" },
