@@ -244,7 +244,12 @@ export async function loadAll(manifest: Manifest): Promise<ModuleInstance[]> {
 	for (let i = validEntries.length - 1; i >= 0; i--) {
 		const entry = validEntries[i]!;
 		const definition = definitions.get(entry.name)!;
-		const deps = definition.config?.dependencies ?? entry.dependencies ?? [];
+		// 依赖门禁只认前端 entry 声明的 config.dependencies（真正需要前端 chunk 的依赖）。
+		// 不再回退到旁车 entry.dependencies：那是跨前后端的冗余观测声明（types.ts 注释），
+		// 含纯后端公共方案（如 files，无 web entry、不进 modules.json）——拿它判缺失会
+		// 把依赖 files 的 web 方案误标 missing-deps，路由不注册、菜单不出现（office 事故）。
+		// 拓扑排序（visit）同样只用 config.dependencies，两处口径对齐。
+		const deps = definition.config?.dependencies ?? [];
 		const missing = deps.filter(dep => !definitions.has(dep));
 		if (missing.length > 0) {
 			console.error(

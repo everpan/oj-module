@@ -87,6 +87,31 @@ describe("依赖缺失标记（P7.8 / US-9）", () => {
 	});
 });
 
+/** P7.8：旁车 entry.dependencies 是跨前后端冗余观测声明，纯后端依赖不判 missing-deps（office/files 事故） */
+describe("旁车依赖不触发 missing-deps（office/files 事故）", () => {
+	beforeAll(async () => {
+		await unloadModule("p7-sidecar-dep");
+		await loadAll({
+			modules: [{
+				name: "p7-sidecar-dep",
+				entry: fixture("p7-sidecar-dep-entry.tsx"),
+				// 旁车声明一个无前端 entry 的纯后端依赖（office 的 files 同型）
+				dependencies: ["p7-backend-only"],
+			}],
+		});
+	});
+
+	it("旁车带纯后端依赖但 entry 无 config.dependencies → 不判 missing-deps", () => {
+		const instance = getModules().find(m => m.definition.name === "p7-sidecar-dep");
+		expect(instance?.status).toBe("loaded");
+		expect(instance?.error).toBeUndefined();
+	});
+
+	it("路由正常注入（菜单不消失）", () => {
+		expect(getRoutes().map(r => r.path)).toContain("/p7-sidecar-dep");
+	});
+});
+
 /** P7.12：requiredPermissions 模块级权限码过滤（须全部满足），与 requiredRoles 可叠加 */
 describe("requiredPermissions 路由过滤（P7.12）", () => {
 	beforeAll(async () => {
