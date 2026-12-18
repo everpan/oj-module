@@ -1872,6 +1872,17 @@ export default async (path: string, html: string) => {
 > release 下只有 `routes.js` 里的路由存在，目录镜像路由不生效——所以参数路由要先
 > `ojm build` 再测（见 §7）。
 
+> **方案可运行性预警（编译期）**：`ojm build` 与 `ojm build --bundle` 在产物写入前扫一遍
+> 用户方案契约的四类结构性征兆——① web 方案 `routes[]` 空或全 hidden（菜单无入口）；
+> ② entry 根路由无合法 `handle.category` 且 manifest 也无 routes（双空）；
+> ③ `requiredPermissions` 引用未声明的权限码（运行时菜单被前置过滤裁掉）；
+> ④ 带 api 段 + 页面路由 + 无 health（安装期 smoke 会把页面路由当 API 探针，404 进补偿回滚）。
+> 这些是「能构建但装到站点一定跑不出菜单/会被误杀」的坑（2026-12-18 office 事故），
+> 默认 **warn 不阻断**；CI 要硬拦设 `OJM_READINESS_STRICT=1`。处置：在 `entry.ts` 根路由
+> `handle` 写 `category: "main"` + `title`/`order`（单一真源：manifest.routes 由构建期从
+> 路由 handle 派生），权限码在 `permissions[]` 声明，带 api 段的方案声明 `health` 指向
+> 真实 API 路由。这是编译期预警，不替代安装链路的正确性。
+
 #### `ojm build --bundle [name]`
 
 打包**方案包**（solution bundle，可分发产物；语义细节见 §11）。只组装不构建，先 `ojm build` 再打包。

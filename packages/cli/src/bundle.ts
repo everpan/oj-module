@@ -39,6 +39,7 @@ import { createDeterministicTgz } from "./deterministic-tar";
 import { apiSrcOf, resolveLayout, webSrcOf } from "./layout";
 import { assertValidSolutionName, checkLocalesComplete, checkTablesAgainstSchema, isReferenceApiForm, NAME_RE, parseManifest, referencedI18nKeys, validateContract } from "./manifest-contract";
 import { deriveManifestRoutes, reconcileManifestRoutes } from "./manifest-routes-derive";
+import { checkSolutionReadiness, isReadinessStrict, reportReadinessFindings } from "./solution-readiness-guard";
 
 export interface BundleBuildResult {
 	tgz: string
@@ -234,9 +235,11 @@ async function planBundle(projectRoot: string, layout: ProjectLayout, target: Bu
 	// 仅当 entry.ts 声明了 category 路由才覆盖；否则保留 manifest 既有 routes（未迁移方案兼容）。
 	// entry 读不出来（如第三依赖未装）时软降级：沿用既有 routes，不阻断打包。
 	const entryFile = path.join(webSrcOf(layout, name), "entry.ts");
+	let entryDef: { routes?: unknown } | undefined;
 	if (fs.existsSync(entryFile)) {
 		try {
 			const def = await readModuleDefinition(entryFile, projectRoot);
+			entryDef = def;
 			const derived = deriveManifestRoutes(def);
 			const { routes, warnings } = reconcileManifestRoutes(
 				Array.isArray(m.routes) ? m.routes : [],
@@ -249,6 +252,16 @@ async function planBundle(projectRoot: string, layout: ProjectLayout, target: Bu
 		catch (e) {
 			console.warn(`[ojm] ⚠️ 无法从 entry.ts 派生 routes（${e instanceof Error ? e.message : String(e)}），沿用 manifest.yaml 既有 routes`);
 		}
+	}
+
+	// 可运行性预警（office 2026-12-18 事故前移）：routes 空/无 category/权限码未声明/smoke 误探风险。
+	// 用派生后的 m.routes（最终入包态）判定；warn-only，OJM_READINESS_STRICT=1 时 fail-fast。
+	const readiness = await checkSolutionReadiness(m, layout, name, entryDef);
+	if (readiness.length > 0) {
+		const strict = isReadinessStrict();
+		reportReadinessFindings(readiness, strict);
+		if (strict)
+			throw new Error(`[ojm] 方案包构建失败：可运行性门禁未通过（${readiness.length} 项，设 OJM_READINESS_STRICT=1）：\n${readiness.map(x => `- [${x.kind}] ${x.message}`).join("\n")}`);
 	}
 
 	const violations = validateContract(m);
@@ -549,6 +562,30 @@ export async function assertSolutionFileContract(projectRoot: string): Promise<v
 	}
 	if (violations.length > 0) {
 		throw new Error(`[ojm] 方案构建失败：文件面契约未通过（${violations.length} 项，全量列出）：\n${violations.map(x => `- ${x}`).join("\n")}`);
+	}
+
+	// 可运行性预警（同上）：普通 build 也扫一遍四类结构性征兆，warn-only；
+	// 严格模式（OJM_READINESS_STRICT=1）并入 fail-fast。文件面违规已先 fail-fast，此处才是预警。
+	const { checkSolutionReadiness, isReadinessStrict, reportReadinessFindings, tryReadEntryDefinition } = await import("./solution-readiness-guard");
+	const strict = isReadinessStrict();
+	for (const t of targets) {
+		const parsed = parseManifest(fs.readFileSync(t.contractPath, "utf8"));
+		if (!parsed.ok)
+			continue;
+		const name = parsed.manifest.name;
+		if (typeof name !== "string" || name === "")
+			continue;
+		// 普通 build 的 manifest.routes 未经 entry 派生（与 --bundle 不同），读 entry 补 category 检查。
+		const entryDef = await tryReadEntryDefinition(layout, name, projectRoot);
+		const readiness = await checkSolutionReadiness(parsed.manifest, layout, name, entryDef);
+		if (readiness.length > 0) {
+			reportReadinessFindings(readiness, strict);
+			if (strict)
+				violations.push(...readiness.map(x => `【${name}】[${x.kind}] ${x.message}`));
+		}
+	}
+	if (strict && violations.length > 0) {
+		throw new Error(`[ojm] 方案构建失败：可运行性门禁未通过（严格模式）：\n${violations.map(x => `- ${x}`).join("\n")}`);
 	}
 }
 

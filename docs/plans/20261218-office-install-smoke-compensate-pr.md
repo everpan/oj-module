@@ -178,6 +178,22 @@ if (prev !== undefined && prev.version === ctx.version && prev.archive !== undef
 - 本次 0.1.1 的发布侧动作（补 routes、bump、re-sign、push）都已按现行契约完成，**问题不在方案包本身**，而在上游 smoke/补偿/校验链路；
 - 复现/验证用的 market task id 见正文（561 失败、562/563 tampered）；一层复现脚本：`POST /api/oj-market/install {name:"office", version:"0.1.1", source:"cdn"}` 后 `GET /api/oj-market/task?id=<task_id>` 读 stages。
 
+### 4.1 本仓已落实：`ojm build` 编译期可运行性预警（2026-12-18）
+
+上游 smoke/补偿/校验缺陷短期无法在站点侧根治，本仓先把**结构性征兆**前移到编译期，让方案作者 `ojm build` 时即被发现：
+
+- 新增 `packages/cli/src/solution-readiness-guard.ts`，`checkSolutionReadiness()` 覆盖四类：
+  1. `routes-empty`：web 方案 `routes[]` 空或全 hidden（根因 E：office 0.1.0 菜单永不出）；
+  2. `route-no-category`：entry 根路由无合法 `handle.category` 且 manifest 也无 routes（R5 双空）；
+  3. `permission-undeclared`：route `requiredPermissions` 引用未在 `permissions[]` 声明的码（运行时 getRoutes 前置过滤裁菜单）；
+  4. `smoke-probe-risk`：api 段 + 页面路由 + 无 health（根因 A：office 0.1.1 探活误判进补偿）。
+- 接入 `ojm build --bundle`（`bundle.ts` `planBundle` 派生 routes 后）与普通 `ojm build`（`assertSolutionFileContract`，均在任何产物写入前）。
+- **默认 warn-only**，不阻断现有构建；`OJM_READINESS_STRICT=1` 升级为 fail-fast（与 `module-state-guard` 同哲学）。
+- 单测 `src/__tests__/solution-readiness-guard.test.ts`（11 例）；对脚手架 templates、wiz-pm 工程跑门禁无误报（wiz-pm 的 smoke 风险为真实同型提示）。
+- 边界：api 段/依赖存在性由 `validateContract`/C2-31 管辖，本门禁不重复；检测的是「能构建但一定跑不出菜单/会被 smoke 误杀」的面。
+
+> 这是**预警前移**，不是上游缺陷的修复：smoke 探针选择、补偿补 sidecar、tampered 防御仍按 §3 待上游落实。门禁只能让方案作者在编译期避开已知结构性坑，不能替代安装链路的正确性。
+
 ## 5. 附：本次发布中暴露的「小坑」（顺带记录，不单独开需求）
 
 - `registering` 成功报告里「已注册路由数 0」不会触发任何告警，只在安装完成后由前端表现（菜单不出现）才被发现；
