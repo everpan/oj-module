@@ -119,8 +119,11 @@ export default function LayoutMenu({
 	/**
 	 * 侧边菜单展开时，自动展开激活的菜单
 	 * 侧边菜单收起时，自动关闭所有激活的菜单
+	 * 依赖选中态内容签名而非数组/菜单树引用：首屏异步菜单归并或同路径 replace 仅重建引用、
+	 * 当前路由未变时，不应把用户手动展开的分支（如底部「系统管理」）强制收起。
 	 * @see https://github.com/user-attachments/assets/df2d7b63-acf4-4faa-bea6-7616b7e69621
 	 */
+	const selectedKeysSignature = getSelectedKeys.join("\0");
 	useEffect(() => {
 		// 折叠
 		if (sidebarCollapsed) {
@@ -146,7 +149,8 @@ export default function LayoutMenu({
 				});
 			}
 		}
-	}, [matches, sidebarCollapsed, getSelectedKeys, accordion]);
+		// eslint-disable-next-line react/exhaustive-deps -- 以选中 key 内容签名替代 getSelectedKeys 引用：菜单树异步重建但当前路由未变时不重置手动展开项
+	}, [selectedKeysSignature, sidebarCollapsed, accordion]);
 
 	return (
 		<Menu
