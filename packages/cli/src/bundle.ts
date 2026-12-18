@@ -532,14 +532,17 @@ function checkLocales(m: Record<string, unknown>, layout: ProjectLayout, name: s
 }
 
 /**
- * 普通 `ojm build` 的文件面契约门禁（C2-12a 表集 / C2-12c 表前缀 / C2-25 locales）。
+ * 普通 `ojm build` 的文件面契约门禁（C2-04 summary / C2-12a 表集 / C2-12c 表前缀 / C2-25 locales）。
  *
  * 背景：契约 §4.1 构建列此前只锚在 `ojm build --bundle` 校验段（P1-11），普通 build
  * 全链路零检查点——前缀违规要到打包第二步才暴露，第一步零报错即「门禁失效」观感。
  * 此处对全部用户方案契约（工程根契约优先，与 bundle 同一优先级矩阵）执行与 bundle
  * 校验段同源的 checkTables/checkLocales（同一块代码两处执行），违规聚合抛错（exit 1，
- * 任何产物写入之前 fail-fast）。manifest 内在规则（validateContract）仍归 --bundle
- * 校验段，不在本门禁重复。
+ * 任何产物写入之前 fail-fast）。
+ *
+ * C2-04 summary 必填（安装期 preflight/extract 两处都会拦，缺了整包装不上）也在此前移：
+ * 复用 validateContract 的结果只取 C2-04 项，与 --bundle 校验段同源，不在本门禁重复实现
+ * 其余 manifest 内在规则（仍归 --bundle 段）。
  */
 export async function assertSolutionFileContract(projectRoot: string): Promise<void> {
 	const { root, module, builtin } = collectContractTargets(projectRoot);
@@ -557,7 +560,10 @@ export async function assertSolutionFileContract(projectRoot: string): Promise<v
 		const name = parsed.manifest.name;
 		if (typeof name !== "string" || name === "")
 			continue; // name 缺失/非法归 validateContract 域（--bundle 校验段正式判罚）
-		for (const x of [...checkTables(parsed.manifest, layout, name), ...checkLocales(parsed.manifest, layout, name)])
+		// C2-04 summary 必填：安装期 preflight/extract 两处都拦，普通 build 提前报同样的错。
+		// 复用 validateContract 只取 C2-04，与 --bundle 段同源，不重复实现其余内在规则。
+		const c204 = validateContract(parsed.manifest).filter(x => x.startsWith("【C2-04】"));
+		for (const x of [...c204, ...checkTables(parsed.manifest, layout, name), ...checkLocales(parsed.manifest, layout, name)])
 			violations.push(`【${name}】${x}`);
 	}
 	if (violations.length > 0) {

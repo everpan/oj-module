@@ -33,6 +33,19 @@ function addSolution(name: string, schemaYaml: string, apiSection?: string): voi
 	].join("\n"));
 }
 
+/** 同上，但 summary 由调用方决定（缺省则不写）——用于 C2-04 缺省/空白用例 */
+function addSolutionNoSummary(name: string, schemaYaml: string, summaryLine = ""): void {
+	mkdirSync(join(project, "src", name, "api"), { recursive: true });
+	writeFileSync(join(project, "src", name, "api", "manifest.yaml"), `name: ${name}\ndesc: x\nversion: 0.1.0\n`);
+	writeFileSync(join(project, "src", name, "api", "schema.yaml"), schemaYaml);
+	writeFileSync(join(project, "src", name, "solution.yaml"), [
+		`name: ${name}`,
+		"version: 0.1.0",
+		...(summaryLine ? [summaryLine] : []),
+		"",
+	].join("\n"));
+}
+
 const GOOD_SCHEMA = "prefix: demo_\ntables:\n  demo_note: {}\n";
 
 describe("assertSolutionFileContract（普通 ojm build 文件面门禁）", () => {
@@ -63,5 +76,20 @@ describe("assertSolutionFileContract（普通 ojm build 文件面门禁）", () 
 	it("locales 双语缺引用 key → 抛 C2-25（同块文件面校验一并生效）", async () => {
 		addSolution("demo", GOOD_SCHEMA, "api:\n  module: demo\n  tables: [demo_note]\nroutes:\n  - {path: /demo, category: main, order: 200, title_key: demo:menu.main}");
 		await expect(assertSolutionFileContract(project)).rejects.toThrow(/C2-25/);
+	});
+
+	it("solution.yaml 缺 summary → 抛 C2-04（安装期 preflight/extract 必拦，普通 build 提前报）", async () => {
+		addSolutionNoSummary("demo", GOOD_SCHEMA);
+		await expect(assertSolutionFileContract(project)).rejects.toThrow(/C2-04.*summary/);
+	});
+
+	it("summary 空白字符串 → 同样抛 C2-04", async () => {
+		addSolutionNoSummary("demo", GOOD_SCHEMA, "summary: '   '");
+		await expect(assertSolutionFileContract(project)).rejects.toThrow(/C2-04.*summary/);
+	});
+
+	it("summary 非空 → 不因 C2-04 误报", async () => {
+		addSolution("demo", GOOD_SCHEMA, "api:\n  module: demo\n  tables: [demo_note]");
+		await expect(assertSolutionFileContract(project)).resolves.toBeUndefined();
 	});
 });

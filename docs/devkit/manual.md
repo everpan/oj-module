@@ -1882,6 +1882,10 @@ export default async (path: string, html: string) => {
 > `handle` 写 `category: "main"` + `title`/`order`（单一真源：manifest.routes 由构建期从
 > 路由 handle 派生），权限码在 `permissions[]` 声明，带 api 段的方案声明 `health` 指向
 > 真实 API 路由。这是编译期预警，不替代安装链路的正确性。
+>
+> 另有一项 **error 级 fail-fast**：普通 `ojm build` 也校验方案契约的 `summary` 必填
+> （1..200 字符单行非空字符串）——安装期预检与解包两处都会因缺它整包拒装，编译期提前
+> 报同样的错。此前该校验只在 `ojm build --bundle` 段生效，普通 build 漏检。
 
 #### `ojm build --bundle [name]`
 
