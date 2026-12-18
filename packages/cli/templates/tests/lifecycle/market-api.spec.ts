@@ -2081,3 +2081,108 @@ describe("构造器隐式 LIMIT 100 回归（市场历史 / index 卡片 / catal
 		expect(d.items.some(i => i.product === "sol-100")).toBe(true);
 	});
 });
+
+// ── 功能: publisher 角色执行方案发布、信任审核与生命周期管理（20261218-1627）──────────
+describe("功能: publisher 角色执行方案发布、信任审核与生命周期管理", () => {
+	function grantPublisher(userId = 2): void {
+		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash) VALUES (?, ?, 'x')").run(userId, `user-${userId}`);
+		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (?, 'publisher')").run(userId);
+		invalidateAllUsers();
+	}
+
+	it("场景: publisher 可读信任库、信任审核列表，并可确认待信任任务入信任库", async () => {
+		grantPublisher();
+		const api = createMarketApi(makeEnv());
+		const kp = generateKeyPair();
+		const id = `install-${Date.now()}-pub`;
+		await writeTask(taskDir, {
+			id,
+			name: "demo-solution",
+			version: "0.1.0",
+			status: "needs_trust",
+			stage: "verifying",
+			progress: 30,
+			message: "待信任确认",
+			stages: [],
+			trust: { key_id: "pub.new", public_key: kp.publicKeyHex, fingerprint: createHash("sha256").update(hexToBytes(kp.publicKeyHex)).digest("hex") },
+			startedAt: Date.now(),
+			finishedAt: Date.now(),
+		});
+		g.http = { user: { id: 2 } };
+		await api.trust.get();
+		expect(last?.status).toBe(200);
+		await api.trust.review.get();
+		expect(last?.status).toBe(200);
+		expect((last?.data as Array<{ task_id: string }>).map(r => r.task_id)).toContain(id);
+		g.http = { user: { id: 2 }, body: { task_id: id } };
+		await api.trust.post();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toMatchObject({ result: "added", key_id: "pub.new" });
+	});
+
+	it("场景: publisher 可安装/取消/轮询任意方案（不限归属），并可启停", async () => {
+		grantPublisher();
+		seedRelease("other-pkg", "0.1.0", { key_id: "someone.else", yanked: 1 });
+		await writeTask(taskDir, { id: "t-pub-run", name: "other-pkg", version: "0.1.0", status: "running", stage: "downloading", progress: 10, message: "x", stages: [], startedAt: 1 });
+		const api = createMarketApi(makeEnv());
+		// 安装过闸（yanked → 非 403）
+		g.http = { user: { id: 2 }, body: { name: "other-pkg", source: "cdn" } };
+		await api.install.post();
+		expect(last?.status).not.toBe(403);
+		// 任务轮询过闸
+		g.http = { user: { id: 2 }, query: { id: "t-pub-run" } };
+		await api.task.get();
+		expect(last?.status).toBe(200);
+		// 取消安装过闸
+		g.http = { user: { id: 2 }, body: { name: "other-pkg" } };
+		await api.install.cancel.post();
+		expect(last?.status).toBe(200);
+		// 启停过闸（publisher 专属新增，非 publisher 归属者仍 403）
+		await writeLock(join(sharedRoot, "manifests.yaml"), { "other-pkg": "0.1.0", "other": "1.0.0" });
+		const state = await createStateStore(join(sharedRoot, ".solutions", "state.yaml"));
+		await state.write({ solutions: { "other-pkg": { version: "0.1.0", enabled: true, installedAt: 1 } } });
+		await fsp.mkdir(join(sharedRoot, "other-pkg-0.1.0"), { recursive: true });
+		await fsp.mkdir(dirname(modulesJsonPath), { recursive: true });
+		await fsp.writeFile(modulesJsonPath, `${JSON.stringify([{ name: "other-pkg", enabled: true, src: "modules/other-pkg/" }])}\n`);
+		dbo.prepare("INSERT INTO sys_solution_route (path, module, category) VALUES (?, ?, ?)").run("/other-pkg", "other-pkg", "main");
+		g.http = { user: { id: 2 }, body: { name: "other-pkg", enabled: false } };
+		await api.enable.post();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toMatchObject({ ok: true });
+		expect((await createStateStore(join(sharedRoot, ".solutions", "state.yaml"))).read().solutions["other-pkg"]).toMatchObject({ enabled: false });
+	});
+
+	it("场景: 安全边界——publisher 不可直改信任库、站点回填、清洗历史或读 MCP 目录", async () => {
+		grantPublisher();
+		const api = createMarketApi(makeEnv());
+		g.http = { user: { id: 2 }, body: { key_id: "k", public_key: TEST_KEY.publicKeyHex } };
+		await api.trust.key.post();
+		expect(last?.status).toBe(403);
+		g.http = { user: { id: 2 }, query: { key_id: "test.publisher" } };
+		await api.trust.key.del();
+		expect(last?.status).toBe(403);
+		g.http = { user: { id: 2 } };
+		await api.backfill.post();
+		expect(last?.status).toBe(403);
+		g.http = { user: { id: 2 }, query: { name: "other-pkg", version: "0.1.0" } };
+		await api.history.del();
+		expect(last?.status).toBe(403);
+		g.http = { user: { id: 2 }, headers: {} };
+		await api.mcp.catalog.get();
+		expect(last?.status).toBe(403);
+	});
+
+	it("场景: 普通登录用户（无 publisher 角色）仍 403", async () => {
+		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash) VALUES (3, 'plain-3', 'x')").run();
+		invalidateAllUsers();
+		const api = createMarketApi(makeEnv());
+		g.http = { user: { id: 3 } };
+		await api.trust.get();
+		expect(last?.status).toBe(403);
+		await api.trust.review.get();
+		expect(last?.status).toBe(403);
+		g.http = { user: { id: 3 }, body: { name: "other-pkg" } };
+		await api.install.post();
+		expect(last?.status).toBe(403);
+	});
+});

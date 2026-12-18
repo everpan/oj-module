@@ -175,6 +175,16 @@ describe("POST upload（离线上传入库：门禁人 + 旁车绑定双锚）",
 		expect(dbo.prepare("SELECT COUNT(*) c FROM market_release").all()[0].c).toBe(0);
 	});
 
+	it("publisher 角色可上传离线包 → 200 落库", async () => {
+		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash) VALUES (2, 'pub-2', 'x')").run();
+		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (2, 'publisher')").run();
+		invalidateAllUsers();
+		const api = createMarketApi(makeEnv());
+		const r = await upload(api, FILE, ARCHIVE, SIG_BYTES, 2);
+		expect(r.status).toBe(200);
+		expect(r.data).toMatchObject({ ok: true, name: "demo-solution", version: "0.1.0" });
+	});
+
 	it("只传 1 个文件 → 400 人话（tgz 与 .sig 缺一不可）", async () => {
 		const api = createMarketApi(makeEnv());
 		g.http = { user: { id: 1 }, query: { name: FILE }, files: [{}], file: async () => ARCHIVE };

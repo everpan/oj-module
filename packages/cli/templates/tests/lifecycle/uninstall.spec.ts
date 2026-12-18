@@ -115,7 +115,7 @@ afterEach(async () => {
 	await fsp.rm(root, { recursive: true, force: true });
 });
 
-describe("GET uninstall-impact 影响面预检（superadmin，R9）", () => {
+describe("GET uninstall-impact 影响面预检（superadmin / publisher / 归属者，R9）", () => {
 	it("返回受影响角色数与用户数（供前端二次确认）", async () => {
 		await seedInstalled();
 		const api = createMarketApi(makeEnv());
@@ -348,6 +348,21 @@ describe("门禁（R9：卸载 superadmin 独占）", () => {
 		g.http = { user: { id: 2 }, body: { name: "demo-solution" } };
 		await api.uninstall.post();
 		expect(last?.status).toBe(403);
+	});
+
+	it("publisher 角色可预检卸载影响并卸载方案（不限归属）", async () => {
+		await seedInstalled();
+		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash) VALUES (3, 'pub-3', 'x')").run();
+		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (3, 'publisher')").run();
+		invalidateAllUsers();
+		const api = createMarketApi(makeEnv());
+		g.http = { user: { id: 3 }, query: { name: "demo-solution" } };
+		await api["uninstall-impact"].get();
+		expect(last?.status).toBe(200);
+		g.http = { user: { id: 3 }, body: { name: "demo-solution" } };
+		await api.uninstall.post();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toMatchObject({ ok: true });
 	});
 });
 
