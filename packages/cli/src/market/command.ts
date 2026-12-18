@@ -21,6 +21,8 @@ interface Flags {
 	key?: string
 	fixture?: string
 	real?: string
+	/** publish --real 多方案工程时选定目标方案名 */
+	name?: string
 	siteUrl?: string
 	user?: string
 	pass?: string
@@ -35,7 +37,7 @@ interface Flags {
 	reason?: string
 }
 
-const VALUE_FLAGS = new Set(["--id", "--key", "--fixture", "--real", "--site-url", "--user", "--pass", "--new-pass", "--registry-id", "--by", "--reason"]);
+const VALUE_FLAGS = new Set(["--id", "--key", "--fixture", "--real", "--name", "--site-url", "--user", "--pass", "--new-pass", "--registry-id", "--by", "--reason"]);
 
 function parseFlags(argv: string[]): Flags {
 	const flags: Flags = {};
@@ -60,6 +62,8 @@ function parseFlags(argv: string[]): Flags {
 				flags.fixture = value;
 			else if (arg === "--real")
 				flags.real = value;
+			else if (arg === "--name")
+				flags.name = value;
 			else if (arg === "--site-url")
 				flags.siteUrl = value;
 			else if (arg === "--user")
@@ -129,6 +133,7 @@ export async function marketCommand(sub: string, argv: string[]): Promise<void> 
 				siteUrl: flags.siteUrl,
 				fixture: flags.fixture,
 				real: flags.real,
+				name: flags.name,
 				id: flags.id,
 				key: flags.key,
 				check: flags.check,

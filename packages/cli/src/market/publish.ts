@@ -10,6 +10,7 @@
  * detached `.tgz.sig` 六字段，与 Form B archive.signature 同源同构）。
  */
 
+import type { BundleBuildResult } from "../bundle";
 import { createHash } from "node:crypto";
 import fs, { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -32,6 +33,8 @@ export interface MarketPublishOptions {
 	fixture?: string
 	/** `--real <方案工程根>`：走 ojm build --bundle 真构建（替代 fixture） */
 	real?: string
+	/** 多方案工程时的目标方案名（`--name`；`--real` 打包了多份用户方案时用它选定一份，避免一次只发一份的拒绝） */
+	name?: string
 	/** 发布方 key_id（C2-37） */
 	id?: string
 	/** 私钥 PEM 文件路径（与 privateKeyPem 二选一） */
@@ -107,7 +110,7 @@ export async function buildSignedPackage(opts: MarketPublishOptions = {}): Promi
 	try {
 		const identity = resolveSigningIdentity({ id: opts.id, key: opts.key, privateKeyPem: opts.privateKeyPem, cwd: opts.projectRoot });
 		const { name, version, tgzPath, sha256 } = opts.real !== undefined
-			? await buildRealPackage(opts.real, staging)
+			? await buildRealPackage(opts.real, staging, opts.name)
 			: await buildFixture({ fixture: opts.fixture, staging });
 
 		const signed = signCommand(tgzPath, { id: identity.keyId, privateKeyPem: identity.privateKeyPem, check: opts.check, registryId: opts.registryId });
@@ -208,8 +211,8 @@ async function buildFixture(args: { fixture?: string, staging: string }): Promis
 	return { name: spec.name, version: spec.version, tgzPath, sha256 };
 }
 
-/** `--real`：走既有 ojm build --bundle，产物归拢 staging（一次只发一份：多方案工程请显式指定） */
-async function buildRealPackage(solutionRoot: string, staging: string): Promise<{ name: string, version: string, tgzPath: string, sha256: string }> {
+/** `--real`：走既有 ojm build --bundle，产物归拢 staging（一次只发一份：多方案工程用 `--name` 指定，否则列出方案名并拒绝） */
+async function buildRealPackage(solutionRoot: string, staging: string, only?: string): Promise<{ name: string, version: string, tgzPath: string, sha256: string }> {
 	// 与 ojm build 同一道完整性门禁：发布链路同样不许携带被改过的默认模块
 	assertDefaultModulesUntouched(solutionRoot);
 	// 模块级可变状态预警：发布出去的包一旦跨请求串味，签名再正确也治不了运行时污染。
@@ -217,13 +220,24 @@ async function buildRealPackage(solutionRoot: string, staging: string): Promise<
 	const { scanSolutionModuleState, reportModuleStateFindings } = await import("../module-state-guard");
 	reportModuleStateFindings(scanSolutionModuleState(solutionRoot));
 	const builtList = await buildBundle(solutionRoot, { out: staging });
-	if (builtList.length !== 1) {
+	let built: BundleBuildResult | undefined;
+	if (only !== undefined && only !== "") {
+		built = builtList.find(item => item.name === only);
+		if (built === undefined) {
+			const names = builtList.map(item => item.name).join("、");
+			throw new Error(`[ojm] market publish --real 未找到方案「${only}」（本工程用户方案：${names || "无"}）——核对 --name 后重试`);
+		}
+	}
+	else if (builtList.length === 1) {
+		built = builtList[0]!;
+	}
+	if (built === undefined) {
+		const names = builtList.map(item => item.name).join("、");
 		throw new Error(
-			`[ojm] market publish --real 一次只发布一份方案，但该工程打出了 ${builtList.length} 份用户方案。`
-			+ "请改用显式链路：在方案工程里 `ojm build --bundle <name>`，再 `ojm sign dist/<name>-<version>.tgz --id <publisher>.<key>`。",
+			`[ojm] market publish --real 一次只发布一份方案，但该工程打出了 ${builtList.length} 份用户方案（${names}）。`
+			+ "请加 --name <方案名> 指定发布哪一份，或改用显式链路：在方案工程里 `ojm build --bundle <name>`，再 `ojm sign dist/<name>-<version>.tgz --id <publisher>.<key>` 与推送。",
 		);
 	}
-	const built = builtList[0]!;
 	const tgzPath = path.join(staging, `${built.name}-${built.version}.tgz`);
 	fs.copyFileSync(built.tgz, tgzPath);
 	return { name: built.name, version: built.version, tgzPath, sha256: built.sha256 };

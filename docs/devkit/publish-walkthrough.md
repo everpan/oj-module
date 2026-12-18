@@ -199,7 +199,10 @@ ojm market publish --real . \
 - **半成功自愈**：`.sig` 已推、`.tgz` 被拒（如网络中断）——报错会提示「重跑本命令幂等补齐」：
   同字节重传幂等，pair 自动完成，无人工清场负担。
 - **目标站点要先信任你的 key**（`ojm trust add` 或市场页信任确认）——否则推送 403，
-  与安装的 `needs_trust` 同一信任库。
+  与安装的 `needs_trust` 同一信任库。签名推送在验签前就 fail-fast，403 时不建任务，
+  市场页「信任审核」列表为空是正常的：由站点 superadmin 用报错行里给出的
+  `ojm trust add <key_id> <public_key_hex> --site-url <站点> --user <superadmin> --pass <口令>`
+  登记（公钥可省，CLI 从 ~/.ojm/keys/<key_id>/ 派生）后重跑即可。
 
 > **`--real` 仅限单方案工程**（`src/` 下只有一份 `solution.yaml`）；`ojm new` 生成的方案长在宿主工程里
 > （宿主还自带 `app`/`oj-market`），多方案工程走 §4.2 显式四步。
@@ -211,7 +214,14 @@ ojm market publish --real . \
 
 ### 4.2 多方案工程（显式四步）
 
-`src/` 下有多份 `solution.yaml` 时，`market publish --real .` 会被拒并提示改走显式链路（一次只发一份，防误发整批）：
+`src/` 下有多份 `solution.yaml` 时，`market publish --real .` 一次只发一份（防误发整批）——加 `--name <方案名>` 选定目标：
+
+```bash
+ojm market publish --real . --name crm --site-url https://your-site \
+  --id <key_id> --registry-id <站点 registry_id>
+```
+
+不带 `--name` 会被拒并列出工程内的方案名；也可改走显式链路：
 
 ```bash
 ojm build --bundle crm                                            # ① 打包指定方案

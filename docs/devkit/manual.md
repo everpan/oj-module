@@ -2455,7 +2455,7 @@ ojm install dist/<name>-<version>.tgz --site-url <站点> --user superadmin --pa
 
 ```bash
 ojm trust ls                     # 列已信任 key（含 sha256 指纹分组）
-ojm trust add <key_id> <pubhex>  # 直接登记（离线旁路身份的人工放行入口）
+ojm trust add <key_id> [pubhex]  # 直接登记（离线旁路身份的人工放行入口；pubhex 省略时从本地 ~/.ojm/keys/<key_id>/ 派生）
 ojm trust revoke <key_id>        # 吊销：阻断新装/升级，不动已装方案
 ```
 
