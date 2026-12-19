@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultTestKey, nodeVerifyEd25519, signedArchiveFor } from "../../../src/lifecycle/__tests__/helpers";
+import { MAX_UNPACKED_BYTES } from "../../src/app/api/_platform/_lifecycle/limits";
 import { archiveFileOf, download } from "../../src/app/api/_platform/_lifecycle/steps/download";
 import { buildExtractCmd, buildListCmd, checkModuleManifest, extract } from "../../src/app/api/_platform/_lifecycle/steps/extract";
 import { verify } from "../../src/app/api/_platform/_lifecycle/steps/verify";
@@ -592,9 +593,9 @@ describe("extract REG-CS8 体积闸（清单口径，复用 list 输出，零额
 		expect(await fsp.readdir(staging)).toEqual([]); // 零落盘
 	});
 
-	it("unpacked_too_large：未压缩总体积 > 200MB（单条目安全）→ 拒，code=unpacked_too_large，零解压", async () => {
+	it("unpacked_too_large：未压缩总体积 > MAX_UNPACKED_BYTES（单条目安全）→ 拒，code=unpacked_too_large，零解压", async () => {
 		const safe = 40 * 1024 * 1024;
-		const n = Math.ceil((200 * 1024 * 1024 + 1) / safe);
+		const n = Math.ceil((MAX_UNPACKED_BYTES + 1) / safe);
 		const lines: string[] = [];
 		for (let i = 0; i < n; i++)
 			lines.push(`-rw-r--r--  0 ever staff   ${safe} 10 17 12:00 demo-solution-0.1.0/f${i}`);
@@ -638,7 +639,7 @@ describe("extract REG-CS8 体积闸（清单口径，复用 list 输出，零额
 	});
 });
 
-describe("extract REG-CS8 解压后复核（清单瞒报兜底：实际磁盘占用 > 200MB → 拒）", () => {
+describe("extract REG-CS8 解压后复核（清单瞒报兜底：实际磁盘占用超过上限 → 拒）", () => {
 	it("清单口径小（通过 volume 闸）但 stat 面报告实际占用超大 → 解压后复核拒，code=unpacked_too_large", async () => {
 		// 注入 stat 面：一切文件都报 1GB（模拟解压炸弹绕过清单口径）；list 给一份小清单骗过 volume 闸
 		const hugeStat: FsFace = {

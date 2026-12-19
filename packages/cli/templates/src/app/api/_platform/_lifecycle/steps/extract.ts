@@ -283,7 +283,7 @@ export async function flattenBundleRoot(staging: string): Promise<void> {
 /**
  * REG-CS8 解压后实际磁盘占用复核（解压炸弹绕过清单口径的兜底）：递归累加 staging 全部文件体积。
  * 仅当 stat 面可用时执行；读盘失败/缺面 → 降级跳过（LIST 闸已先拦，不误杀正常包）。
- * 注：staging 顶层的 .tgz 一并计入（已压缩，≤ MAX_PACKAGE_BYTES，对 200MB 阈值保守不影响正常包）。
+ * 注：staging 顶层的 .tgz 一并计入（已压缩，≤ MAX_PACKAGE_BYTES，对 MAX_UNPACKED_BYTES 阈值保守不影响正常包）。
  */
 async function recheckStagingOccupancy(ctx: ExtractContext): Promise<{ ok: true } | { ok: false, bytes: number }> {
 	const f = fsFace();
