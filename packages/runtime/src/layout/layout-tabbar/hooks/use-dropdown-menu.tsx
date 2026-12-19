@@ -10,7 +10,9 @@ import {
 import { useKeepAliveContext } from "keepalive-for-react";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router";
 
+import { removeTrailingSlash } from "#src/router/utils/remove-trailing-slash";
 import { useTabsStore } from "#src/store/tabs";
 
 const homePath = import.meta.env.VITE_BASE_HOME_PATH;
@@ -107,6 +109,8 @@ export function useDropdownMenu() {
 	/**
 	 * 定义菜单操作与对应的处理函数
 	 */
+	const navigate = useNavigate();
+	const { pathname } = useLocation();
 	const actions = useMemo(() => ({
 		[TabActionKeys.REFRESH]: async (currentPath: string) => {
 			// §4.4 离开守卫：刷新丢弃 KeepAlive 缓存节点（页面 unmount 丢页面态），
@@ -118,12 +122,23 @@ export function useDropdownMenu() {
 			// 重新渲染页面
 			setIsRefresh(true);
 		},
-		[TabActionKeys.CLOSE]: removeTab,
+		// 关闭的页签可能正是当前路由而 activeKey 在别家（预览类页签 addTab 不激活）：
+		// 移除后路由仍停在已关闭页面上（内容/菜单高亮卡死）——此时导航到活动页签。
+		[TabActionKeys.CLOSE]: async (nodeKey: string) => {
+			await removeTab(nodeKey);
+			if (removeTrailingSlash(pathname) === removeTrailingSlash(nodeKey)) {
+				const { activeKey, openTabs } = useTabsStore.getState();
+				const target = openTabs.has(activeKey)
+					? activeKey + (openTabs.get(activeKey)?.historyState?.search ?? "")
+					: homePath;
+				navigate(target);
+			}
+		},
 		[TabActionKeys.CLOSE_RIGHT]: closeRightTabs,
 		[TabActionKeys.CLOSE_LEFT]: closeLeftTabs,
 		[TabActionKeys.CLOSE_OTHERS]: closeOtherTabs,
 		[TabActionKeys.CLOSE_ALL]: closeAllTabs,
-	}), [refresh, setIsRefresh, runBeforeClose, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs]);
+	}), [refresh, setIsRefresh, runBeforeClose, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs, pathname, navigate]);
 
 	/**
 	 * 处理菜单点击事件
