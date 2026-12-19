@@ -1619,7 +1619,7 @@ const marketApi = createMarketApi(marketEnv());
 // 同口径）。出参一律 additionalProperties:true 宽松，不约束运行期返回形状；入参对齐 handler 实际
 // 收口（source 枚举 / 必填项），oj 先校验、handler 仍自校验（双保险，不放松运行期语义）。
 marketApi.install.post.schema = {
-	description: "安装或升级一个解决方案（superadmin 或方案归属者——归属 key 经 POST /oj-market/owner-key 持钥自证绑定，CLI：ojm market bind-key）。异步编排：立即返回 task_id，用 GET /oj-market/task?id= 轮询进度。包来源 source=cdn（市场目录）或 file（本机暂存，无目录行即无归属，非 superadmin 403）；发布方密钥未受信任时任务落 needs_trust，需先 POST /oj-market/trust 确认。force=true 可覆盖已装版本。",
+	description: "安装或升级一个解决方案（superadmin / publisher，或方案归属者——归属 key 经 POST /oj-market/owner-key 持钥自证绑定，CLI：ojm market bind-key）。异步编排：立即返回 task_id，用 GET /oj-market/task?id= 轮询进度。包来源 source=cdn（市场目录）或 file（本机暂存，无目录行即无归属，非 superadmin 403）；发布方密钥未受信任时任务落 needs_trust，需先 POST /oj-market/trust 确认。force=true 可覆盖已装版本。",
 	body: {
 		type: "object",
 		required: ["source", "name"],
@@ -1627,31 +1627,31 @@ marketApi.install.post.schema = {
 	},
 };
 marketApi.install.post.response = { type: "object", properties: { task_id: { type: "string" } }, additionalProperties: true };
-marketApi.install.cancel.post.schema = { description: "请求取消进行中的安装任务（superadmin 或方案归属者）。已完成的步骤不回滚；需要时重新安装即可（安装幂等）。", body: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
+marketApi.install.cancel.post.schema = { description: "请求取消进行中的安装任务（superadmin / publisher 或方案归属者）。已完成的步骤不回滚；需要时重新安装即可（安装幂等）。", body: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
 marketApi.install.cancel.post.response = { type: "object", properties: { ok: { type: "boolean" }, name: { type: "string" }, requested: { type: "boolean" } }, additionalProperties: true };
-marketApi.upload.post.schema = { description: "上传离线安装包（.tgz，superadmin）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。", query: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
+marketApi.upload.post.schema = { description: "上传离线安装包（.tgz，superadmin / publisher）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。", query: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
 marketApi.upload.post.response = { type: "object", additionalProperties: true };
-marketApi.task.get.schema = { description: "轮询安装任务进度与终态（superadmin 或该方案归属者，按任务名归属判定）。任务记录只保留最近 10 条，过期查询返回 404。", query: { type: "object", required: ["id"], properties: { id: { type: "string" } } } };
+marketApi.task.get.schema = { description: "轮询安装任务进度与终态（superadmin / publisher 或该方案归属者，按任务名归属判定）。任务记录只保留最近 10 条，过期查询返回 404。", query: { type: "object", required: ["id"], properties: { id: { type: "string" } } } };
 marketApi.task.get.response = { type: "object", additionalProperties: true };
-marketApi.enable.post.schema = { description: "启用或停用已安装的解决方案（superadmin）。停用只摘路由与入口，不删业务数据。", body: { type: "object", required: ["name", "enabled"], properties: { name: { type: "string" }, enabled: { type: "boolean" } } } };
+marketApi.enable.post.schema = { description: "启用或停用已安装的解决方案（superadmin / publisher）。停用只摘路由与入口，不删业务数据。", body: { type: "object", required: ["name", "enabled"], properties: { name: { type: "string" }, enabled: { type: "boolean" } } } };
 marketApi.enable.post.response = { type: "object", additionalProperties: true };
 marketApi.converge.post.schema = { body: { type: "object", nullable: true, properties: {}, additionalProperties: false }, description: "出厂收敛触发（仅 ojm dev/preview 派生的配置可用：靠请求头 x-ojm-converge-token 与部署变量比对，持有型证明）。生产站点无该变量时端点直接 404。幂等：与市场索引对账同一逻辑，已对齐即全 skip。" };
 marketApi.backfill.post.schema = { body: { type: "object", nullable: true, properties: {}, additionalProperties: false }, description: "站点侧市场目录回填（superadmin）：扫描 cdn/ 下的存量包 upsert 到 market_release。回填 = 恢复 = 对账三用同一逻辑，幂等可重入，不依赖 CLI。" };
 marketApi.meta.get.schema = { description: "市场元信息：仅返回 {apiVersion}，供 peerPlatform 做版本预检。登录即可读。" };
 marketApi.meta.get.response = { type: "object", properties: { apiVersion: { type: "string" } }, additionalProperties: true };
-marketApi.trust.get.schema = { description: "列出信任库中的发布方公钥（superadmin），并回传信任库损坏提示（note，无损坏为 null）。" };
+marketApi.trust.get.schema = { description: "列出信任库中的发布方公钥（superadmin / publisher），并回传信任库损坏提示（note，无损坏为 null）。" };
 marketApi["owner-key"].post.schema = { description: "绑定发布 key 到当前登录用户（任意有效账号绑自己的 key；方案归属者凭此免 superadmin 安装/卸载归属方案）。持钥自证：body.signature 须为 Ed25519 对 canonical `market-owner-key:<registryId>:<keyId>` 的签名（CLI：ojm market bind-key）。key_id 全站唯一：已属他人 409，重复自绑幂等 200。", body: { type: "object", required: ["key_id", "public_key", "signature"], properties: { key_id: { type: "string" }, public_key: { type: "string" }, signature: { type: "string" } } } };
 marketApi["owner-key"].post.response = { type: "object", properties: { ok: { type: "boolean" }, key_id: { type: "string" }, idempotent: { type: "boolean" } }, additionalProperties: true };
 marketApi["owner-key"].del.schema = { description: "解绑发布 key（绑定者本人或 superadmin）；无绑定记录 404。", query: { type: "object", required: ["key_id"], properties: { key_id: { type: "string" } } } };
 marketApi["owner-key"].del.response = { type: "object", properties: { ok: { type: "boolean" }, key_id: { type: "string" }, unbound: { type: "boolean" } }, additionalProperties: true };
 marketApi.trust.get.response = { type: "object", additionalProperties: true };
-marketApi.trust.post.schema = { description: "确认信任某个待审任务携带的发布方公钥（superadmin）。公钥与指纹从任务记录重取并复算比对；记录疑被篡改则 409，信任库零变化。任务不在 needs_trust 状态返回 409。", body: { type: "object", required: ["task_id"], properties: { task_id: { type: "string" } } } };
+marketApi.trust.post.schema = { description: "确认信任某个待审任务携带的发布方公钥（superadmin / publisher）。公钥与指纹从任务记录重取并复算比对；记录疑被篡改则 409，信任库零变化。任务不在 needs_trust 状态返回 409。", body: { type: "object", required: ["task_id"], properties: { task_id: { type: "string" } } } };
 marketApi.trust.post.response = { type: "object", additionalProperties: true };
 marketApi.trust.key.post.schema = { description: "手工向信任库添加发布方公钥（superadmin）：key_id + public_key。适用于离线登记发布者。", body: { type: "object", required: ["key_id", "public_key"], properties: { key_id: { type: "string" }, public_key: { type: "string" } } } };
 marketApi.trust.key.post.response = { type: "object", additionalProperties: true };
 marketApi.trust.key.del.schema = { description: "从信任库吊销一个发布方公钥（superadmin）。吊销后其已装方案仍可运行，但深检会报 untrusted。", query: { type: "object", required: ["key_id"], properties: { key_id: { type: "string" } } } };
 marketApi.trust.key.del.response = { type: "object", additionalProperties: true };
-marketApi.trust.review.get.schema = { description: "待信任审核列表（superadmin）：只列处于 needs_trust 且 key 尚未入库的任务，供发布管理页一次审批；审批动作复用 POST /oj-market/trust。" };
+marketApi.trust.review.get.schema = { description: "待信任审核列表（superadmin / publisher）：只列处于 needs_trust 且 key 尚未入库的任务，供发布管理页一次审批；审批动作复用 POST /oj-market/trust。" };
 marketApi.trust.review.get.response = {
 	type: "array",
 	items: {
@@ -1716,9 +1716,9 @@ marketApi.yank.post.schema = {
 	},
 };
 marketApi.yank.post.response = { type: "object", additionalProperties: true };
-marketApi["uninstall-impact"].get.schema = { description: "卸载影响面预检（superadmin）：返回受影响角色数与用户数，供前端二次确认；不改变任何状态。", query: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
+marketApi["uninstall-impact"].get.schema = { description: "卸载影响面预检（superadmin / publisher / 方案归属者）：返回受影响角色数与用户数，供前端二次确认；不改变任何状态。", query: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
 marketApi["uninstall-impact"].get.response = { type: "object", additionalProperties: true };
-marketApi.uninstall.post.schema = { description: "卸载解决方案（superadmin 或方案归属者）：只删代码/路由/权限/锁/sidecar，绝不删业务数据——受影响的业务表只回传名单供运维手工清理。", body: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
+marketApi.uninstall.post.schema = { description: "卸载解决方案（superadmin / publisher 或方案归属者）：只删代码/路由/权限/锁/sidecar，绝不删业务数据——受影响的业务表只回传名单供运维手工清理。", body: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
 marketApi.uninstall.post.response = { type: "object", additionalProperties: true };
 marketApi.history.get.schema = { description: "市场操作历史（登录即可读）：install / enable / disable / uninstall / upgrade / rollback 留痕，按时间与 id 倒序。历史表不可用时返回空数组，不阻断主流程。" };
 marketApi.history.get.response = { type: "array", items: { type: "object", additionalProperties: true } };

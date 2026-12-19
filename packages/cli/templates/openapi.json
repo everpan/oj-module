@@ -8262,7 +8262,7 @@
 			"post": {
 				"operationId": "oj_market_install_post",
 				"summary": "POST api/oj-market/install",
-				"description": "安装或升级一个解决方案（superadmin 或方案归属者——归属 key 经 POST /oj-market/owner-key 持钥自证绑定，CLI：ojm market bind-key）。异步编排：立即返回 task_id，用 GET /oj-market/task?id= 轮询进度。包来源 source=cdn（市场目录）或 file（本机暂存，无目录行即无归属，非 superadmin 403）；发布方密钥未受信任时任务落 needs_trust，需先 POST /oj-market/trust 确认。force=true 可覆盖已装版本。",
+				"description": "安装或升级一个解决方案（superadmin / publisher，或方案归属者——归属 key 经 POST /oj-market/owner-key 持钥自证绑定，CLI：ojm market bind-key）。异步编排：立即返回 task_id，用 GET /oj-market/task?id= 轮询进度。包来源 source=cdn（市场目录）或 file（本机暂存，无目录行即无归属，非 superadmin 403）；发布方密钥未受信任时任务落 needs_trust，需先 POST /oj-market/trust 确认。force=true 可覆盖已装版本。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -8343,7 +8343,7 @@
 			"post": {
 				"operationId": "oj_market_install_cancel_post",
 				"summary": "POST api/oj-market/install/cancel",
-				"description": "请求取消进行中的安装任务（superadmin 或方案归属者）。已完成的步骤不回滚；需要时重新安装即可（安装幂等）。",
+				"description": "请求取消进行中的安装任务（superadmin / publisher 或方案归属者）。已完成的步骤不回滚；需要时重新安装即可（安装幂等）。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -8413,7 +8413,7 @@
 			"get": {
 				"operationId": "oj_market_task_get",
 				"summary": "GET api/oj-market/task",
-				"description": "轮询安装任务进度与终态（superadmin 或该方案归属者，按任务名归属判定）。任务记录只保留最近 10 条，过期查询返回 404。",
+				"description": "轮询安装任务进度与终态（superadmin / publisher 或该方案归属者，按任务名归属判定）。任务记录只保留最近 10 条，过期查询返回 404。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -8464,7 +8464,7 @@
 			"post": {
 				"operationId": "oj_market_enable_post",
 				"summary": "POST api/oj-market/enable",
-				"description": "启用或停用已安装的解决方案（superadmin）。停用只摘路由与入口，不删业务数据。",
+				"description": "启用或停用已安装的解决方案（superadmin / publisher）。停用只摘路由与入口，不删业务数据。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -8769,7 +8769,7 @@
 			"post": {
 				"operationId": "oj_market_upload_post",
 				"summary": "POST api/oj-market/upload",
-				"description": "上传离线安装包（.tgz，superadmin）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。",
+				"description": "上传离线安装包（.tgz，superadmin / publisher）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -8820,7 +8820,7 @@
 			"get": {
 				"operationId": "oj_market_trust_get",
 				"summary": "GET api/oj-market/trust",
-				"description": "列出信任库中的发布方公钥（superadmin），并回传信任库损坏提示（note，无损坏为 null）。",
+				"description": "列出信任库中的发布方公钥（superadmin / publisher），并回传信任库损坏提示（note，无损坏为 null）。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -8859,7 +8859,7 @@
 			"post": {
 				"operationId": "oj_market_trust_post",
 				"summary": "POST api/oj-market/trust",
-				"description": "确认信任某个待审任务携带的发布方公钥（superadmin）。公钥与指纹从任务记录重取并复算比对；记录疑被篡改则 409，信任库零变化。任务不在 needs_trust 状态返回 409。",
+				"description": "确认信任某个待审任务携带的发布方公钥（superadmin / publisher）。公钥与指纹从任务记录重取并复算比对；记录疑被篡改则 409，信任库零变化。任务不在 needs_trust 状态返回 409。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -9030,7 +9030,7 @@
 			"get": {
 				"operationId": "oj_market_trust_review_get",
 				"summary": "GET api/oj-market/trust/review",
-				"description": "待信任审核列表（superadmin）：只列处于 needs_trust 且 key 尚未入库的任务，供发布管理页一次审批；审批动作复用 POST /oj-market/trust。",
+				"description": "待信任审核列表（superadmin / publisher）：只列处于 needs_trust 且 key 尚未入库的任务，供发布管理页一次审批；审批动作复用 POST /oj-market/trust。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -9379,7 +9379,7 @@
 			"get": {
 				"operationId": "oj_market_uninstall_impact_get",
 				"summary": "GET api/oj-market/uninstall-impact",
-				"description": "卸载影响面预检（superadmin）：返回受影响角色数与用户数，供前端二次确认；不改变任何状态。",
+				"description": "卸载影响面预检（superadmin / publisher / 方案归属者）：返回受影响角色数与用户数，供前端二次确认；不改变任何状态。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -9430,7 +9430,7 @@
 			"post": {
 				"operationId": "oj_market_uninstall_post",
 				"summary": "POST api/oj-market/uninstall",
-				"description": "卸载解决方案（superadmin 或方案归属者）：只删代码/路由/权限/锁/sidecar，绝不删业务数据——受影响的业务表只回传名单供运维手工清理。",
+				"description": "卸载解决方案（superadmin / publisher 或方案归属者）：只删代码/路由/权限/锁/sidecar，绝不删业务数据——受影响的业务表只回传名单供运维手工清理。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"

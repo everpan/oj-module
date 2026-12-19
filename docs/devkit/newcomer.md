@@ -164,12 +164,12 @@ pnpm exec ojm build --bundle books      # 只打一份；同输入重复打包 s
    （如凭证申请填 `books`、方案包叫 `bookstore`）不会当场报错，但信任核对、安装归属、
    多方案排查时全链对不上号。**改名 = 重新申请凭证**。
 2. **每次发布**：`ojm sign dist/<name>-<ver>.tgz --id <kid> --key ~/.ojm/keys/<kid>/private.pem --registry-id <reg> --check`。
-3. **进市场**：`ojm market publish --real …`（单方案工程一条命令；**多方案工程被拒**，
-   走显式四步 `build --bundle <name>` → `sign` → `cp tgz+.sig cdn/` → `ojm market build-index`）。
-4. **验包**：`ojm market verify --rebuild-index`（离线，七项全 ✓）。
+3. **进市场**：`ojm market publish --real … --site-url … --registry-id …`（签名推送到站点目录库；
+   多方案工程加 `--name <方案名>` 选定一份，或走显式链路 `ojm build --bundle <name>` → `ojm sign` → 自行推到 CDN）。
+4. **验包**：`ojm market verify --file dist/<name>-<ver>.tgz`（离线，不起站点、不装、不要凭据）。
 5. **装上站点**：`ojm install <name>@<ver> --site-url … --user … --pass …`，或站点市场页点装。
-   首装必停 `needs_trust`——指纹已随任务隐式提交，**superadmin 在「方案市场 → 发布管理」的
-   「信任审核」列表中点「确认信任」**（仅超管可见该区）后，重试同一条到 `status=done`；
+   首装必停 `needs_trust`——指纹已随任务隐式提交，**superadmin 或 publisher 在「方案市场 → 发布管理」的
+   「信任审核」列表中点「确认信任」**（该区仅超管 / 发布者可见）后，重试同一条到 `status=done`；
    oj 0.1.122+ 首装终态 `partial`（restart_pending）属正常语义：
    重启 `oj serve` 后 retry 即 done。新装方案的数据面（路由/seed）要冷启动才全量生效。
 
@@ -256,7 +256,7 @@ bundle 收敛自动 upgrade；回滚 = 重装旧版本（账本超前会被 OJ-9
 | 预览 release 形态 | `pnpm preview`（9778 单服务） |
 | 恢复内置模块 | `pnpm exec ojm init . --yes`（覆盖 src/app、src/oj-market，先备份） |
 | 发布身份 | `ojm keygen --credential <token>`（站点凭证）/ `--id <publisher>`（离线旁路） |
-| 发布方案 | `ojm sign … --check` → `ojm market publish --real …` → `ojm market verify --rebuild-index` |
+| 发布方案 | `ojm sign … --check` → `ojm market publish --real …` → `ojm market verify --file …` |
 | 安装方案 | `ojm install <name>@<ver> --site-url … --user … --pass …` |
 | 升级 oj 二进制 | `pnpm exec ojm vendor` |
 | 版本矩阵/报障 | `pnpm exec ojm info` |

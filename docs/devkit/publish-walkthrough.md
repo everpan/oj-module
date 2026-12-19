@@ -62,7 +62,7 @@ flowchart LR
      --site-url https://your-site --user superadmin --pass <口令>
    ```
 
-   `<public.hex>` 取 keygen 输出的 `public_key` 行（或 `~/.ojm/keys/<key_id>/public.hex`）；市场信任页也能做同样的事。
+   `<public.hex>` 取 keygen 输出的 `public_key` 行（或 `~/.ojm/keys/<key_id>/public.hex`），也可省略不填——CLI 从本机 `~/.ojm/keys/<key_id>/private.pem` 派生公钥；市场信任页也能做同样的事。
 
 ---
 
@@ -122,7 +122,7 @@ OJM_PUBLISH_CREDENTIAL=<token> ojm keygen     # 或走环境变量，避免令�
 - `--credential` 与 `--id` 互斥（同时给 exit 2）；`--out` / `--yes` 仍按离线版规则生效
   （`--out <dir>` 相对路径按**进程 cwd** 解析，指进当前工程树会要求 `--yes`——私钥入仓即泄露）。
 - **它不替你建信任**：公钥是本地生成的，站点在兑换时拿不到，所以首装仍是陌生 key →
-  `needs_trust`，仍要按 §6 由 superadmin 在发布管理页「信任审核」列表确认指纹。凭证解决的是
+  `needs_trust`，仍要按 §6 由 superadmin 或 publisher 在发布管理页「信任审核」列表确认指纹。凭证解决的是
   「身份命名与归属」，不是「信任免检」。
 - 兑换完成后，「方案市场 → 发布管理」该条记录变为**已兑换**并显示 key_id。
 - 发版之后，「方案市场 → 发布历史」（`/oj-market/history`）按发布时间倒序列出所有产品/版本：
@@ -239,7 +239,7 @@ ojm market publish --real . --site-url https://your-site \
 2. **同版本号字节冲突会被拒（409）**：`crm@1.0.0` 已存在且字节不一致 → 内容有变就升 version 重发，
    同一版本号全宇宙只允许一份字节。
 3. **方案名所有权绑定首发 key（409）**：`crm` 的第一个上传者把名字绑定到自己的 key_id，
-   别的 key 推 `crm@*` 会被拒——换主是站点 superadmin 操作（端点不提供）。
+   别的 key 推 `crm@*` 会被拒——换主是站点侧存储层操作（superadmin 改库，端点不提供）。
 
 ### 4.4 下线与恢复（yank）
 
@@ -257,7 +257,7 @@ ojm market yank crm 1.0.0 --site-url https://your-site --id <key_id> --restore  
 
 内网站点拿不到发布方私钥（私钥不出安全区）时，`ojm market publish` 的头签名推送用不了。
 替代路径：外网完成构建 + 签名（§3），把 `<name>-<version>.tgz` 与 `<name>-<version>.tgz.sig`
-**成对**带入内网，superadmin 在「方案市场 → 发布管理 → 离线包上传」区上传：
+**成对**带入内网，由站点 superadmin 或 publisher 角色在「方案市场 → 发布管理 → 离线包上传」区上传：
 
 - 服务端即时配对验签：重算 sha256 重构包级 canonical（首段 = 旁车自带签发方 registry 身份），
   不绑定 409 不碰盘；同版本同字节幂等（缺文件自愈）、异字节 409；name 所有权首发绑定同 cdn 推送。
@@ -275,7 +275,7 @@ ojm market yank crm 1.0.0 --site-url https://your-site --id <key_id> --restore  
   `ojm market verify` 验包**。升级安装即原子换版：DB 里旧版本行 `enabled=0`、新版本行
   `enabled=1`，两行同 seq；重装/回滚候选在市场页版本列表。
 - 等价 HTTP：`POST /api/oj-market/upload?name=<n>-<v>.tgz`，multipart 双文件顺序 `[tgz, sig]`；
-  该区 superadmin 专属（普通账号探测 `GET /api/oj-market/trust` 得 403，页面整区不渲染）。
+  该区仅 superadmin / publisher 可见（普通账号探测 `GET /api/oj-market/trust` 得 403，页面整区不渲染）。
 - 真机演练判据（2026-11-10 全链 PASS）：上传 Alert 逐字核指纹 → 目录行出现（`installed:null`）→
   TOFU 安装闭环（needs_trust 指纹逐字 → 信任确认 → 两段式重装 → done）→ 幂等重传 `idempotent:true`
   （信任确认后 `trusted:true`）→ 篡改 1 字节同名重传 409 且在库包 sha256 不变。
@@ -339,7 +339,7 @@ oj serve -c config.yaml        # 形态 A（config 已加 api 挂载时）；或
 ojm install crm@1.0.0 --site-url http://127.0.0.1:9778 --user superadmin --pass <口令>
 
 # ④ 首装陌生 key 必停在 needs_trust：指纹已随任务隐式提交，无需人工核对。
-#    superadmin 打开「方案市场 → 发布管理」，「信任审核」列表中找到该行，将
+#    superadmin 或 publisher 打开「方案市场 → 发布管理」，「信任审核」列表中找到该行，将
 #    trust.fingerprint 与 §2 记下的指纹比对后点「确认信任」——确认即入库；
 #    安装人随后重跑 install 续跑：
 ojm install crm@1.0.0 --site-url http://127.0.0.1:9778 --user superadmin --pass <口令>   # 重跑续跑
@@ -393,17 +393,17 @@ TOFU 没有免检通道：**只有模板内置的 oj-market（第一方包）用
 | 例行 `pnpm build`（`ojm build`）/跑过 `pnpm dev` 后，已装方案的市场菜单/页面全消失（`dist/web/modules.json` 只剩 app） | **0.2.72+ 已根治**：重建 modules.json 时自动从版本目录重物化已装方案 web 面并并入（条目旁车 `.ojm-module.json` 双落点）。此症状只在旧版出现；旧版愈合两步：① `POST /api/oj-market/backfill` 扫 `cdn/` 补市场目录行（从市场目录装的方案需要）；② 逐方案 `ojm install <name>[@version]` 重装同名同版本——web-only 包 api 锁零变更，重装只补 web 面 | 升 0.2.72+ 后例行 build/dev 不再冲菜单，无需任何愈合动作 |
 | 随站 bundle 反复装不上（方案市场页不见 oj-market 条目/无安装动作；审计表有收敛失败行） | 信任空窗（BOOTSTRAP_KEY 被吊销且信任库无 platform.release 公钥），或刚失败过仍在收敛冷却期 | 先推发布公钥进信任库，再删冷却文件 `modules/.install-tasks/.bundle-converge-cooldown.json` 立即重试（冷却默认 10 分钟，自愈等待亦可）。出厂首装（信任库空）由 BOOTSTRAP_KEY 自动播种，正常不该落此格 |
 | `sig_alg` / `sig_format` | 签名算法/.sig 结构不符 | 用当前 ojm 重签（旧版本工具产物） |
-| `needs_trust`（第五终态，非成功） | 站点第一次见这个 key | 指纹已随任务提交：superadmin 在发布管理「信任审核」列表确认 → 重跑 install |
+| `needs_trust`（第五终态，非成功） | 站点第一次见这个 key | 指纹已随任务提交：superadmin 或 publisher 在发布管理「信任审核」列表确认 → 重跑 install |
 | publish 报「包冲突：…字节不一致」（409） | 同 name@version 已有字节不同的包 | **升 version 重发**；确需覆盖须站点侧删行（superadmin） |
 | publish 报「name 所有权：已由 key 首发绑定」（409） | 方案名绑定过别的发布 key | 换方案名；或站点 superadmin 换主 |
 | publish 报「站点版本过旧（无 /api/oj-market/catalog）」 | 目标站点是文件索引时代的旧版 | 站点先升级脚手架到新版本（重跑 `ojm init --yes` 同步内置模块 + 重启宿主）再发布 |
 | publish 报「站点未配置 registry_id」（503） | 站点实际加载的 config（`oj serve -c <文件>`，任意文件名）的 `vars` 缺 `registry_id` | 站点管理员在「被 `-c` 加载的那份 config」的 `vars` 下补 `registry_id: <站点身份>` 后重启 |
 | 推送 401（签名不符） | 换字节/跨站重放，或 canonical 与站点重算不一致 | 原样重跑本命令（同字节幂等）；改过包则重签重推 |
-| 推送 403（key 不在信任库） | 站点还没信任你的发布 key | 站点 superadmin `ojm trust add` 或市场页信任确认 |
+| 推送 403（key 不在信任库） | 站点还没信任你的发布 key | 站点 superadmin `ojm trust add`（签名推送在验签前 fail-fast，不建安装任务，市场页信任审核列表不会出现该行） |
 | publish 报「一次只发布一份方案」 | 多方案工程走了自动链路 | §4.2 显式四步 |
 | 页面上传（§4.5）报 409「.sig 旁车验签失败——签名与实收字节不绑定」 | 两个上传槽里的 tgz 与 .sig 不是同批字节（签完又动过包 / 两对不同批次的文件混选） | 重新成对导出（§1 打包 + §3 签名），两个槽选同批文件；在库同版本包不受影响（拒绝不覆盖，sha256 可证） |
 | 页面上传（§4.5）提交即拒 pairMismatch | `.sig` 文件名不是 tgz 文件名 + `.sig`（协议按文件名配对） | 旁车保持 `<n>-<v>.tgz.sig` 原名成对带入，别改名 |
-| yank 403 | 不是该版本的发布 key（行 key_id 仲裁） | 用首发 key 操作；换主是 superadmin 面 |
+| yank 403 | 不是该版本的发布 key（行 key_id 仲裁） | 用首发 key 操作；换主是站点侧存储层操作（端点不提供） |
 | 打包报「缺少本方案的站点产物」 | 没先 `ojm build`；或**卸载方案时把 `dist/api/<name>-<ver>` 一并移除了**（2026-11-06 实测：卸载四同删含版本目录，重发同版本前必须重建）；或前端入口不在 `src/<模块>/web/entry.ts` | 先 `ojm build` 再 `--bundle`；补 entry |
 | 打包报「缺少 bundle 级契约」 | 没有 `solution.yaml` | 补契约（§0 前提 1） |
 | 装不到刚发的包 | 推送未完成（半成功）或 .sig/.tgz 顺序颠倒 | 重跑 publish（同字节幂等补齐）；站点 superadmin 可跑 `POST /api/oj-market/backfill` 对账自愈 |

@@ -106,6 +106,8 @@
 | `editor` | editor | 页面门编辑级 |
 | `viewer` | viewer | 页面门访客级 |
 
+> 另有内置角色 `publisher`（发布者；seed 建好角色、无同名默认账号，由 superadmin 在用户管理里给账号挂上）：可进方案市场「发布管理」做离线包上传、信任审核确认，以及安装/升级/回滚/启停/卸载（§10.3、§11.4）。目录回填 `backfill`、手动增删信任库 key（`ojm trust add` / `revoke`）、失败历史清理仍仅 superadmin。
+
 > 旧脚手架库（admin 绑 superadmin / must_change=1）**无需手工迁移**：seed 每次启动幂等重放，
 > 自动收敛为账号名=角色名并清零 must_change（`DELETE` 旧绑定 + `UPDATE`，见 `_platform/api/seed.sql`）。
 >
@@ -2144,7 +2146,7 @@ CLI 没账号也能发。目标站点的市场目录由站点自己的库承载�
 - `--check`：离线自检签名（不必靠装失败发现签错）。
 - `verify` 的边界声明保留：**校验通过只说明来源与完整性，不构成内容安全性背书**。
 
-**离线包上传（2026-11-10，superadmin，内网手动升级）**：`POST /api/oj-market/upload?name=<n>-<v>.tgz`，multipart 双文件顺序 `[tgz, sig]` 即协议（oj http 面不透出文件名）。内网站点无私钥场景的入库面：门禁人（superadmin）+ 旁车绑定双锚（服务端重算 sha256 重构包级 canonical 验签，首段 = 旁车自带 registry 身份）；行写语义与 `cdn/upload` 同源（同版本幂等 heal / 异字节 409 不碰盘 / name 所有权首发绑定 / manifestOfUpload 同一管线）；**未审指纹放行入库**（响应 `trusted:false`——目录 ≠ 信任，安装才是信任闸，unknown_key 停 needs_trust 走「信任审核」闭环）。UI 入口：「方案市场 → 发布管理 → 离线包上传」。部署注记：oj `server.max_upload_bytes` 默认 10MB。
+**离线包上传（2026-11-10，superadmin / publisher，内网手动升级）**：`POST /api/oj-market/upload?name=<n>-<v>.tgz`，multipart 双文件顺序 `[tgz, sig]` 即协议（oj http 面不透出文件名）。内网站点无私钥场景的入库面：门禁人（superadmin 或 publisher 角色）+ 旁车绑定双锚（服务端重算 sha256 重构包级 canonical 验签，首段 = 旁车自带 registry 身份）；行写语义与 `cdn/upload` 同源（同版本幂等 heal / 异字节 409 不碰盘 / name 所有权首发绑定 / manifestOfUpload 同一管线）；**未审指纹放行入库**（响应 `trusted:false`——目录 ≠ 信任，安装才是信任闸，unknown_key 停 needs_trust 走「信任审核」闭环）。UI 入口：「方案市场 → 发布管理 → 离线包上传」。部署注记：oj `server.max_upload_bytes` 默认 10MB。
 
 ---
 
@@ -2222,7 +2224,7 @@ ojm build --bundle crm        # 只打 src/crm/ 这一份；--bundle=crm 等价
 | **cdn** | `ojm install <name>[@version]` | 站点从自己的**目录库**解析（`market_release` 表：product+version 唯一行，含 sha256/size/签名四列/内嵌 manifest），再拉 `cdn/` 字节 |
 
 进目录库（cdn 源可达）有三条入库通道：发布方 `ojm market publish` 签名推送（首选，上文）；
-宿主侧 superadmin **页面上传入库**（内网/气隙交付，发布方包成对递入，见
+宿主侧 superadmin / publisher **页面上传入库**（内网/气隙交付，发布方包成对递入，见
 `publish-walkthrough.md` §4.5）；灾备/存量自愈 `POST /api/oj-market/backfill`（扫 `cdn/` 补录）。
 注意随站 bundle（`ojm init --yes` 落位的出厂包）**不在**目录库——按名安装前须先 backfill。
 
@@ -2242,7 +2244,7 @@ ojm build --bundle crm        # 只打 src/crm/ 这一份；--bundle=crm 等价
 ### 11.3 安装面速览
 
 `ojm install`（file/cdn 双源）→ 站点编排端点 `POST /api/oj-market/install`
-（需 superadmin）→ 十阶段状态机（§7 verify 闸语义的方案版，失败语义见下图）→
+（需 superadmin 或 publisher 角色；仅绑定 `market_owner_key` 的归属者只能装卸自己名下方案）→ 十阶段状态机（§7 verify 闸语义的方案版，失败语义见下图）→
 任务记录 `.install-tasks/<id>.json`（保留 10 条，800ms 轮询消费面）。市场页族端点
 （install/task/index/meta/trust/uninstall…）已全量登记 openapi.json，
 前端经 `src/oj-market/web/__client` 消费。
@@ -2321,8 +2323,7 @@ walkthrough §7.5；**2026-11-07 策略变更：出厂即装**——市场方案
 
 ### 11.4 生命周期命令与站点寻址约定
 
-`install` / `enable` / `disable` / `uninstall` / `trust` 都是**瘦客户端**——它们把请求发到目标站点
-（需 superadmin），本地只做「登录 → 提交 → 轮询任务至终态」并打印结果。三处寻址约定完全一致：
+`install` / `enable` / `disable` / `uninstall` 需 **superadmin 或 publisher** 角色（仅绑定 `market_owner_key` 的归属者只能装卸自己名下方案）；`trust` 的 `ls` 只读，`add` / `revoke` 改信任库仍仅 superadmin。它们都是**瘦客户端**——把请求发到目标站点，本地只做「登录 → 提交 → 轮询任务至终态」并打印结果。三处寻址约定完全一致：
 
 - `--site-url <站点地址>`：缺省 `http://127.0.0.1:9778`；
 - `--user <账号>` / `--pass <密码>`：站点凭据；
@@ -2416,8 +2417,8 @@ flowchart LR
     VER -->|"签名缺失"| E1["sig_missing 拒装"]
     VER -->|"算法 / key_id 命名 / .sig 结构违约"| E2["sig_alg / sig_key / sig_format 拒装"]
     VER -->|"验签不过"| E3["tampered 拒装"]
-    VER -->|"信任库无此 key"| TOFU["needs_trust：指纹已随任务提交，待 superadmin 审核"]
-    TOFU -->|"发布管理「信任审核」列表确认（superadmin）"| LIB[".solutions/trusted-keys.yaml 入库"]
+    VER -->|"信任库无此 key"| TOFU["needs_trust：指纹已随任务提交，待 superadmin / publisher 审核"]
+    TOFU -->|"发布管理「信任审核」列表确认（superadmin / publisher）"| LIB[".solutions/trusted-keys.yaml 入库"]
     LIB --> INST
     VER -->|"验签通过"| NEXT["继续 installing 后续阶段（§11.3）"]
   end
@@ -2454,7 +2455,7 @@ ojm install dist/<name>-<version>.tgz --site-url <站点> --user superadmin --pa
 ### 12.2 信任库与 TOFU（运维侧）
 
 **TOFU = Trust On First Use（首次使用即信任）**：陌生发布方的第一个包，安装器无法判断
-该不该信，于是首装停在 `needs_trust`，把公钥指纹随任务提交，由 **superadmin 在方案市场
+该不该信，于是首装停在 `needs_trust`，把公钥指纹随任务提交，由 **superadmin 或 publisher 角色在方案市场
 页面审核**——审核通过才入库，之后同一 key_id 直接放行。信任的建立因此有两条路：**模板
 内置的 oj-market 方案**用内置公钥免审核（§12.3），其余来源（含你自己 keygen 的身份、
 站点凭证下发的身份）一律走本节的页面审核——凭证只定 key_id 归属，站点在兑换时拿不到
@@ -2463,9 +2464,9 @@ ojm install dist/<name>-<version>.tgz --site-url <站点> --user superadmin --pa
 - 信任库 = `.solutions/trusted-keys.yaml`（key_id → 公钥 + added_at；首次绑定不可改，
   轮换 = 新增 key_id）。
 - **TOFU 审核流（2026-11-10 起）**：未知发布方首装 → 任务终态 `needs_trust`（非成功非
-  崩溃，staging 不清场），**指纹已随任务隐式提交，无需人工核对**；superadmin 打开
+  崩溃，staging 不清场），**指纹已随任务隐式提交，无需人工核对**；superadmin 或 publisher 打开
   「方案市场 → 发布管理」，「信任审核」列表列出所有待确认的发布方指纹（方案/版本/
-  key_id/指纹），核对后点「确认信任」即入库（仅 superadmin 可见该区，服务端判权）；
+  key_id/指纹），核对后点「确认信任」即入库（该区仅 superadmin / publisher 可见，服务端判权）；
   安装人随后重跑原安装命令续跑：
 
 ```bash
