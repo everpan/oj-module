@@ -124,9 +124,28 @@ export function useDropdownMenu() {
 		},
 		// 关闭的页签可能正是当前路由而 activeKey 在别家（预览类页签 addTab 不激活）：
 		// 移除后路由仍停在已关闭页面上（内容/菜单高亮卡死）——此时导航到活动页签。
+		//
+		// 判定「被关 tab 是否当前显示页」不能用 useLocation().pathname：预览页签在
+		// KeepAlive 缓存树里，tabbar 虽在缓存树外，但 302/程序化导航与 React 渲染存在时序差，
+		// useLocation 的值可能滞后于真实地址——用户点「不保存」关闭预览页时，pathname 仍是
+		// 来源页（网盘），于是 pathname===nodeKey 不成立、不导航，路由停在已关闭的预览页，
+		// 页面标题退化为活动 tab（网盘）。改用 window.location.pathname（浏览器真实地址，
+		// 不受 React 渲染时序/KeepAlive 影响）判定，确保关掉当前页必导航到活动页签。
 		[TabActionKeys.CLOSE]: async (nodeKey: string) => {
 			await removeTab(nodeKey);
-			if (removeTrailingSlash(pathname) === removeTrailingSlash(nodeKey)) {
+			// window.location.pathname 是 URL 编码的（中文路径如「商机」→ %E5%95%86%E6%9C%BA），
+			// 而 tab key（useLocation/react-router 口径）是解码后的——比较前必须 decodeURIComponent 归一，
+			// 否则中文路径的预览页签关闭时判断失败、不导航（用户「CSV 预览」场景正是中文名）。
+			const realPathname = typeof window !== "undefined" ? window.location.pathname : pathname;
+			const normalize = (p: string) => {
+				try {
+					return removeTrailingSlash(decodeURIComponent(p));
+				}
+				catch {
+					return removeTrailingSlash(p);
+				}
+			};
+			if (normalize(realPathname) === normalize(nodeKey)) {
 				const { activeKey, openTabs } = useTabsStore.getState();
 				const target = openTabs.has(activeKey)
 					? activeKey + (openTabs.get(activeKey)?.historyState?.search ?? "")
