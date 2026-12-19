@@ -287,6 +287,26 @@ describe("restoreInstalledFaces", () => {
 		expect(restoreInstalledFaces(root, dist, apiDist)).toEqual([]);
 	});
 
+	it("版本无关静态资源 prebuilt/ 随版本目录重物化（office 渲染器 403 回归）", () => {
+		const { root, dist, apiDist } = tempRoot();
+		writeState(root, { office: { version: "0.1.9", enabled: true } });
+		// face 在盘（entry.js），但 prebuilt 被 dist/web 擦除重建抹掉
+		writeFace(dist, "office", "0.1.9", {});
+		// 版本目录含 prebuilt（随包落 <name>/prebuilt/，与版本号平级）
+		const prebuiltSrc = join(apiDist, "office-0.1.9", "web", "modules", "office", "prebuilt");
+		fs.mkdirSync(join(prebuiltSrc, "html", "assets"), { recursive: true });
+		fs.writeFileSync(join(prebuiltSrc, "html", "manifest.json"), "{\"entry\":\"assets/index.js\"}");
+		fs.writeFileSync(join(prebuiltSrc, "html", "assets", "index.js"), "console.log(1);");
+
+		const restored = restoreInstalledFaces(root, dist, apiDist);
+
+		expect(restored).toEqual(["office"]);
+		expect(fs.existsSync(join(dist, "modules", "office", "prebuilt", "html", "manifest.json"))).toBe(true);
+		expect(fs.existsSync(join(dist, "modules", "office", "prebuilt", "html", "assets", "index.js"))).toBe(true);
+		// 幂等：再跑一次不重复
+		expect(restoreInstalledFaces(root, dist, apiDist)).toEqual([]);
+	});
+
 	it("无 state.yaml：零动作", () => {
 		const { root, dist, apiDist } = tempRoot();
 		expect(restoreInstalledFaces(root, dist, apiDist)).toEqual([]);

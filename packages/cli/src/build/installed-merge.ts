@@ -163,11 +163,30 @@ export function restoreInstalledFaces(projectRoot: string, distDir: string, apiD
 	const restored: string[] = [];
 	for (const [name, e] of Object.entries(state)) {
 		const faceDir = path.join(distDir, "modules", name, e.version);
-		if (fs.existsSync(faceDir))
+		const faceExists = fs.existsSync(faceDir);
+		// 版本无关静态资源（如 office 的 prebuilt 渲染器 html/sheets/...）：随包落在
+		// <name>/prebuilt/（与版本号平级），不随 <name>/<ver>/ 拷回。dist/web 整树擦除后
+		// 这里若漏拷，前端 fetch /modules/<name>/prebuilt/<renderer>/manifest.json 全 403
+		// （exp.wiz.top 2026-12-19 office 下所有应用空白）。独立于 face 判断：face 在盘但
+		// prebuilt 缺失也要补回（幂等）。
+		const prebuiltSrc = path.join(apiDist, `${name}-${e.version}`, "web", "modules", name, "prebuilt");
+		const prebuiltDst = path.join(distDir, "modules", name, "prebuilt");
+		const prebuiltRestored = (!fs.existsSync(prebuiltDst) && fs.existsSync(prebuiltSrc));
+		if (prebuiltRestored) {
+			fs.cpSync(prebuiltSrc, prebuiltDst, { recursive: true });
+			console.log(`[ojm] 已装方案「${name}」版本无关静态资源（prebuilt/）从版本目录重物化`);
+		}
+		if (faceExists) {
+			if (prebuiltRestored)
+				restored.push(name);
 			continue;
+		}
 		const versionDir = path.join(apiDist, `${name}-${e.version}`, "web", "modules", name, e.version);
-		if (!fs.existsSync(versionDir))
+		if (!fs.existsSync(versionDir)) {
+			if (prebuiltRestored)
+				restored.push(name);
 			continue;
+		}
 		fs.cpSync(versionDir, faceDir, { recursive: true });
 		// 版本目录根旁车随行入 face（旁车持久化在根、web 子树之外——不拷则 face 仍缺，
 		// 每次 release build 重复走最小条目重建降级）。
