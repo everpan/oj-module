@@ -233,9 +233,9 @@ describe("checkTarVolumeLimits（REG-CS8 三闸：条目数 → 总体积 → �
 });
 
 describe("体积上限常量（REG-CS8，Q13 拍板数值，全仓单源）", () => {
-	it("四常数口径与需求一致（50MB/200MB/5000/50MB）", () => {
+	it("四常数口径与需求一致（50MB/512MB/5000/50MB）", () => {
 		expect(MAX_PACKAGE_BYTES).toBe(50 * 1024 * 1024);
-		expect(MAX_UNPACKED_BYTES).toBe(200 * 1024 * 1024);
+		expect(MAX_UNPACKED_BYTES).toBe(512 * 1024 * 1024);
 		expect(MAX_ENTRIES).toBe(5000);
 		expect(MAX_SINGLE_ENTRY_BYTES).toBe(50 * 1024 * 1024);
 	});
