@@ -184,7 +184,7 @@ export default defineModule({
 	routes: [
 		{
 			path: "/${name}",
-			handle: { layout: "${shell}", order: 200, title: "${name}:menu.main" },
+			handle: { layout: "${shell}", category: "main", order: 200, title: "${name}:menu.main" },
 			children: [
 				{
 					index: true,
