@@ -32,7 +32,7 @@ import { MAX_PACKAGE_BYTES } from "#/_platform/_lifecycle/limits";
 
 import { manifestOfUpload } from "#/_platform/_lifecycle/manifest-of-upload";
 import { respond } from "#/_platform/_shared/respond";
-import { clampManifest, fail, packageCanonicalOf, parseSidecarSig, parseUploadFile } from "./shared";
+import { clampManifest, execOf, fail, healIfMissing, isObj, nowOf, packageCanonicalOf, parseSidecarSig, parseUploadFile, readFileOrNull, sha256Of, uploadFileBytesAt } from "./shared";
 import { authenticateSignedKey, UPLOAD_RATE_LIMIT, verifyCanonicalSig } from "./signed-auth";
 
 // 既有引用面兼容（tests/lifecycle/cdn-upload.spec.ts 等从本文件取）
@@ -71,47 +71,8 @@ export function cdnEnv(): CdnUploadEnv {
 	};
 }
 
-function isObj(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-// ── 注入面缺省回落 ─────────────────────────────────────────────────────────────────────────
-function execOf(env: CdnUploadEnv): ExecFace {
-	const g = globalThis as { exec?: { run: ExecFace["run"] } };
-	return env.exec ?? { run: (argv, opts) => g.exec!.run(argv, opts) };
-}
-
-function sha256Of(env: CdnUploadEnv): (data: Uint8Array) => string {
-	const g = globalThis as { crypto?: { sha256Hex?: (data: Uint8Array) => string } };
-	return env.sha256Hex ?? ((data: Uint8Array) => g.crypto!.sha256Hex!(data));
-}
-
-function nowOf(env: CdnUploadEnv): number {
-	return env.now?.() ?? Math.floor(Date.now() / 1000);
-}
-
-/** 上传载荷字节（upload/api.ts 先例双路径：小文件字节在手，大文件已流式落 blob 须走 blob.get） */
 async function uploadBytes(): Promise<Uint8Array | null> {
-	const h = http as { files?: Array<{ key?: string }>, file?: (i: number) => Promise<Uint8Array> };
-	if (!Array.isArray(h.files) || h.files.length === 0)
-		return null;
-	const meta = h.files[0]!;
-	return meta.key ? await blob.get(meta.key) : await h.file!(0);
-}
-
-async function readFileOrNull(path: string): Promise<Uint8Array | null> {
-	try {
-		return await fsFace().readFile(path);
-	}
-	catch {
-		return null;
-	}
-}
-
-/** 幂等自愈：盘上缺失才补写（存在即不动——绝不改写既有字节） */
-async function healIfMissing(path: string, bytes: Uint8Array): Promise<void> {
-	if (await readFileOrNull(path) === null)
-		await atomicWriteBytes(path, bytes);
+	return uploadFileBytesAt(0);
 }
 
 /** 发布审计（成败俱记 market_history；守卫式 insert，留痕失败不阻断主流程——history.ts 同语义） */

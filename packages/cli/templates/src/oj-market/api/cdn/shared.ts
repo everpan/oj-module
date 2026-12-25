@@ -5,6 +5,8 @@
 // 为什么在这里而非 _platform：文件名/旁车/钳制的消费方全在 oj-market 模块内
 // （_platform 内核不经手发布文件名），归模块私有。
 
+import type { ExecFace } from "#/_platform/_lifecycle/steps/extract";
+import { atomicWriteBytes, fsFace } from "#/_platform/_lifecycle/atomic";
 import { isValidKeyId, PUBLIC_KEY_HEX, publicKeyBytes32 } from "#/_platform/_lifecycle/trust";
 import { fail } from "#/_platform/_shared/respond";
 
@@ -54,8 +56,52 @@ export interface SidecarSig {
 	registry_id: string
 }
 
-function isObj(v: unknown): v is Record<string, unknown> {
+export function isObj(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** 注入面缺省惰性回落 globalThis.exec（每次 run 时再读全局，与既有闭包口径一致） */
+export function execOf(env: { exec?: ExecFace }): ExecFace {
+	const g = globalThis as { exec?: { run: ExecFace["run"] } };
+	return env.exec ?? { run: (argv, opts) => g.exec!.run(argv, opts) };
+}
+
+export function sha256Of(env: { sha256Hex?: (data: Uint8Array) => string }): (data: Uint8Array) => string {
+	const g = globalThis as { crypto?: { sha256Hex?: (data: Uint8Array) => string } };
+	return env.sha256Hex ?? ((data: Uint8Array) => g.crypto!.sha256Hex!(data));
+}
+
+export function verifyEd25519Of(env: { verifyEd25519?: (publicKey: string, msg: string, sigBase64: string) => boolean }): (publicKey: string, msg: string, sigBase64: string) => boolean {
+	const g = globalThis as { crypto?: { verifyEd25519?: (pk: string, msg: string, sig: string) => boolean } };
+	return env.verifyEd25519 ?? ((pk, msg, sig) => g.crypto!.verifyEd25519!(pk, msg, sig));
+}
+
+export function nowOf(env: { now?: () => number }): number {
+	return env.now?.() ?? Math.floor(Date.now() / 1000);
+}
+
+export async function readFileOrNull(path: string): Promise<Uint8Array | null> {
+	try {
+		return await fsFace().readFile(path);
+	}
+	catch {
+		return null;
+	}
+}
+
+/** 幂等自愈：盘上缺失才补写（存在即不动——绝不改写既有字节） */
+export async function healIfMissing(path: string, bytes: Uint8Array): Promise<void> {
+	if (await readFileOrNull(path) === null)
+		await atomicWriteBytes(path, bytes);
+}
+
+/** http.files 第 index 个文件字节（key 走 blob.get，否则 h.file(index)；越界/无 files → null） */
+export async function uploadFileBytesAt(index: number): Promise<Uint8Array | null> {
+	const h = http as { files?: Array<{ key?: string }>, file?: (i: number) => Promise<Uint8Array> };
+	if (!Array.isArray(h.files) || h.files.length <= index)
+		return null;
+	const meta = h.files[index]!;
+	return meta.key ? await blob.get(meta.key) : await h.file!(index);
 }
 
 /** 五字段结构校验（400 人话分流；加密学校验在 install verify 段——此处不重复） */

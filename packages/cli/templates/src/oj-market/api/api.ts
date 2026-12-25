@@ -40,7 +40,7 @@ import { allRows, pageArgs } from "#/_platform/_shared/service/infra/query";
 import { journalHeadOf, readCanonicalOrigin, readDeploymentVar, resolveDeploymentConfigPath, siteOrigin, withSiteOrigin } from "#/_platform/_shared/site-facade";
 import { backfillReleases } from "./backfill";
 import { BOOTSTRAP_KEY, seedBootstrapKey } from "./bootstrap";
-import { fingerprintOf } from "./cdn/shared";
+import { execOf, fingerprintOf, isObj, sha256Of, uploadFileBytesAt } from "./cdn/shared";
 import { authenticateSignedKey, verifyCanonicalSig } from "./cdn/signed-auth";
 import { fetchMcpCatalog } from "./mcp-catalog";
 import { uploadPackageBody } from "./upload";
@@ -189,11 +189,6 @@ export function marketEnv(): MarketEnv {
 	};
 }
 
-function isObj(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-/** 带 status 的可读失败（respond 收口成 json.fail，与 D14/B5 同一通道） */
 /**
  * canonical origin 惰性解析（REG-CS6）：env.canonicalOrigin 若已由测试/部署注入则直接用，
  * 否则读 `vars.canonical_origin`（优先 config 文件名无关的 vars 全局，回落旧 readCanonicalOrigin
@@ -238,11 +233,6 @@ async function requireCanonicalOrigin(env: MarketEnv): Promise<string> {
 	return co;
 }
 
-function execOf(env: MarketEnv): ExecFace {
-	const g = globalThis as { exec?: { run: ExecFace["run"] } };
-	return env.exec ?? { run: (argv, opts) => g.exec!.run(argv, opts) };
-}
-
 function reloadOf(env: MarketEnv): ReloadFace {
 	const g = globalThis as { server?: { reloadConfig: ReloadFace["reloadConfig"] } };
 	// env 显式注入优先；其次平台 server.reloadConfig（生产 oj 提供，oj 0.1.123+ 支持 force 透传）；
@@ -258,11 +248,6 @@ function reloadOf(env: MarketEnv): ReloadFace {
 function sha384Of(env: MarketEnv): (data: Uint8Array) => string {
 	// oj isolate 无 sha384 原语（0.1.78 实测）→ 纯 JS 过渡实现兜底；isolate 原语落地后可换回
 	return env.sha384B64 ?? sha384B64;
-}
-
-function sha256Of(env: MarketEnv): (data: Uint8Array) => string {
-	const g = globalThis as { crypto?: { sha256Hex?: (data: Uint8Array) => string } };
-	return env.sha256Hex ?? ((data: Uint8Array) => g.crypto!.sha256Hex!(data));
 }
 
 /**
@@ -509,11 +494,7 @@ async function resolveFromDb(base: string, name: string, reqVersion: string | nu
 
 /** 上传载荷字节（upload/api.ts 先例双路径：小文件字节在手，大文件已流式落 blob 须走 blob.get） */
 async function uploadBytes(): Promise<Uint8Array | null> {
-	const h = http as { files?: Array<{ key?: string }>, file?: (i: number) => Promise<Uint8Array> };
-	if (!Array.isArray(h.files) || h.files.length === 0)
-		return null;
-	const meta = h.files[0]!;
-	return meta.key ? await blob.get(meta.key) : await h.file!(0);
+	return uploadFileBytesAt(0);
 }
 
 /**
@@ -523,11 +504,9 @@ async function uploadBytes(): Promise<Uint8Array | null> {
  * 此处只保「是 JSON 对象」——非 JSON 即上传错误（人话 400，不进安装器）。
  */
 async function uploadSig(): Promise<Record<string, unknown> | null> {
-	const h = http as { files?: Array<{ key?: string }>, file?: (i: number) => Promise<Uint8Array> };
-	if (!Array.isArray(h.files) || h.files.length < 2)
+	if (!Array.isArray((http as { files?: unknown[] }).files) || (http as { files: unknown[] }).files.length < 2)
 		return null;
-	const meta = h.files[1]!;
-	const bytes = meta.key ? await blob.get(meta.key) : await h.file!(1);
+	const bytes = (await uploadFileBytesAt(1))!;
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(new TextDecoder().decode(bytes));
