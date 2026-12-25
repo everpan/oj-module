@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { buildBundle } from "../../bundle";
+import { validateContract } from "../../manifest-contract";
 
 // GNU tar 把 Windows 盘符绝对路径里的 `C:` 当「远程主机:路径」（Cannot connect to C: resolve failed），
 // 需 --force-local；但 Windows 自带 bsdtar 不支持该选项（报 Option --force-local is not supported），
@@ -139,6 +140,25 @@ describe("buildBundle · 正路径", () => {
 		const names = tarList(r.tgz);
 		expect(names).toContain("demo-solution-0.1.0/manifest.yaml");
 		expect(names.some(n => n.endsWith("/solution.yaml"))).toBe(false);
+	});
+
+	it("包内 manifest.yaml 落盘派生后的 routes：源契约无 routes 时包内自身过全量 validateContract（含 C2-33 health）", async () => {
+		// 复刻 ojm new --api 骨架：solution.yaml 只写 health 不写 routes，routes 由 entry.ts category 派生
+		const mfPath = join(project, "manifest.yaml");
+		const doc = parse(readFileSync(mfPath, "utf8")) as Record<string, unknown>;
+		delete doc.routes;
+		writeFileSync(join(project, "solution.yaml"), stringify(doc));
+		rmSync(mfPath);
+		const entryPath = join(project, "web/src/demo-solution/entry.ts");
+		writeFileSync(entryPath, readFileSync(entryPath, "utf8").replace("handle: { layout: \"container\",", "handle: { category: \"main\", layout: \"container\","));
+
+		const r = await pack();
+		const packedRaw = execFileSync("tar", [...TAR_LOCAL, "-xzOf", r.tgz, "demo-solution-0.1.0/manifest.yaml"], { encoding: "utf8" });
+		const packed = parse(packedRaw) as Record<string, unknown>;
+		expect(packed.health).toBe("/demo-solution/ping");
+		expect(Array.isArray(packed.routes)).toBe(true);
+		expect((packed.routes as Array<{ path: string }>).map(x => x.path)).toContain("/demo-solution");
+		expect(validateContract(packed)).toEqual([]);
 	});
 
 	it("src/<模块>/solution.yaml 作为 bundle 契约（模块级方案：契约与所打包模块同位）", async () => {

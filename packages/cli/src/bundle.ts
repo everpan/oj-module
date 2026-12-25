@@ -32,7 +32,7 @@ import type { ProjectLayout } from "./layout";
 import fs from "node:fs";
 import path from "node:path";
 
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { readModuleDefinition } from "./build";
 import { readBuiltinModules } from "./builtin";
 import { createDeterministicTgz } from "./deterministic-tar";
@@ -313,7 +313,8 @@ async function assembleBundle(projectRoot: string, layout: ProjectLayout, plan: 
 	try {
 		const root = path.join(staging, `${name}-${version}`);
 		fs.mkdirSync(root);
-		fs.copyFileSync(plan.contractPath, path.join(root, "manifest.yaml"));
+		// 落盘必须写「校验过的 plan.manifest」：R5 派生的 routes 只在内存 m 上，原样拷源契约会把派生结果丢掉（D6：安装 preflight C2-33 误拒 health）
+		fs.writeFileSync(path.join(root, "manifest.yaml"), stringify(m));
 
 		// api：oj build 产物原样入包（编译编排不在此重跑——作者先 oj build，本命令只校验与组装）
 		if (m.api !== undefined) {
