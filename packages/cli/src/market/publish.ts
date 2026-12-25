@@ -10,14 +10,13 @@
  * detached `.tgz.sig` 六字段，与 Form B archive.signature 同源同构）。
  */
 
-import type { BundleBuildResult } from "../bundle";
 import { createHash } from "node:crypto";
 import fs, { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { buildBundle } from "../bundle";
+import { buildBundle, peekContractName, resolveContractTargets } from "../bundle";
 import { createDeterministicTgz } from "../deterministic-tar";
 import { UsageError } from "../exit-codes";
 import { isValidKeyId } from "../keygen";
@@ -220,25 +219,32 @@ async function buildRealPackage(solutionRoot: string, staging: string, only?: st
 	// 默认 warn-only；CI 设 OJM_MODULE_STATE_STRICT=1 可在发布前硬拦。
 	const { scanSolutionModuleState, reportModuleStateFindings } = await import("../module-state-guard");
 	reportModuleStateFindings(scanSolutionModuleState(solutionRoot));
-	const builtList = await buildBundle(solutionRoot, { out: staging });
-	let built: BundleBuildResult | undefined;
+	// 方案选择预检先于打包：多方案拒绝与 --name 未命中都不应白打全量包，--name 命中只打一份
+	const targets = resolveContractTargets(solutionRoot);
+	const labelOf = (t: (typeof targets)[number]): string => t.moduleDir ?? peekContractName(t.contractPath) ?? "";
+	let hasSelection = false;
 	if (only !== undefined && only !== "") {
-		built = builtList.find(item => item.name === only);
-		if (built === undefined) {
-			const names = builtList.map(item => item.name).join("、");
+		try {
+			resolveContractTargets(solutionRoot, only);
+			hasSelection = true;
+		}
+		catch { /* 未命中 --name：走下方 market 拒绝文案 */ }
+		if (!hasSelection) {
+			const names = targets.map(labelOf).filter(Boolean).join("、");
 			throw new Error(`[ojm] market publish --real 未找到方案「${only}」（本工程用户方案：${names || "无"}）——核对 --name 后重试`);
 		}
 	}
-	else if (builtList.length === 1) {
-		built = builtList[0]!;
-	}
-	if (built === undefined) {
-		const names = builtList.map(item => item.name).join("、");
+	else if (targets.length > 1) {
+		const names = targets.map(labelOf).filter(Boolean).join("、");
 		throw new Error(
-			`[ojm] market publish --real 一次只发布一份方案，但该工程打出了 ${builtList.length} 份用户方案（${names}）。`
+			`[ojm] market publish --real 一次只发布一份方案，但该工程有 ${targets.length} 份用户方案（${names}）。`
 			+ "请加 --name <方案名> 指定发布哪一份，或改用显式链路：在方案工程里 `ojm build --bundle <name>`，再 `ojm sign dist/<name>-<version>.tgz --id <publisher>.<key>` 与推送。",
 		);
 	}
+	const builtList = await buildBundle(solutionRoot, { out: staging, ...(hasSelection ? { name: only } : {}) });
+	const built = builtList[0];
+	if (built === undefined)
+		throw new Error(`[ojm] market publish --real 未打出可发布的方案包（方案名：${only ?? "默认"}）`);
 	const tgzPath = path.join(staging, `${built.name}-${built.version}.tgz`);
 	fs.copyFileSync(built.tgz, tgzPath);
 	return { name: built.name, version: built.version, tgzPath, sha256: built.sha256 };

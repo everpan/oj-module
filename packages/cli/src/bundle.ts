@@ -103,7 +103,7 @@ function collectModuleContracts(projectRoot: string): BundleTarget[] {
 }
 
 /** 读契约 name 用于优先级矩阵的快速比对（坏契约不在此处报错——planBundle 会给正式错误） */
-function peekContractName(contractPath: string): string | undefined {
+export function peekContractName(contractPath: string): string | undefined {
 	try {
 		const parsed = parseManifest(fs.readFileSync(contractPath, "utf8"));
 		return parsed.ok ? (parsed.manifest.name as string) : undefined;
@@ -132,7 +132,7 @@ function collectContractTargets(projectRoot: string): { root?: string, module: B
  * 内置排除只是便利机制不是安全边界：伪造/删除名单的最坏后果在打包侧，
  * 安装侧信任链（签名 + 信任库，fail-closed）与它无关。
  */
-function resolveContractTargets(projectRoot: string, name?: string): BundleTarget[] {
+export function resolveContractTargets(projectRoot: string, name?: string): BundleTarget[] {
 	const { root: rootContract, module: moduleContracts, builtin } = collectContractTargets(projectRoot);
 
 	// --bundle <name>：先按目录名选模块级契约，再比对根契约 name
