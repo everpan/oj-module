@@ -40,7 +40,7 @@ export default function LayoutTabbar() {
 	const { flatRouteList } = useAccessStore();
 	const { activeKey, isRefresh, setActiveKey, setIsRefresh, openTabs, addTab, insertBeforeTab } = useTabsStore();
 	const homePath = useHomePath();
-	const [items, onClickMenu] = useDropdownMenu();
+	const [items, onClickMenu] = useDropdownMenu(homePath);
 
 	const tabItems: TabItemProps[] = Array.from(openTabs.values()).map((item) => {
 		const tabLabel = item.newTabTitle ?? item.label;
@@ -124,10 +124,10 @@ export default function LayoutTabbar() {
 					onClick={() => onClickMenu(TabActionKeys.REFRESH, activeKey)}
 				/>
 				{tabbarShowMaximize ? (<TabMaximize className="h-full border-l rounded-none border-l-colorBorderSecondary" />) : null}
-				{tabbarShowMore ? (<TabOptions activeKey={activeKey} className="h-full border-l rounded-none border-l-colorBorderSecondary" />) : null}
+				{tabbarShowMore ? (<TabOptions activeKey={activeKey} homePath={homePath} className="h-full border-l rounded-none border-l-colorBorderSecondary" />) : null}
 			</div>
 		),
-	}), [isRefresh, activeKey, onClickMenu, tabbarShowMore, tabbarShowMaximize]);
+	}), [isRefresh, activeKey, onClickMenu, tabbarShowMore, tabbarShowMaximize, homePath]);
 
 	/**
 	 * 活动标签页被关闭，自动导航到合适路由
@@ -166,7 +166,7 @@ export default function LayoutTabbar() {
 		const isDefaultTabMissing = !Array.from(openTabs.keys()).includes(homePath);
 
 		if (isDefaultTabMissing) {
-			const routeTitle = flatRouteList[homePath]?.handle?.title as string;
+			const routeTitle = (flatRouteList[homePath]?.handle?.title ?? flatRouteList[`${homePath}/`]?.handle?.title) as string;
 			insertBeforeTab(homePath, {
 				key: homePath,
 				label: isValidElement(routeTitle) ? (routeTitle as ReactElement<{ children: string }>).props?.children : routeTitle ?? homePath,

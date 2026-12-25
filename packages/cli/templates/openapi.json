@@ -6094,7 +6094,8 @@
 											"type": "object",
 											"required": [
 												"methods",
-												"site_title"
+												"site_title",
+												"home_path"
 											],
 											"properties": {
 												"methods": {
@@ -6104,6 +6105,9 @@
 													}
 												},
 												"site_title": {
+													"type": "string"
+												},
+												"home_path": {
 													"type": "string"
 												}
 											}

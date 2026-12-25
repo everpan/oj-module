@@ -2,6 +2,7 @@ import type { AppRouteRecordRaw } from "#src/router/types";
 
 import { useMemo } from "react";
 import { matchRoutes } from "react-router";
+import { exceptionPath, loginPath } from "#src/router/extra-info";
 import { useAccessStore } from "#src/store/access";
 import { useGlobalStore } from "#src/store/global";
 import { useUserStore } from "#src/store/user";
@@ -11,9 +12,9 @@ export const FALLBACK_HOME_PATH = "/home";
 
 /**
  * 解析对当前用户可达的首页路由（纯函数，判定规则对齐 auth-guard）。
- * 不可达情形一律回落 `fallback`（默认 `/home`）：非法路径、路由表无匹配、
- * 匹配链上 handle.roles 与 userRoles 无交集（ignoreAccess 除外）、末级为仅含
- * 非 index 子路由的分组（auth-guard 对此类路径跳 404）。
+ * 不可达情形一律回落 `fallback`（默认 `/home`）：非法路径、自指根路径/登录页、
+ * 异常兜底页、未匹配具体路由（末级命中 `*` 兜底也算未命中）、匹配链上
+ * handle.roles 与 userRoles 无交集（ignoreAccess 除外）、末级仅含非 index 子路由。
  */
 export function resolveAccessibleHome(
 	homePath: string | null | undefined,
@@ -25,11 +26,14 @@ export function resolveAccessibleHome(
 	if (!trimmed || !trimmed.startsWith("/") || trimmed.startsWith("//") || /[\s\\?#]/.test(trimmed))
 		return fallback;
 	const target = trimmed.replace(/\/+$/, "") || "/";
+	if (target === "/" || target === loginPath || target.startsWith(`${exceptionPath}/`))
+		return fallback;
 	if (!routeList?.length)
 		return target;
 
 	const matches = matchRoutes(routeList, target);
-	if (!matches?.length)
+	// routeList 常含 path:"*" 404 兜底：命中 * 或 B16 已裁掉的路由都视为不可达
+	if (!matches?.length || matches.some(m => (m.route as AppRouteRecordRaw).path?.includes("*")))
 		return fallback;
 
 	const lastRoute = matches[matches.length - 1]?.route as AppRouteRecordRaw | undefined;
@@ -57,10 +61,11 @@ export function getHomePath(fallback: string = FALLBACK_HOME_PATH): string {
 	);
 }
 
-/** React 组件订阅可达首页：配置、路由表或用户角色变化时自动重算 */
-export function useHomePath(fallback: string = FALLBACK_HOME_PATH): string {
+/** React 组件订阅可达首页：配置、路由表或用户角色变化时自动重算；routes 可指定调用方的实际路由表 */
+export function useHomePath(fallback: string = FALLBACK_HOME_PATH, routes?: AppRouteRecordRaw[]): string {
 	const homePath = useGlobalStore(s => s.homePath);
-	const routeList = useAccessStore(s => s.routeList);
+	const storeRoutes = useAccessStore(s => s.routeList);
 	const roles = useUserStore(s => s.roles);
-	return useMemo(() => resolveAccessibleHome(homePath, routeList, roles, fallback), [homePath, routeList, roles, fallback]);
+	const effectiveRoutes = routes ?? storeRoutes;
+	return useMemo(() => resolveAccessibleHome(homePath, effectiveRoutes, roles, fallback), [homePath, effectiveRoutes, roles, fallback]);
 }

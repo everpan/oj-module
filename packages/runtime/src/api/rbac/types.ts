@@ -87,7 +87,7 @@ export interface LoginMethods {
 	methods: Array<"local" | "ldap" | "sso" | "wecom">
 	/** 站点标题（framework.site_title），登录页匿名设置浏览器标签 */
 	site_title: string
-	/** 首页路由（framework.home_path），未配置为 /home */
+	/** 首页路由（framework.home_path），未配置为 /home，空串表示默认首页 */
 	home_path?: string
 }
 

@@ -148,9 +148,11 @@ async function hydrateUser(): Promise<void> {
  * 登录/登出都会经 auth store reset() 清空 user store（宿主链无 AuthGuard 重新
  * 拉取），token 变化即重新定角色。
  */
+let lastRoleSyncPromise: Promise<void> = Promise.resolve();
+
 useAuthStore.subscribe((state, prev) => {
 	if (state.token !== prev.token) {
-		void hydrateUser().then(async () => {
+		lastRoleSyncPromise = hydrateUser().then(async () => {
 			// UC-2：菜单覆盖表与角色同批就位——getRoutes() 的 applyMenuOverride 消费
 			// module-loader 的覆盖表，宿主链无 AuthGuard（那里的 loadMenuOverrides
 			// 时序覆盖不到这里），登录/登出重登记前不拉取会沿用 Boot 期快照，
@@ -180,7 +182,27 @@ let shellRouter: ReturnType<typeof createBrowserRouter> | null = null;
  * catch-all 兜底。Boot 建表与登录后重登记共用同一构建口，保证两处同源。
  */
 function ShellHomeRedirect() {
-	const homePath = useHomePath();
+	// 匹配表与兜底首路由取宿主真实渲染路由（getHostRoutes 同源），无 /home 模块的外部工程回退首路由
+	const hostRoutes = getHostRoutes();
+	const homePath = useHomePath(hostRoutes[0]?.path ?? "/home", hostRoutes);
+	const [synced, setSynced] = useState(false);
+
+	// SPA 登录无 redirect 时落到这里：等 token 订阅的角色拉取与路由重登记完成再跳转，
+	// 避免按登录前演示角色/旧路由表误判受限首页。
+	useEffect(() => {
+		let active = true;
+		const done = () => {
+			if (active)
+				setSynced(true);
+		};
+		void lastRoleSyncPromise.then(done, done);
+		return () => {
+			active = false;
+		};
+	}, []);
+
+	if (!synced)
+		return null;
 	return <Navigate to={homePath} replace />;
 }
 

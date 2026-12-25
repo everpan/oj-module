@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { useNavigate, useSearchParams } from "react-router";
 import { useAuthStore } from "#src/store/auth";
-import { getRedirectPath } from "#src/utils/get-redirect-path";
+import { getExplicitRedirectPath } from "#src/utils/get-redirect-path";
 
 /**
  * 内置登录兜底页（极简形态）。
@@ -34,7 +34,7 @@ export default function Login() {
 	const handleFinish = async (values: LoginInfo) => {
 		setLoading(true);
 		login(values).then(() => {
-			navigate(getRedirectPath(searchParams));
+			navigate(getExplicitRedirectPath(searchParams) ?? "/");
 		}).catch(() => {
 			// 失败提示已由 request 层 / auth store 统一吐司，这里只吞 rejection
 		}).finally(() => {

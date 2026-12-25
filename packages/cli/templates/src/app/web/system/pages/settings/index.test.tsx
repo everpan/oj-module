@@ -6,6 +6,7 @@ import { createInstance } from "i18next";
 
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { schemas } from "../../__client/api.schemas";
 import enUS from "../../locales/en-US.json";
 import zhCN from "../../locales/zh-CN.json";
 import SettingsPage from "./index";
@@ -78,6 +79,12 @@ describe("站点管理页：首页路由配置（framework.home_path）", () => 
 		renderPage();
 		expect(await screen.findByText("首页路由")).toBeTruthy();
 		expect((screen.getByDisplayValue("/home") as HTMLInputElement).value).toBe("/home");
+	});
+
+	it("契约生成物同步：systemLoginMethodsGet schema 保留 home_path 字段", () => {
+		const parsed = schemas.systemLoginMethodsGet.data.safeParse({ methods: ["local"], site_title: "t", home_path: "/wiki" });
+		expect(parsed.success).toBe(true);
+		expect(parsed.success && "home_path" in parsed.data && parsed.data.home_path).toBe("/wiki");
 	});
 
 	it("s2：保存首页路由后调用 setHomePath 即时生效", async () => {

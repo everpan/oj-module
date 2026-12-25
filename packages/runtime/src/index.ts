@@ -149,7 +149,7 @@ export { getAllExpandedKeys } from "./utils/get-all-expanded-keys";
 export { getAppInfo } from "./utils/get-app-info";
 
 // redirect 解析出口（P3，login 模块化：模块登录页成功后调它跳转）
-export { getRedirectPath } from "./utils/get-redirect-path";
+export { getExplicitRedirectPath, getRedirectPath } from "./utils/get-redirect-path";
 
 // 登录失败人话文案（UC-1：按 fetchLogin 抛错的 status 类别映射，宿主/登录页共用）
 export { loginErrorText } from "./utils/login-error";

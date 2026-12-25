@@ -1,10 +1,11 @@
 import {
 	DEFAULT_TENANT,
 	fetchLoginMethods,
-	getRedirectPath,
+	getExplicitRedirectPath,
 	loginErrorText,
 	resolveApiBase,
 	useAuthStore,
+	useGlobalStore,
 	useTenantStore,
 } from "@oj-module/runtime";
 import { Alert, Button, Form, Input, Skeleton, Tabs, Typography } from "antd";
@@ -100,6 +101,9 @@ export default function LoginPage() {
 		fetchLoginMethods()
 			.then((r) => {
 				setKnown(true);
+				// 同步站点首页路由（含空串恢复默认），SPA 不刷新重登录也能拿到最新配置
+				if (typeof r.home_path === "string")
+					useGlobalStore.getState().setHomePath(r.home_path);
 				// 站点标题（framework.site_title）经匿名端点回传，登录页即可设置浏览器标签；
 				// 其他已登录页保持随菜单（layout-effects 的路由标题），此处仅在登录页生效。
 				if (r.site_title)
@@ -159,7 +163,7 @@ export default function LoginPage() {
 			else
 				useTenantStore.getState().clear();
 			await login({ username: values.username, password: values.password, method });
-			navigate(getRedirectPath(search));
+			navigate(getExplicitRedirectPath(search) ?? "/");
 		}
 		catch (e) {
 			// UC-1：按失败类别映射人话文案，不透传 ky HTTPError 原文

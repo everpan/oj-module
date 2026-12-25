@@ -165,6 +165,7 @@ export const mapTree = _fn;
 export const getAllExpandedKeys = _fn;
 export const getAppInfo = _fn;
 export const getRedirectPath = _fn;
+export const getExplicitRedirectPath = _fn;
 // UC-1/UC-2（202612091640）：登录错误文案 + 菜单覆盖表拉取
 export const loginErrorText = _fn;
 export const fetchMenuOverrides = _fn;

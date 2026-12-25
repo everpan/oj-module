@@ -205,7 +205,8 @@ export const schemas = {
 	"systemLoginMethodsGet": {
 		data: z.object({
 	"methods": z.array(z.string()),
-	"site_title": z.string()
+	"site_title": z.string(),
+	"home_path": z.string()
 }),
 	},
 	"systemMenusGet": {

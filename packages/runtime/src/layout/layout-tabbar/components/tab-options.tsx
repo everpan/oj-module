@@ -17,6 +17,7 @@ import { useDropdownMenu } from "../hooks/use-dropdown-menu";
 interface TabOptionsProps {
 	activeKey: string
 	className?: string
+	homePath: string
 }
 
 /**
@@ -25,9 +26,9 @@ interface TabOptionsProps {
  * @param {TabOptionsProps} props - 组件属性
  * @returns {JSX.Element} TabOptions组件
  */
-export function TabOptions({ activeKey, className }: TabOptionsProps) {
+export function TabOptions({ activeKey, homePath, className }: TabOptionsProps) {
 	const [isOpen, setIsOpen] = useState(false);
-	const [items, onClickMenu] = useDropdownMenu();
+	const [items, onClickMenu] = useDropdownMenu(homePath);
 
 	/**
 	 * 处理下拉菜单的显示状态变化
