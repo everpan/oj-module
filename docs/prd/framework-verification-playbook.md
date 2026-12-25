@@ -37,19 +37,23 @@
 > npm `@oj-bin/oj` latest 已到 **0.2.10**，`MIN_OJ_VERSION=0.2.10`；fresh `init` 走真实 npm vendor 下载 `bin/oj` 0.2.10 无门禁拦截。
 > 快线 §0.3、方言线 §0.4（MySQL 8.4 / PG 16 与 sqlite 迁移账本 `_platform 13/auth 3/home 2/notification 6/publish 1`、表 34、`sys_setting` 9 三方一致）、
 > §0.5 pack → §1 init → §1.5 自治门禁 → §2 依赖 → §3 探针 → §4 契约 → §5 build+tsc 0 error → §6 dev → §7 preview 全过；
-> §7.5 A–F、§7.4 walkthrough **13 PASS / 0 FAIL**（`--only neg-evil` 单跑 PASS、报告脱敏 grep 0 命中）、§7.6 Phase B A/C 与 B 主 riding 收敛
+> §7.5 A–F、§7.4 walkthrough **13 PASS / 0 FAIL**（`--only neg-evil` 单跑 PASS、报告脱敏 grep 0 命中）、§7.6 Phase B A/C、B 主 riding 收敛与 B 信任空窗恢复
 > （纯 `oj serve`、11 段全 ok、`manifests.yaml` 逐字节不变）、§7.7 市场闭环（远端 publish → `catalog` → `install` 四重落点；用 `store`
 > 避开 §4 同名 `books` 双轨撞名）、§7.8 离线上传（页面 Alert 指纹逐字一致 + 未入库提示、TOFU 11 段全 ok、幂等/篡改 409/坏名 400）、
 > §7.9 配置表线（`config init` 现导 **6 段含 platform**；静置 12s 无空闲自退；202 rollout / 触发 / 回滚 sha 还原 / 脱敏 unchanged / 负向 400·400·403 /
-> export 段集一致 / YAML `OJ_SUPERVISOR=off` 单进程）全过。§6.5：`test:cli` **905 passed | 1 skipped**、模板 vitest **1435 passed**、
-> 根 vitest **1372 passed / 12 failed / 1 skipped**（12 例全在 5 个既有 runtime 坏档）、e2e **35 passed / 6 failed**（wecom 4 条 +
-> `mcp-service` 工具数锚点 119→121 过期 + `config-dark-theme` 误在 YAML webServer 断言 DSN 专属段 Menu；后两条为既有用例腐化非产品回归）。
+> export 段集一致 / YAML `OJ_SUPERVISOR=off` 单进程）全过。§6.5（追加修复后最新实测）：`test:cli` **909 passed | 1 skipped**、模板 vitest **1435 passed**、
+> 根 vitest **1384 passed / 0 failed / 1 skipped**（原 5 个坏档 12 例已清零）、e2e **37 passed / 4 failed**（41 条，失败仅剩既有 wecom W1/W6/W4/W5 4 条挂账）。
 > 实锤并修复 **D1** init 漏发 `css-modules.d.ts`（`b58d9dd2`）、**D2** `new` 骨架根 handle 缺 `category:"main"`（`16057da1`）、
 > **D3** 普通 build 预警未做 R5 派生误报 `routes-empty`（`e4dc62e4`）、**D4** `new --api` 缺 `health` 致安装 smoke 误探页面（`6226e3e5`）、
 > **D5** 例行 build 后已装方案 `modules.json` 永久丢 `integrity`（`34520c62`，按 `entry.js` 重算 sha384 并回填旁车）、
 > **D6** `build --bundle` 包内 `manifest.yaml` 原样拷源契约丢内存派生 `routes` 致 C2-33 拒装（`2e9a626e`，改落盘 `stringify(plan.manifest)`）；
-> 另同步 `emit-client` JSDoc 与模板 `__client`（`be8f6248`、`47da5e59`）。未覆盖子项仅 §7.6 B 的 `needs_trust` 信任空窗（`platform.release`
-> 为 BOOTSTRAP 隐式信任不在库表，`DELETE` 返 `revoked:false`）。详见附录 A 首条与 `docs/plans/20261225-1259-oj-0.2.10-playbook-drill-plan.md`。
+> 另同步 `emit-client` JSDoc 与模板 `__client`（`be8f6248`、`47da5e59`）。
+> **同日追加清零**（`docs/plans/20261225-1422-playbook-followup-fixes.md`）：① §7.6 B 的 `needs_trust` 信任空窗恢复子路径已在预置空信任库
+> （`.solutions/trusted-keys.yaml` = `trusted_keys: {}`）的干净副本 `ride-tofu` 真机全过（`needs_trust`/无冷却 → `POST /trust/key` `added` → 重触发
+> `done` 11/11、`manifests.yaml` 逐字节不变）。更正此前误判：`platform.release` **不是**不可吊销的隐式信任，它是 `seedBootstrapKey` 正常写入信任库的普通条目；
+> 看到 `keys:[]` 是因为信任库文件已被预置/初始化为空库，`seedBootstrapKey` 遵循 G5 防复活纪律（库文件存在即不补种）而未播种。② 根 vitest 12 例失败（Node 残缺占位
+> `localStorage` 被 zustand persist 缓存）与 e2e `mcp-service`/`config-dark-theme` 两条腐化用例已修复；③ `market publish --real` 多方案/`--name` 预检已提前到打包前。
+> 详见附录 A 首条与两份计划。
 
 > **上次演练结论（2026-12-14 配置表线首轮，cli/runtime 0.2.201 打包态 / oj 0.2.1）**：**CRUD 主链全过，实锤 2 项跨仓缺陷**——
 > §0.5 pack 0.2.201 双包 → fresh init（`global.d.ts` 单一真源真机复验 ✓）→ build + `ojm api --check` 0/0 →
@@ -277,6 +281,8 @@ node ../bin/ojm.mjs keygen --credential "$TOKEN" \
 - [ ] 用这把密钥做签名自检（没有用户方案包时，拿 `dist/<模块>-0.1.0.tgz` 代替即可）：
 
 ```bash
+# 警告：--check 名字像只读自检，实则会先重写同名 <tgz>.sig 再校验（非 dry-run）！
+# 本步只对 dist/ 自己的产物跑；切勿对 packages/cli/templates/dist 出厂 bundle 跑（会把 platform.release 签名覆盖掉）。
 node ../bin/ojm.mjs sign dist/web-0.1.0.tgz --id quickline-demo.publisher01 \
   --key /tmp/quickline-keys/private.pem --registry-id oj-registry --check
 # 期望：[ojm] 自检通过：签名与包体匹配（指纹 …）
@@ -490,6 +496,9 @@ list.get.response = { type: "array", items: { /* data payload */ } };
 export default list;
 ```
 
+> **`insert`/`update`/`delete` 必须链 `.run()` 才执行 SQL**：`db.table("x").insert({...})` 返回 `QueryBuilder` 而非 Promise，漏 `.run()` 时
+> `await` 非 thenable 静默通过、handler 照常 `json.ok` 但库中零写入；模板 `tsconfig.json` 又 `exclude` 了 `src/*/api`，`tsc --noEmit` 查不到此漏（2026-12-25 踩坑实锤）。
+
 然后：
 
 ```bash
@@ -589,9 +598,9 @@ pnpm test:e2e      # playwright 浏览器套件（真实 shell-dist + templates�
 
 **检查点**
 
-- [ ] `pnpm test` 无新增失败（注：0.2.68 时要求全绿；2026-12-25 实测未排除全量为 **1372 passed / 12 failed / 1 skipped**，12 例全在 5 个既有 runtime 坏档 `keep-alive-layer`/`mobile-menu-autoclose`/`layout-menu-open-keys`/`solution-routes-store`/`portal-container`，核对失败清单不超此范围即可。0.2.68 起原判据：admin 子树 id 与 `/system/<模块根>/admin/*` 同空间、`resolveRoutePath(route[, ...ancestors])` 祖先链结果 === 框架全管线重写后 id、`category:"admin"` 未声明 layout 默认 `container`、门禁三态漂移、`--yes` 恢复范围）
+- [ ] `pnpm test` 全绿无失败（2026-12-25 追加修复后实测 **1384 passed / 0 failed / 1 skipped**；此前 5 个 runtime 坏档 12 例失败系 Node 残缺占位 `localStorage` 被 zustand persist 在 import 期缓存所致，已在 `packages/runtime/src/setupTests.ts` 根治。原判据：admin 子树 id 与 `/system/<模块根>/admin/*` 同空间、`resolveRoutePath(route[, ...ancestors])` 祖先链结果 === 框架全管线重写后 id、`category:"admin"` 未声明 layout 默认 `container`、门禁三态漂移、`--yes` 恢复范围）
 - [ ] `pnpm test:e2e`：侧栏主菜单与底部「系统设置」同时展开互不遮挡、各自可滚（`sidebar-menu-overflow` 用例）；系统页登录/渲染/i18n 通过
-- [ ] e2e 已知挂账：**既有 wecom 4 条失败**（W1/W6 登录页企微 tab、W4/W5 `/system/wecom` 404）——另自 2026-12-25 起实测套件已扩编至 **41 条**，除 wecom 4 条外还有 2 条既有用例腐化/前置错位：`mcp-service.spec.ts` 硬编码工具数锚点（119 → 实测 121，随 openapi 同步）与 `config-dark-theme.spec.ts`（断言 DSN 表配置专属段 Menu，但 e2e `webServer` 起 YAML 配置模式，按设计渲染 `yamlModeHint` Empty）。2026-12-25 实测 **35 passed / 6 failed**；核对判据 = 失败清单不超出这 6 条既有项，超出才算新增回归
+- [ ] e2e 已知挂账：**仅剩既有 wecom 4 条失败**（W1/W6 登录页企微 tab、W4/W5 `/system/framework/wecom` 相关路由 404 或超时）——套件共 **41 条**，2026-12-25 修复 `mcp-service` 工具数动态锚点、`config-dark-theme` 的 `dsn_mode` 拦截注入及登录 IP 限流窗口清理后实测 **37 passed / 4 failed**；核对判据 = 失败清单恰为 wecom W1/W6/W4/W5 4 条，超出才算新增回归
 
 ## 7. 预览（可选，验证 release 形态）
 
@@ -887,8 +896,8 @@ mv /tmp/ojm-verify/_stash/erp.yaml src/erp/solution.yaml
 **F. `market publish --real` 多方案拒绝**
 
 ```bash
-# 注意前置门禁顺序：须给可达站点地址与有效私钥（否则先被「须指定目标站点」「私钥文件不存在」拦下），
-# 且目标站点 vars.registry_id 已配；多方案拒绝发生在全部临时包构建完成之后（2026-12-25 实测）
+# 注意门禁顺序：`--site-url` 必填与有效签名身份（--key/--id）先于方案预检；方案预检（多方案/--name 未命中）在打包之前直接拒绝
+# （自 fa842d6a 起不再白打全部临时包，其它方案坏契约也不影响未选中的目标方案）；站点 vars.registry_id 与推送信任库在构建签名后才检查。
 node "$CLI_PKG/bin/ojm.mjs" market publish --real . --id demo.publisher \
   --site-url http://127.0.0.1:9778 --key /abs/path/to/private.pem --registry-id oj-registry
 ```
@@ -959,17 +968,22 @@ grep -A1 "oj-market:" modules/.solutions/state.yaml   # 出厂收敛后已装行
 
 > 新策略下主路径已由文首「出厂即装」覆盖（dev/preview 就绪自动收敛，BOOTSTRAP_KEY 免 TOFU）。
 > 本节定位 = 纯 `oj serve` 形态（CLI 不在环）/ 收敛失败愈合 / 手工触发验证。needs_trust 信任空窗
-> 子路径现仅可达于 BOOTSTRAP_KEY 被运维吊销（G5 不复活语义）或旧工程信任库预置但缺
-> `platform.release` 的场景。
+> 子路径可达于 BOOTSTRAP_KEY 被运维吊销（G5 不复活语义）或信任库预置但缺 `platform.release`
+> （如预置已初始化空库 `trusted_keys: {}`——库文件一旦存在，`seedBootstrapKey` 即不再补种，防吊销后复活）。
+> 注意 `platform.release` 是正常入库、正常出现在 `GET /trust` `keys` 里的普通信任条目，并非「不可吊销的隐式信任」；
+> 若 `keys:[]`，先检查信任库文件是否已是存在但为空的文件。
 
 ```bash
 # 0) 先把 config.yaml 的 platform.root 从 `src` 改成 `dist/api`（与 api 挂载同源）。
 #    漏改则起站直接拒：`platform.root (…/src) must be mounted as an api mount …`（2026-11-08 实测；
 #    这不是缺陷，是装配层要求 root 与托管目录同源）。
-# 1) 起站（module-root release 形态；基座必须钉 /api——缺省 /v1/api 会让框架侧请求全打穿到 SPA，见 §9）：
+# 1) 信任空窗预置（必须在起站/首次 riding 触发之前做，仅限演练副本）：
+#    预置已初始化空信任库（库文件存在时 seedBootstrapKey 按 G5 防复活纪律不再自动补种）。
+mkdir -p .solutions && printf 'trusted_keys: {}\n' > .solutions/trusted-keys.yaml
+# 2) 起站（module-root release 形态；基座必须钉 /api——缺省 /v1/api 会让框架侧请求全打穿到 SPA，见 §9）：
+#    若 config.yaml 的 mounts 已自带 `/api` 挂载且 platform.root 已是 dist/api，直接 `./bin/oj serve -c config.yaml` 即可
+#    （只给 `-b /api` 不给 `--api-path` 会报 `requires --api-path`；`--api-path` 与 config 重复 api 挂载同给会报模块重复声明）。
 ./bin/oj serve --api-path dist/api -b /api --daemon
-
-# 信任空窗子路径（BOOTSTRAP_KEY 已被运维吊销，或旧工程信任库预置但缺 platform.release）→
 # 收敛验签停在 needs_trust（预锁段即停）：
 curl "http://127.0.0.1:9778/api/oj-market/index?page=1&size=5" -H "authorization: Bearer $TK" -H 'X-TENANT-ID: default'
 curl "http://127.0.0.1:9778/api/oj-market/history?page=1&size=3" -H "authorization: Bearer $TK" -H 'X-TENANT-ID: default'
@@ -978,16 +992,16 @@ curl "http://127.0.0.1:9778/api/oj-market/history?page=1&size=3" -H "authorizati
 # 首跑全是 NotCapable 硬失败，故有 failed 行 + 冷却，勿当唯一口径）
 
 # 信任播种（superadmin 推送发布方公钥）+ 重触发（无冷却则无需清）：
-PUB=$(cat ~/.ojm/keys/<publisher>/public.hex)
+PUB=$(cat ~/.ojm/keys/platform.release/public.hex)
 curl -s -X POST http://127.0.0.1:9778/api/oj-market/trust/key \
   -H "authorization: Bearer $TK" -H 'X-TENANT-ID: default' -H 'content-type: application/json' \
-  -d "{\"key_id\":\"<publisher>\",\"public_key\":\"$PUB\"}"     # 期望 {"result":"added"}
+  -d "{\"key_id\":\"platform.release\",\"public_key\":\"$PUB\"}"     # 期望 {"result":"added"}
 curl "http://127.0.0.1:9778/api/oj-market/index?page=1&size=5" -H "authorization: Bearer $TK" -H 'X-TENANT-ID: default'
 ```
 
 - [ ] 信任空窗期：收敛停在 needs_trust（任务落盘、stage=verifying）、index 响应仍 `code:0`
       （不吞咽消费端）；**needs_trust 无冷却文件**（冷却仅 failed 硬失败写，二者别混判）
-- [ ] 信任播种后：index list 出现 `oj-market installed=0.2.4 enabled=true trust_state=trusted`；
+- [ ] 信任播种后：index list 出现 `oj-market installed=0.2.10 enabled=true trust_state=trusted`；
       安装任务 11 段全 ok（`modules/.install-tasks/install-*.json` 的 stages 全 `ok`，终态 `done`）
 - [ ] **api 锁零变更**：web-only 方案包**不写** api 锁——锁是 oj 装配真源，写锁会让 oj 拿
       C2 清单装配 reload 400，且双轨同名遮蔽内建编排模块。核对口径（0.2.80 起两轨同号）：
@@ -1339,7 +1353,7 @@ curl -s http://127.0.0.1:9778/api/_system/config | python3 -c "import sys,json;p
 
 - [ ] `ojm init` 成功：devDeps 含 `@oj-module/{cli,runtime}`（非 `*`）、根级 `openapi.json` + `__client` 预生成、handler 为新约定（`.schema` 入参 + 平级 `.response`，无 `contract.ts`/`routes.json`/`openapi.yaml`）、`env.d.ts` 在 include
 - [ ] （0.2.68+）§1.5 门禁全过：篡改拦截 / `init --yes` 恢复 / 自定义模块共存 / `.ojm-builtin.json` 开关语义
-- [ ] §6.5 仓库回归（2026-12-25 校准）：`test:cli` / 模板 vitest 全绿；根 `pnpm test` 失败清单不超 5 个既有 runtime 坏档（12 例）；`pnpm test:e2e` 失败清单不超 6 条既有项（wecom 4 + mcp-service 锚点 1 + config-dark-theme YAML 前置错位 1）
+- [ ] §6.5 仓库回归（2026-12-25 追加修复后）：`test:cli`（909 passed | 1 skipped）/ 模板 vitest（1435 passed）/ 根 `pnpm test`（1384 passed / 0 failed / 1 skipped）全绿；`pnpm test:e2e` 失败清单恰为既有 wecom W1/W6/W4/W5 4 条（37 passed / 4 failed）
 - [ ] `pnpm install` 成功，`cli`/`runtime` 两包版本一致（未发版按 §0 旁路 2）
 - [ ] oj 二进制通过 §3 探针（JsRuntime 能初始化），版本 ≥ 当前门禁 `MIN_OJ_VERSION`（0.2.211 起 **0.2.10**）
 - [ ] `ojm api` 生成 `src/books/web/__client`（`index.ts` + `api.schemas.ts`；operationId 派生名、出参类型存活）；`--check` 无 drift（豁免以工程 `api/.ojm-api-exempt.json` 现值为准，实测 `modules:["web"]`、`paths:["/auth/*","/wecom-bot/*"]`，见 §4）
@@ -1569,10 +1583,10 @@ node "$CLI_PKG/bin/ojm.mjs" build && npx tsc --noEmit -p tsconfig.json && node "
 | 框架包版本 | §0.5 打包态 cli/runtime **0.2.211**（本地 `pnpm pack` 双包解包独立安装 `cli-pkg`，runtime 以本地 tgz 钉入；D1–D6 修复后均重 pack 刷 `cli-pkg`） |
 | oj | **0.2.10**（npm `@oj-bin/oj` `dist-tags.latest = 0.2.10`，fresh `ojm init` 自动 vendor 下载进工程 `bin/oj`，无本地自编译旁路；tag `v0.2.10` commit `172da4fd` CI run `51717884349` 10/10 success） |
 | 范围 | L0 升级闭环 → L1 §0.3 快线（含凭证兑换/keygen 权限）→ L2 §0.4 MySQL 8.4 + PG 16 方言线 → §0.5 pack → §1 init → §1.5 门禁 → §2 依赖 → §3 oj 探针 → §4 契约 → §5 build+tsc → §6 dev（含 Playwright）→ §7 preview → §6.5 四套件（cli / 模板 vitest / 根 vitest 全量 / e2e）→ §7.5 A–F → §7.4 walkthrough → §7.6 Phase B（A/C preview 面 + B 纯 `oj serve` 独立副本 riding）→ §7.7 市场闭环（远端 publish + 按名 install，用 `store`）→ §7.8 离线上传 A–G（含浏览器真上传）→ §7.9 配置表线全链 |
-| 结果 | **全线通过**。① L0/L1：CI 与 npm 0.2.10 闭环，fresh init vendor 的 `./bin/oj --version` = `0.2.10`；快线 `api --check` 0/0、dev routes/input contracts 日志齐、`GET /api/auth/login` 405、改密前申凭证 403 `password change required` → 改密后凭证兑换 `keygen --credential` 落 0600 私钥、重兑 exit 1、普通用户只见自己 key。② L2：三方迁移账本 `_platform 13/auth 3/home 2/notification 6/publish 1`、表 34、`sys_setting` 9、routes 121 method-row 全一致；PG/MySQL 广播+已读 `isRead:true` 零 1064。③ §1–§7：fresh init 检查点全符合、§1.5 篡改/extra 拦截与 `init . --yes` 恢复及开关语义全过、tsc 0 error、`api --check` 0/0；dev 过滤/新增/401/通知/静态 entry 全对，preview 9778 单服务全链通过。④ §7.5 A–F 全过（D 段因同工程含 §4 `books` 出 3 份确定性 tgz；F 补齐 `--site-url` 与私钥后命中多方案拒绝文案）。⑤ §7.4 walkthrough **13 PASS / 0 FAIL**、`--only neg-evil` 1 PASS，脱敏 grep 0 命中。⑥ §7.6 A/C：integrity 单前缀、幂等任务数不增、降级守护不降级、卸载保护 `ok:false`「禁止卸载」+ UI disabled/tooltip；B：独立副本纯 `oj serve`（CLI 不在环）riding 自动装 `oj-market@0.2.10` done 11 段全 ok、锁逐字节不变、UI 正常。⑦ §7.7：`market publish` 末行「已进 … 市场目录（DB 目录行 + cdn/ 字节）」、`catalog` 匿名可见、`install store` 11 段全 ok、四重落点 + UI 菜单页全在。⑧ §7.8：Playwright 上传 Alert 指纹逐字一致 + 「发布方未入库」提示；TOFU `needs_trust` 指纹一致 → `trust` `result:"added"` → `done` 11 段全 ok（oj 0.2.10 重发 install 直接 done 未出 partial）；幂等 `trusted:true`、篡改 409 不覆盖原包 sha、坏名 400、viewer `GET /trust` 403。⑨ §7.9：`config init` 导 6 段，DSN 直起 supervisor，静置 12s 无自退；PUT `?wait=0` HTTP 202 `rollout_id` + `apply_status:"staged"` → POST gen 0→1 `RELEASE=r42` → rollback gen 2 sha 回初值 → 脱敏回写 `unchanged:true` → 负向 400/400/403 → export 段集与表一致 → YAML `OJ_SUPERVISOR=off` 单进程 health 200。⑩ §6.5：`test:cli` **905 passed \| 1 skipped**；模板 vitest **1435 passed**；根 vitest 未排除 **1372 passed / 12 failed / 1 skipped**（5 个既有坏档，重跑坐实）；e2e **35 passed / 6 failed**（41 条）。 |
-| 本次发现并处置 | **实锤产品缺陷 D1–D6，全部 TDD 先 RED 后 GREEN 并真机复验**：D1 `init.include.yaml` 漏 `src/app/web/css-modules.d.ts` 致 fresh 工程 tsc TS2882（`b58d9dd2`，补白名单+审计守卫用例）；D2 `ojm new` 根 handle 缺 `category:"main"` 菜单派生空（`16057da1`）；D3 普通 `ojm build` 预警未做 R5 派生误报 `routes-empty` 严格模式误拒（`e4dc62e4`）；D4 `ojm new --api` 缺顶层 `health` 致 smoke 误探页面路由 404 回滚（`6226e3e5`，生成 `/<name>/ping`）；D5 `ensureFaceSidecar` 在版本目录缺根旁车时不重算 `integrity` 导致 build 后 `modules.json` 永久丢 integrity（`34520c62`，按 `entry.js` 字节重算 sha384 并回填根旁车，两轮擦除测试覆盖）；D6 `bundle.ts` `assembleBundle` 用 `copyFileSync` 落原始源契约丢失内存派生 `routes` 致带 `health` 包 preflight C2-33 拒装（`2e9a626e`，改 `stringify(plan.manifest)` 落盘并独立过全量 `validateContract`）。另 `be8f6248` 改 `emit-client` JSDoc 后于 `47da5e59` 重跑模板 `ojm api` 同步 10 份签入 `__client`（消除 template-notification / contract-drift-guard 2 处漂移）。手册 v4 市场契约漂移（远端 DB 目录 / `catalog` / verify 两项 / registry_id 与信任库前置 / ping 无头 / 离线上传独立页 / `config init` 6 段 / e2e 41 条基线）已在本轮最小同步修正。 |
+| 结果 | **全线通过**。① L0/L1：CI 与 npm 0.2.10 闭环，fresh init vendor 的 `./bin/oj --version` = `0.2.10`；快线 `api --check` 0/0、dev routes/input contracts 日志齐、`GET /api/auth/login` 405、改密前申凭证 403 `password change required` → 改密后凭证兑换 `keygen --credential` 落 0600 私钥、重兑 exit 1、普通用户只见自己 key。② L2：三方迁移账本 `_platform 13/auth 3/home 2/notification 6/publish 1`、表 34、`sys_setting` 9、routes 121 method-row 全一致；PG/MySQL 广播+已读 `isRead:true` 零 1064。③ §1–§7：fresh init 检查点全符合、§1.5 篡改/extra 拦截与 `init . --yes` 恢复及开关语义全过、tsc 0 error、`api --check` 0/0；dev 过滤/新增/401/通知/静态 entry 全对，preview 9778 单服务全链通过。④ §7.5 A–F 全过（D 段因同工程含 §4 `books` 出 3 份确定性 tgz；F 补齐 `--site-url` 与私钥后命中多方案拒绝文案）。⑤ §7.4 walkthrough **13 PASS / 0 FAIL**、`--only neg-evil` 1 PASS，脱敏 grep 0 命中。⑥ §7.6 A/C：integrity 单前缀、幂等任务数不增、降级守护不降级、卸载保护 `ok:false`「禁止卸载」+ UI disabled/tooltip；B：独立副本纯 `oj serve`（CLI 不在环）riding 自动装 `oj-market@0.2.10` done 11 段全 ok、锁逐字节不变、UI 正常；B 信任空窗子路径亦已在预置空信任库副本 `ride-tofu` 走通（`needs_trust` 无冷却 → 推 `platform.release` 公钥 `added` → 重触发 `done` 11/11、锁不变）。⑦ §7.7：`market publish` 末行「已进 … 市场目录（DB 目录行 + cdn/ 字节）」、`catalog` 匿名可见、`install store` 11 段全 ok、四重落点 + UI 菜单页全在。⑧ §7.8：Playwright 上传 Alert 指纹逐字一致 + 「发布方未入库」提示；TOFU `needs_trust` 指纹一致 → `trust` `result:"added"` → `done` 11 段全 ok（oj 0.2.10 重发 install 直接 done 未出 partial）；幂等 `trusted:true`、篡改 409 不覆盖原包 sha、坏名 400、viewer `GET /trust` 403。⑨ §7.9：`config init` 导 6 段，DSN 直起 supervisor，静置 12s 无自退；PUT `?wait=0` HTTP 202 `rollout_id` + `apply_status:"staged"` → POST gen 0→1 `RELEASE=r42` → rollback gen 2 sha 回初值 → 脱敏回写 `unchanged:true` → 负向 400/400/403 → export 段集与表一致 → YAML `OJ_SUPERVISOR=off` 单进程 health 200。⑩ §6.5（追加修复后重跑实测）：`test:cli` **909 passed \| 1 skipped**；模板 vitest **1435 passed**；根 vitest **1384 passed / 0 failed / 1 skipped**（原 5 个坏档 12 例已根治）；e2e **37 passed / 4 failed**（41 条，仅剩 wecom W1/W6/W4/W5 挂账）。 |
+| 本次发现并处置 | **实锤产品缺陷 D1–D6，全部 TDD 先 RED 后 GREEN 并真机复验**：D1 `init.include.yaml` 漏 `src/app/web/css-modules.d.ts` 致 fresh 工程 tsc TS2882（`b58d9dd2`，补白名单+审计守卫用例）；D2 `ojm new` 根 handle 缺 `category:"main"` 菜单派生空（`16057da1`）；D3 普通 `ojm build` 预警未做 R5 派生误报 `routes-empty` 严格模式误拒（`e4dc62e4`）；D4 `ojm new --api` 缺顶层 `health` 致 smoke 误探页面路由 404 回滚（`6226e3e5`，生成 `/<name>/ping`）；D5 `ensureFaceSidecar` 在版本目录缺根旁车时不重算 `integrity` 导致 build 后 `modules.json` 永久丢 integrity（`34520c62`，按 `entry.js` 字节重算 sha384 并回填根旁车，两轮擦除测试覆盖）；D6 `bundle.ts` `assembleBundle` 用 `copyFileSync` 落原始源契约丢失内存派生 `routes` 致带 `health` 包 preflight C2-33 拒装（`2e9a626e`，改 `stringify(plan.manifest)` 落盘并独立过全量 `validateContract`）。另 `be8f6248` 改 `emit-client` JSDoc 后于 `47da5e59` 重跑模板 `ojm api` 同步 10 份签入 `__client`（消除 template-notification / contract-drift-guard 2 处漂移）。手册 v4 市场契约漂移（远端 DB 目录 / `catalog` / verify 两项 / registry_id 与信任库前置 / ping 无头 / 离线上传独立页 / `config init` 6 段 / e2e 41 条基线）已最小同步修正。**同日追加清零**（计划 `docs/plans/20261225-1422-playbook-followup-fixes.md`）：① `setupTests.ts` 提前用 happy-dom `Storage` 替换 Node 残缺占位 `localStorage`（根治 zustand persist 在 import 期缓存无 `setItem` 引用导致的 12 例失败，commit `86d0bd78`）；② `mcp-service` 工具数改由 `openapi.json` 动态计算、`config-dark-theme` 用 `page.route` 注入 `dsn_mode:true` 保留真实 doc，并在 `enterTemplateApp` 窄清 `login:ip:%` 限流窗口消除全量套件 30 次/60s 撞 429 抖动（commit `3f656f50`）；③ `buildRealPackage` 多方案/`--name` 预检提前到打包前，有效 `--name` 只打所选一份（commit `fa842d6a`）；④ 真机复测推翻「`platform.release` 是隐式信任、`DELETE` 返 `revoked:false`」误判——`platform.release` 经 `POST /trust/key` 正常入信任库，`keys:[]` 系预置已初始化空库文件触发 `seedBootstrapKey` 的 G5 不补种语义，手册与旧计划已更正，§7.6 B 补预置空库命令；§4 补 `.run()` 提示、§0.3 补 `sign --check` 非 dry-run 警告。 |
 | 手册同步 | 文首 `MIN_OJ_VERSION` 红线段 `0.2.2` → `0.2.10`（注明 0.2.9 dev ModuleIndex 根因）+ 新增本轮结论；§6.5 与 §8 根单测/e2e 存量基线更新为实测口径；§7.1.0/§7.2/§8 远端 v4 `market publish` 与瘦身 `market verify`、DB `catalog` 口径替换退役的 `--rebuild-index`/`build-index`/`catalog.yaml`/`shards`；§7.5 D（3 份情形）/E（§1.5 门禁拦截）/F（前置参数与 `--name` 提示）修正；§7.7/§7.8/§8 匿名 ping 去裸 `X-TENANT-ID`；§7.8 入口改为独立页 `/oj-market/publish/offline-upload`；§7.9 `config init` 6 段（含 platform）/GET 顶层字段名与检查点笔误/坑 3 更新；附录 A 增本条。 |
-| 遗留 | ① **未覆盖子项**：§7.6 B 的 `needs_trust` 信任空窗恢复子路径未触发——`platform.release` 属 BOOTSTRAP 隐式信任不在 `/trust` 库表，`DELETE /trust/key?key_id=platform.release` 实测返回 `{"revoked":false}`，仅在该隐式信任被吊销或旧工程预置缺 key 时才可达；② §7.7 升级/yank 未在闭环工程单跑（由 §7.4 walkthrough 与 §7.6 C 降级守护覆盖）；③ 存量未修测试债（非本轮引入）：根 vitest 5 个坏档 12 例失败、e2e `mcp-service`（119→121 锚点）与 `config-dark-theme`（YAML 前置）2 条腐化用例、wecom 4 条既有失败——为免越权扩大改动面未改测试文件；④ 分支栈（`verify/oj-0.2.10-playbook` → `fix/vite-config-warnings` → …）均未 push、未合 `main`/`feat/ojm`、未发 npm 0.2.211。 |
+| 遗留 | ① 原「§7.6 B 信任空窗未覆盖」已闭环：`needs_trust` 恢复子路径真机全过，「`platform.release` 隐式信任不可吊销」系误判已更正；② 原根 vitest 12 例与 e2e 2 条腐化测试债均已修复清零；③ §7.7 升级/yank 未在闭环工程单跑（由 §7.4 walkthrough 与 §7.6 C 降级守护覆盖）；④ 剩余已知测试失败仅 wecom W1/W6/W4/W5 4 条跨轮挂账项（非本轮引入）；⑤ 分支栈（`verify/oj-0.2.10-playbook` → `fix/vite-config-warnings` → …）均未 push、未合 `main`/`feat/ojm`、未发 npm 0.2.211。 |
 
 ### 配置表线基线（2026-12-14，oj 0.2.1 / cli+runtime **0.2.201 打包态**；§7.9 首轮）
 

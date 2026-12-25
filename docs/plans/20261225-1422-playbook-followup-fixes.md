@@ -1,6 +1,6 @@
 # oj 0.2.10 演练遗留问题清零与风险消除计划
 
-> 日期：2026-12-25 14:22 ｜ 状态：执行中
+> 日期：2026-12-25 14:22 ｜ 状态：已完成（14:38 收尾）
 > 触发用户指令：`commit; 并修复发现的问题，消除风险`
 > 前置计划：`docs/plans/20261225-1259-oj-0.2.10-playbook-drill-plan.md`（全剧本演练与文档回填已于 commit `277ca921` 完成，工作树干净）
 > 分支：`verify/oj-0.2.10-playbook`（继续按本轮既定演练约定在该分支小步中文 conventional commit；**不 push、不合 `main`/`feat/ojm`、不发 npm**）
@@ -37,15 +37,27 @@
 
 ## 3. 任务分解与勾选
 
-- [ ] T1 修复 `setupTests.ts` 残废 `localStorage` 占位污染，5 个根坏档 15/15 转绿（B1）
-- [ ] T2 修复 `mcp-service.spec.ts` 动态锚点与 `config-dark-theme.spec.ts` 前置（B2、B3），单 spec 先验证
-- [ ] T3 全量跑根 vitest（0 failed）与 `pnpm test:e2e`（37 passed / 4 failed 仅 wecom 挂账），跑前跑后确认端口空闲
-- [ ] T4 TDD 修 `buildRealPackage` 预检：先 `resolveContractTargets` 纯读扫描定方案，多方案/`--name` 未命中直接拒绝，`--name` 命中传 `name: only` 只打一份（B4）
-- [ ] T5 真机 §7.6 B 信任空窗子路径已闭环（见 1.1 第 4 条实测记录），更正手册文首结论、附录 A 首条与旧计划中的「未覆盖/隐式信任不可吊销」误判表述；更正旧计划 M1#15 关于 `-b /api` 与挂载「可共存」的不准确表述（实测仅给 `-b` 不带 `--api-path` 报 `requires --api-path`；config 已含 `/api` 挂载时直接 `oj serve -c config.yaml` 即可）
-- [ ] T6 手册补 §4 `.run()` 提示与 §0.3 `sign --check` 非 dry-run 警告；同步手册 §6.5/§8/文首/附录 A 的测试基线为本轮修复后精确数字；跑 `pnpm test:cli` 更新 cli 基线
-- [ ] T7 更新本计划勾选与总结（关键过程与耗时）；确认端口全空、无私钥/token 泄漏、`git status` 干净，中文 conventional commit 分逻辑提交（无 `Co-Authored-By`）
+- [x] T1 修复 `setupTests.ts` 残废 `localStorage` 占位污染，5 个根坏档 15/15 转绿（B1）
+- [x] T2 修复 `mcp-service.spec.ts` 动态锚点与 `config-dark-theme.spec.ts` 前置（B2、B3），单 spec 先验证
+- [x] T3 全量跑根 vitest（0 failed）与 `pnpm test:e2e`（37 passed / 4 failed 仅 wecom 挂账），跑前跑后确认端口空闲
+- [x] T4 TDD 修 `buildRealPackage` 预检：先 `resolveContractTargets` 纯读扫描定方案，多方案/`--name` 未命中直接拒绝，`--name` 命中传 `name: only` 只打一份（B4）
+- [x] T5 真机 §7.6 B 信任空窗子路径已闭环（见 1.1 第 4 条实测记录），更正手册文首结论、附录 A 首条与旧计划中的「未覆盖/隐式信任不可吊销」误判表述；更正旧计划 M1#15 关于 `-b /api` 与挂载「可共存」的不准确表述（实测仅给 `-b` 不带 `--api-path` 报 `requires --api-path`；config 已含 `/api` 挂载时直接 `oj serve -c config.yaml` 即可）
+- [x] T6 手册补 §4 `.run()` 提示与 §0.3 `sign --check` 非 dry-run 警告；同步手册 §6.5/§8/文首/附录 A 的测试基线为本轮修复后精确数字；跑 `pnpm test:cli` 更新 cli 基线
+- [x] T7 更新本计划勾选与总结（关键过程与耗时）；确认端口全空、无私钥/token 泄漏、`git status` 干净，中文 conventional commit 分逻辑提交（无 `Co-Authored-By`）
 
 ## 4. 分类记录（执行中追加）
 
 - **反常规**：Node 运行时自身的实验性 Web Storage 占位全局（`setItem` 不存在）会「抢占」浏览器模拟环境的全局槽位，且因 zustand persist 在模块 import 期缓存 storage 引用，使测试文件内部的 storage mock 失效——测试环境修复必须在 `setupFiles`（早于测试模块 import）完成。
 - **反常识**：`seedBootstrapKey` 的「库文件存在即不播种」防复活纪律同时意味着「已初始化的空信任库」会静默抑制出厂 BOOTSTRAP 免 TOFU——这本身是 G5 安全设计（防吊销后复活），但会让「先创建了空信任库文件、再触发 riding」的工程直接落进 `needs_trust`（行为自洽，手册应写明该触发条件，而非归因于隐式信任）。
+- **反常识（追加执行中新发现）**：把 `config-dark-theme` 从「等 15s 超时失败」修成「2s 通过」后，全量 e2e 反而在 `top-nav-dropdown` 偶发失败——trace 拆包实锤是 `POST /api/auth/login` **HTTP 429**。`login-throttle.ts` 有 `login:ip:<ip>` **30 次/60s** per-IP 窗口（`sys_rate_window`），原 15s 超时意外起到了「限速」副作用；单跑 `top-nav-dropdown` 通过、全量串行密集登录必撞窗口。修复 = `enterTemplateApp` 登录前用 sqlite3 窄清 `rate_key LIKE 'login:ip:%'`（与 `resetAdminFixture` 既有清表口径一致；核实全仓库无 e2e 断言登录 429），仅清 `sys_rate_window` 登录 IP 键、不碰业务窗口键。修后全量一次过 **37 passed / 4 failed**。
+
+## 5. 总结
+
+- **起止时间与总耗时**：2026-12-25 **14:22:42** 起（计划文件前缀落盘），至 **14:38:46** 收尾完成，总耗时约 **16 分 04 秒**（不含 14:22 之前的根因定位与 `ride-tofu` 信任空窗真机复测）。所有工作均在 `verify/oj-0.2.10-playbook` 分支小步本地 commit，**未 push、未合 `main`/`feat/ojm`、未发 npm、未动上游 `oj-bin`**。
+- **执行过程与 RED→GREEN 证据**：
+  1. **先写计划再动代码**：计划文档先于一切代码改动单独提交（`7a37a31d`），BDD 用例表 B1–B4 作为验收锚点。
+  2. **F1 根 vitest 12 例环境污染清零（T1，commit `86d0bd78`）**：先复跑 5 个坏档确认 RED（`12 failed / 3 passed`）→ 在 `packages/runtime/src/setupTests.ts` 检测 `localStorage?.setItem` 非函数时用 happy-dom `new Storage()` 同时替换 `globalThis`/`window` 属性（早于 store import）→ 5 文件 **15/15 GREEN**；全量 `pnpm exec vitest run` 实测 **1384 passed / 0 failed / 1 skipped（188 文件 passed / 1 skipped）**。
+  3. **F2/F3 e2e 两条腐化用例修复 + 连带登录限流抖动根治（T2/T3，commit `3f656f50`）**：`mcp-service.spec.ts` 从 `packages/cli/templates/openapi.json` 动态统计 HTTP 方法数作工具数期望；`config-dark-theme.spec.ts` 用 `page.route("**/_system/config")` 透传真实响应注入 `dsn_mode:true`（若响应无 `doc` 则回退最小合法 `doc`），保留原明/暗切换全部断言。两条单跑 4/4 通过后，首轮全量暴露 `top-nav-dropdown` 429 抖动（连续两次全量 36/5，单跑 1 PASS）→ trace 定位为登录 429 → 夹具窄清 `login:ip:%` → **干净无并发全量 e2e 实测 37 passed / 4 failed**（41 条，失败精确为 wecom W1/W6/W4/W5）。
+  4. **F4 `market publish --real` 预检提前到打包前（T4，commit `fa842d6a`）**：先写 `publish-real-precheck.test.ts` 3 例（夹具初轮因 `src/<name>/web/entry.ts` 布局探测与 C2-27 版本段要求报错，修夹具后拿到干净 RED——3 例全因先打包在坏 `beta` 处抛 `name「broken-beta」与目录名「beta」不一致`）→ 导出 `resolveContractTargets`/`peekContractName` 并在 `buildRealPackage` 打包前做选择预检、合法 `only` 传 `name` 给 `buildBundle` → **3/3 GREEN**，market 套件 76 例全绿；全量 `pnpm test:cli` 实测 **909 passed | 1 skipped（88 文件 passed / 1 skipped）**。
+  5. **F5 信任空窗事实更正与手册防坑补齐（T5/T6/T7）**：更正手册文首结论、§7.6 B（补预置空库触发法与 `-b`/`--api-path`/config 挂载起站口径说明、`0.2.4` 陈旧版本号改 `0.2.10`）、§8 与附录 A 首条，以及旧演练计划 T4.3/T4.4/T5.4、M2 第 3/4/6 条与第 6 节总结中的「隐式信任/`revoked:false`/未覆盖/存量测试债」表述；手册 §4 补 `insert` 必须链 `.run()` 提示块、§0.3 命令块上方补 `sign --check` 非 dry-run 重写 `.sig` 警告；手册 §7.5 F 与 §7.6 B/文首/§6.5/§8/附录 A 基线数字同步为追加修复后实测值。
+- **遗留与边界**：仅 wecom W1/W6/W4/W5 4 条跨轮既有 e2e 失败按非目标挂账未修；所有演练进程已停，收尾实测 5174 / 9778 无 LISTEN，仓库无私钥明文落库。
