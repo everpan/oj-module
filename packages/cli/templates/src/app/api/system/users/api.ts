@@ -68,7 +68,7 @@ post.schema = {
 		type: "object",
 		required: ["username", "password"],
 		properties: {
-			username: { type: "string", minLength: 1, description: "登录账号名，全局唯一。" },
+			username: { type: "string", minLength: 1, description: "登录账号名，租户内唯一（不同租户可重名）。" },
 			password: { type: "string", minLength: 6, description: "初始口令，至少 6 位。" },
 			displayName: { type: "string", description: "显示名。" },
 			email: { type: "string", description: "邮箱。" },

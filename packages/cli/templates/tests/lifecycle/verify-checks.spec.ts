@@ -312,6 +312,19 @@ describe("深检端点门（admin 域）", () => {
 		await createSolutionsApi(makeEnv()).verify.post();
 		expect(last?.status).toBe(404);
 	});
+	it("深检超过 100 条路由与权限点不截断：105 条路由全探针且第 105 个权限点判存在", async () => {
+		for (let i = 0; i < 105; i++) {
+			dbo.prepare("INSERT INTO sys_permission (code, module, deprecated) VALUES (?, 'demo', 0)").run(`demo.p${i}`);
+			dbo.prepare("INSERT INTO sys_solution_route (path, module, category, \"order\", title_key, required_permission, enabled, deprecated) VALUES (?,?,?,?,?,?,1,0)")
+				.run(`/api/demo/${i}`, "demo", "main", 200 + i, null, i === 104 ? "demo.p104" : null);
+		}
+		setHttp({});
+		await createSolutionsApi(makeEnv({ canonicalOrigin: "http://localhost:9778" })).verify.post();
+		expect(last?.status).toBe(200);
+		expect(fetchCalls).toHaveLength(105);
+		const data = last?.data as { checks: Array<{ id: string, subject: string }> };
+		expect(data.checks.filter(c => c.id === "rbac")).toEqual([]);
+	});
 });
 
 describe("深检端点编排（四项）", () => {

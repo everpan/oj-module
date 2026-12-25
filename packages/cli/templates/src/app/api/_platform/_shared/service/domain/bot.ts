@@ -6,6 +6,7 @@
 // 模块上下文（三表本就归 _platform），不依赖各消费模块的 deps 门禁。
 
 import { allRows } from "#/_platform/_shared/service/infra/query";
+import { parseCsv } from "../../csv";
 // 顶层 select 未写 limit() 会被 db_query.default_limit（默认 100）静默截断：审计表随换签线性
 // 增长，名单也可能破百，故所有全量读一律经 allRows 分批取全（见 infra/query.ts）。
 import { fail as botFail } from "../../respond";
@@ -268,26 +269,27 @@ export async function deleteBindingIfExists(provider: string, externalSub: strin
 	return { deleted: n };
 }
 
-/** CSV 批量导入：body.csv 全文，首行表头 provider,external_sub,user_id；最简 split（三元组不含逗号）。 */
+/** CSV 批量导入：RFC4180 解析（兼容引号/逗号/字段内换行与 BOM），首行表头 provider,external_sub,user_id，skipped 报原始物理行号。 */
 export async function importBindings(csv: string, by: string): Promise<{ imported: number, skipped: string[], total: number }> {
-	const lines = csv.split(/\r?\n/).filter(l => l.trim());
-	if (!lines.length)
+	const records = parseCsv(csv);
+	if (!records.length)
 		botFail(400, "empty csv");
-	const header = lines[0].split(",").map(s => s.trim());
+	const header = records[0]!.fields.map(s => s.trim());
+	header[0] = (header[0] ?? "").replace(/^\uFEFF/, "");
 	if (header.join(",") !== BINDING_COLS.join(","))
 		botFail(400, `csv header must be ${BINDING_COLS.join(",")}`);
 	let imported = 0;
 	const skipped: string[] = [];
-	for (let i = 1; i < lines.length; i++) {
-		const parts = lines[i].split(",").map(s => s.trim());
-		if (parts.length !== 3 || parts.some(p => !p)) {
-			skipped.push(`line ${i + 1}`);
+	for (let i = 1; i < records.length; i++) {
+		const r = records[i]!;
+		if (r.fields.length !== 3 || r.fields.some(p => !p.trim())) {
+			skipped.push(`line ${r.line}`);
 			continue;
 		}
-		await upsertBinding(parts[0], parts[1], parts[2], by);
+		await upsertBinding(r.fields[0]!, r.fields[1]!, r.fields[2]!, by);
 		imported++;
 	}
-	return { imported, skipped, total: lines.length - 1 };
+	return { imported, skipped, total: records.length - 1 };
 }
 
 /** 导出用：只需三列，按复合唯一键升序（与 import 同列序，且 offset 分批稳定）。 */
@@ -338,7 +340,7 @@ function toAuditRows(rows: Array<Record<string, unknown>>): AuditRow[] {
 export async function searchOboAudit(q: OboAuditQuery): Promise<{ list: AuditRow[], total: number, pageSize: number, current: number }> {
 	const conds: Cond[] = [];
 	if (q.svc)
-		conds.push({ field: "svc", op: "like", value: `%${q.svc}%` });
+		conds.push({ field: "svc", op: "contains", value: q.svc });
 	if (q.ok === "0" || q.ok === "1")
 		conds.push({ field: "ok", op: "eq", value: Number(q.ok) });
 	const build = () => {

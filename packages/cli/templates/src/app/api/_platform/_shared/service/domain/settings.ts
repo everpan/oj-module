@@ -33,6 +33,9 @@ export async function listSettings(): Promise<SettingGroup[]> {
 	const rows = await allRows(() => db.table("sys_setting").select(["key", "module", "group", "type", "value", "default_value", "label_key", "group_label_key", "options", "secret", "update_time"]).orderBy([{ field: "group" }, { field: "key" }])) as Array<Record<string, unknown>>;
 	const groups = new Map<string, SettingItem[]>();
 	for (const r of rows) {
+		// 内部状态行（如 framework.menu_overrides 菜单覆盖 JSON）归受控接口管理，不进通用设置项面
+		if (String(r.type) === "json")
+			continue;
 		const item: SettingItem = {
 			key: String(r.key),
 			module: String(r.module),
@@ -50,7 +53,7 @@ export async function listSettings(): Promise<SettingGroup[]> {
 	}
 	return [...groups.entries()].map(([group, items]) => ({
 		group,
-		label_key: items.find(x => x.group_label_key !== null)?.group_label_key ?? null,
+		label_key: items.find(x => x.group_label_key !== null && x.group_label_key.trim() !== "")?.group_label_key ?? null,
 		items,
 	}));
 }
@@ -60,6 +63,8 @@ export async function updateSetting(actorId: number, key: string, value: string)
 	if (!rows.length)
 		throw Object.assign(new Error(`setting not found: ${key}`), { status: 404 });
 	const row = rows[0];
+	if (String(row.type) === "json")
+		throw Object.assign(new Error(`json setting is managed by its dedicated API: ${key}`), { status: 400 });
 	if (SUPER_ONLY_GROUPS.has(String(row.group))) {
 		const actorRoles = await db.table("sys_user_role").select(["role_name"]).where({ field: "user_id", op: "eq", value: actorId }).all() as Array<{ role_name: string }>;
 		if (!actorRoles.some(r => r.role_name === "superadmin"))
@@ -72,6 +77,8 @@ export async function updateSetting(actorId: number, key: string, value: string)
 			throw Object.assign(new Error("invalid home_path: expected an internal route path starting with /"), { status: 400 });
 		value = v;
 	}
+	if (key === "framework.site_title")
+		value = String(value ?? "").trim();
 	await db.table("sys_setting").update({ value: String(value ?? ""), update_time: Date.now() }).where({ field: "key", op: "eq", value: key }).run();
 	await recordOp({ action: "setting.update", module: String(row.module), target: key });
 }

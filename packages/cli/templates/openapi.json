@@ -5412,7 +5412,7 @@
 									},
 									"orderNo": {
 										"type": "number",
-										"description": "同级排序号，越小越靠前。"
+										"description": "同级排序号，值越大越靠前（同值按 id 升序）。"
 									}
 								}
 							}
@@ -7304,11 +7304,18 @@
 												"type": "object",
 												"required": [
 													"group",
+													"label_key",
 													"items"
 												],
 												"properties": {
 													"group": {
 														"type": "string"
+													},
+													"label_key": {
+														"type": [
+															"string",
+															"null"
+														]
 													},
 													"items": {
 														"type": "array",
@@ -7322,6 +7329,7 @@
 																"value",
 																"default_value",
 																"label_key",
+																"group_label_key",
 																"options",
 																"secret",
 																"update_time"
@@ -7352,6 +7360,12 @@
 																	]
 																},
 																"label_key": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																},
+																"group_label_key": {
 																	"type": [
 																		"string",
 																		"null"
@@ -7596,7 +7610,7 @@
 									"username": {
 										"type": "string",
 										"minLength": 1,
-										"description": "登录账号名，全局唯一。"
+										"description": "登录账号名，租户内唯一（不同租户可重名）。"
 									},
 									"password": {
 										"type": "string",

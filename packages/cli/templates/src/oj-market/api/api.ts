@@ -381,12 +381,11 @@ async function assertPublisherOrAdmin(): Promise<void> {
 /**
  * 对账批查（2026-11-10）：2 条批查取代 reconcile 的 2N 条逐模块查询（N=锁内模块数；
  * 市场页每次刷新都跑对账，原形态每刷新 2N 次往返随 N 线性涨）。批查失败 → null →
- * 回调恒 null，与原逐条 catch 的「不猜」降级同口径。隐式 LIMIT 100（构造器
- * default_limit 缺省）封顶——shortcut: >100 模块站点才需显式放宽。
+ * 回调恒 null，与原逐条 catch 的「不猜」降级同口径。分组结果经 allRows 分批取全（避免 default_limit 截断）。
  */
 async function journalHeads(): Promise<Map<string, number> | null> {
 	try {
-		const rows = await db.table("_oj_migrations").select([{ fn: "max", field: "version", as: "head" }, "module"]).groupBy(["module"]).all() as Array<{ module: string, head: unknown }>;
+		const rows = await allRows(() => db.table("_oj_migrations").select([{ fn: "max", field: "version", as: "head" }, "module"]).groupBy(["module"]).orderBy([{ field: "module" }])) as Array<{ module: string, head: unknown }>;
 		return new Map(rows.map(r => [r.module, Number(r.head)]));
 	}
 	catch {

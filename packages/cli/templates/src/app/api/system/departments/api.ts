@@ -77,7 +77,7 @@ post.schema = {
 			// 不给 parentId 即建在根下
 			parentId: { type: ["number", "null"], description: "父部门 id；null 或不传=根层。" },
 			nameEn: { type: ["string", "null"], description: "英文名。" },
-			orderNo: { type: "number", description: "同级排序号，越小越靠前。" },
+			orderNo: { type: "number", description: "同级排序号，值越大越靠前（同值按 id 升序）。" },
 		},
 	},
 };

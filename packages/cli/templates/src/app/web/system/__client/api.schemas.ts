@@ -367,6 +367,7 @@ export const schemas = {
 	"systemSettingsGet": {
 		data: z.array(z.object({
 	"group": z.string(),
+	"label_key": z.string().nullable(),
 	"items": z.array(z.object({
 	"key": z.string(),
 	"module": z.string(),
@@ -375,6 +376,7 @@ export const schemas = {
 	"value": z.string().nullable(),
 	"default_value": z.string().nullable(),
 	"label_key": z.string().nullable(),
+	"group_label_key": z.string().nullable(),
 	"options": z.string().nullable(),
 	"secret": z.boolean(),
 	"update_time": z.number()

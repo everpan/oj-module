@@ -1433,6 +1433,25 @@ describe("P1-16 接线：marketEnv 生产口径 / exec opts 转发 / operator �
 		expect(mig).toHaveLength(1);
 		expect(mig[0]).toContain("GROUP BY");
 	});
+
+	it("index 对账批查全量化：105 个模块迁移头不截断，第 105 个模块账落后仍自愈回指旧版", async () => {
+		const mods = Array.from({ length: 105 }, (_, i) => `mod-${String(i).padStart(3, "0")}`);
+		const lock: Record<string, string> = {};
+		for (const m of mods)
+			lock[m] = "0.2.0";
+		await writeLock(join(sharedRoot, "manifests.yaml"), lock);
+		await writeLock(`${join(sharedRoot, "manifests.yaml")}.bak`, { ...lock, [mods[104]!]: "0.1.0" });
+		await fsp.mkdir(join(sharedRoot, `${mods[104]}-0.1.0`), { recursive: true });
+		dbo.exec("CREATE TABLE _oj_migrations (module TEXT NOT NULL, version INTEGER NOT NULL, name TEXT, applied_on TEXT, checksum TEXT, PRIMARY KEY (module, version))");
+		const ins = dbo.prepare("INSERT INTO _oj_migrations (module, version) VALUES (?, ?)");
+		for (const m of mods)
+			ins.run(m, m === mods[104] ? 3 : 10);
+		await writeTask(taskDir, { id: "t105", name: mods[104]!, version: "0.2.0", status: "done", stage: "done", progress: 100, message: "", stages: [], startedAt: 1, appliedSeq: 5 });
+		const api = createMarketApi(makeEnv());
+		await api.index.get();
+		expect(last?.status).toBe(200);
+		expect((await readLock(join(sharedRoot, "manifests.yaml")))[mods[104]!]).toBe("0.1.0");
+	});
 });
 
 // ── POST /oj-market/converge：出厂收敛触发（2026-11-10 替代账密登录）──
