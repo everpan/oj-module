@@ -165,8 +165,8 @@ describe("runtime 主入口出口白名单 (P3.1)", () => {
 		expect(before).toBeTruthy(); // 构建期 VITE_GLOB_APP_TITLE 兜底，首帧不空白
 		store.setSiteTitle("__probe_title__");
 		expect(Runtime.useGlobalStore.getState().siteTitle).toBe("__probe_title__");
-		store.setSiteTitle(""); // 空值忽略，保留当前值
-		expect(Runtime.useGlobalStore.getState().siteTitle).toBe("__probe_title__");
+		store.setSiteTitle(""); // 空值恢复构建默认标题（G6-19）
+		expect(Runtime.useGlobalStore.getState().siteTitle).toBe(import.meta.env.VITE_GLOB_APP_TITLE || "Omni Solutions");
 		store.setSiteTitle(before); // 恢复，避免污染同进程其它用例
 	});
 

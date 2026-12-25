@@ -1,11 +1,14 @@
+import type { InstallInfo, TenantAdminState } from "./wecom-actions";
 import { request, useUserStore } from "@oj-module/runtime";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Descriptions, Input, Modal, Popconfirm, QRCode, Space, Table, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
 
+import { useTranslation } from "react-i18next";
 import { explainError } from "../errors";
 import { ForbiddenPanel } from "../forbidden";
+
+import { connectCorp, createInstall, resetTenantAdminPassword } from "./wecom-actions";
 
 /** GET /auth/wecom/admin/apps 的行（后端不返回 permanent_code，secret 不出库） */
 interface AppRow {
@@ -24,12 +27,6 @@ interface AppRow {
 	update_time: number
 }
 
-interface InstallInfo {
-	installUrl: string
-	callbackUrl: string
-	expiresIn: number
-}
-
 /** GET /auth/wecom/admin/overview：本部署配了哪几套凭据、回调地址填什么 */
 interface Overview {
 	kinds: Array<"suite" | "corp">
@@ -38,23 +35,6 @@ interface Overview {
 	corpId: string | null
 	agentId: string | null
 	corpCallbackConfigured: boolean
-}
-
-interface ConnectResult {
-	corpId: string
-	agentId: string
-	departments: number
-	members: number
-}
-
-/** GET /auth/wecom/admin/tenant-admin：某企业的租户管理员状态 */
-interface TenantAdminState {
-	corpId: string
-	username: string
-	/** 该租户是否已有一个握着 admin 角色的账号 */
-	exists: boolean
-	/** 是否须改密（开通后恒 true，直到本人改过一次） */
-	mustChange: boolean
 }
 
 /**
@@ -76,36 +56,9 @@ async function setStatus(input: { corpId: string, agentId: string, status: "acti
 	return env.data ?? { updated: 0, revokedSessions: 0 };
 }
 
-async function createInstall(): Promise<InstallInfo> {
-	const env = await request.get("auth/wecom/admin/install").json<{ code: number, data?: InstallInfo }>();
-	if (!env.data)
-		throw new Error("企业微信未返回开通链接");
-	return env.data;
-}
-
-async function connectCorp(): Promise<ConnectResult> {
-	const env = await request.post("auth/wecom/admin/connect", { json: {} }).json<{ code: number, data?: ConnectResult }>();
-	if (!env.data)
-		throw new Error("企业微信未返回接入结果");
-	return env.data;
-}
-
 async function fetchTenantAdmin(corpId: string): Promise<TenantAdminState> {
 	const env = await request.get("auth/wecom/admin/tenant-admin", { searchParams: { corpId } }).json<{ code: number, data?: TenantAdminState }>();
 	return env.data ?? { corpId, username: "admin", exists: false, mustChange: false };
-}
-
-/**
- * 重设租户管理员口令。
- *
- * 口令**不由系统生成**：让 superadmin 自己输入，他知道这个值 → 直接告知对方即可。
- * 后端只存 bcrypt，没有任何可逆副本，所以「系统生成后回显」这条路本来也走不通。
- */
-async function resetTenantAdminPassword(input: { corpId: string, password: string }): Promise<TenantAdminState> {
-	const env = await request.post("auth/wecom/admin/tenant-admin/password", { json: input }).json<{ code: number, data?: TenantAdminState }>();
-	if (!env.data)
-		throw new Error("企业微信未返回重设结果");
-	return env.data;
 }
 
 /**
@@ -163,7 +116,7 @@ export default function WecomAdminPage() {
 	});
 
 	const installMut = useMutation({
-		mutationFn: createInstall,
+		mutationFn: () => createInstall(t),
 		onSuccess: (r) => {
 			setInstall(r);
 			setExpired(false);
@@ -174,7 +127,7 @@ export default function WecomAdminPage() {
 	});
 
 	const connectMut = useMutation({
-		mutationFn: connectCorp,
+		mutationFn: () => connectCorp(t),
 		onSuccess: (r) => {
 			message.success(t("system:wecom.corp.connectOk", { depts: r.departments, members: r.members }));
 			queryClient.invalidateQueries({ queryKey: ["system", "wecom-apps"] });
@@ -204,7 +157,7 @@ export default function WecomAdminPage() {
 	const [resetPwd, setResetPwd] = useState("");
 
 	const resetMut = useMutation({
-		mutationFn: resetTenantAdminPassword,
+		mutationFn: (input: { corpId: string, password: string }) => resetTenantAdminPassword(input, t),
 		onSuccess: () => {
 			message.success(t("system:wecom.tenantAdmin.resetOk"));
 			setResetTarget(null);

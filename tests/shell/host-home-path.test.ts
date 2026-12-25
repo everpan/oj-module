@@ -1,6 +1,8 @@
 import fs from "node:fs";
+
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { resolveShellFallbackHome } from "../../packages/cli/shell/src/home-path";
 
 import { PROJECT_ROOT } from "../helpers/paths";
 
@@ -20,13 +22,27 @@ describe("宿主壳链首页路由配置注入与 / 重定向", () => {
 		expect(body).not.toContain("hostRoutes[0]?.path");
 	});
 
-	it("shellHomeRedirect 以宿主 getHostRoutes() 匹配、首路由兜底，并等待角色/路由同步完成后跳转", () => {
+	it("重定向组件 ShellHomeRedirect 使用共享兜底函数、getHostRoutes 匹配并等待角色/路由同步完成后跳转", () => {
 		const start = src.indexOf("function ShellHomeRedirect()");
 		expect(start).toBeGreaterThan(-1);
 		const body = src.slice(start, src.indexOf("function buildShellChildren()", start));
 		expect(body).toContain("getHostRoutes()");
-		expect(body).toContain("hostRoutes[0]?.path");
+		expect(body).toContain("resolveShellFallbackHome(");
+		expect(body).not.toContain("hostRoutes[0]?.path");
 		expect(body).toContain("lastRoleSyncPromise");
 		expect(body).toContain("useHomePath(");
+	});
+
+	it("given 首路由非 /home 但路由表含 /home when 计算兜底首页 then 回落 /home", () => {
+		expect(resolveShellFallbackHome([{ path: "/wiki" }, { path: "/home" }])).toBe("/home");
+	});
+
+	it("given 外部工程路由表无 /home when 计算兜底首页 then 回落首路由路径", () => {
+		expect(resolveShellFallbackHome([{ path: "/docs" }, { path: "/wiki" }])).toBe("/docs");
+	});
+
+	it("given 路由表为空或无 path when 计算兜底首页 then 回落 /home", () => {
+		expect(resolveShellFallbackHome([])).toBe("/home");
+		expect(resolveShellFallbackHome([{}])).toBe("/home");
 	});
 });

@@ -105,9 +105,11 @@ export default function LoginPage() {
 				if (typeof r.home_path === "string")
 					useGlobalStore.getState().setHomePath(r.home_path);
 				// 站点标题（framework.site_title）经匿名端点回传，登录页即可设置浏览器标签；
+				// 空白时恢复构建默认标题（与 global store setSiteTitle 同口径）。
 				// 其他已登录页保持随菜单（layout-effects 的路由标题），此处仅在登录页生效。
-				if (r.site_title)
-					document.title = r.site_title;
+				const title = typeof r.site_title === "string" ? r.site_title.trim() : "";
+				const envTitle = import.meta.env.VITE_GLOB_APP_TITLE;
+				document.title = title || (typeof envTitle === "string" && envTitle ? envTitle : "Omni Solutions");
 				// 先按 string[] 看一眼：runtime 的返回类型把 wecom 排除在外，而这里恰恰要认它
 				const raw: string[] = r.methods;
 				// 按 KNOWN_METHODS 排序：企微是主入口，排第一个 tab 并默认选中，

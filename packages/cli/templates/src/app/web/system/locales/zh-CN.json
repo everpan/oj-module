@@ -143,6 +143,9 @@
 		"appsTitle": "已开通企业",
 		"genInstall": "生成开通链接",
 		"installOk": "已生成，请把链接发给企业管理员",
+		"errInstallLinkMissing": "企业微信未返回开通链接",
+		"errConnectResultMissing": "企业微信未返回接入结果",
+		"errResetResultMissing": "企业微信未返回重设结果",
 		"installUrl": "开通链接",
 		"callbackUrl": "回调地址",
 		"expiresIn": "有效期",
@@ -172,6 +175,9 @@
 		"sync": {
 			"updatedAt": "企微组织架构更新于 {{time}}",
 			"neverSynced": "尚未同步过企微组织架构",
+			"failStatus": "企业微信同步状态读取失败",
+			"failStart": "企业微信同步未能启动",
+			"failCancel": "取消同步失败",
 			"auto": "自动同步",
 			"syncNow": "立即同步",
 			"retry": "重试",
@@ -353,7 +359,8 @@
 		"tokenExp": "凭据说明：Bearer JWT 取自浏览器登录态（约 24 小时过期，过期即 401）；agent 静态配置不会自动刷新，过期后需重新粘贴；长效凭据将在后续版本提供。",
 		"reconnect": "生效方式：目录取定于连接建立——方案安装/升级/卸载后 agent 需重连才见最新工具；会话中调用已下线的旧工具返回 -32601。",
 		"paramsShape": "入参形状：工具入参固定为 path/query/body 三键嵌套对象。",
-		"lineA": "线路 A（离线 codegen，站点外运维动作）：oj mcp -c config.yaml 生成零依赖 stdio server（环境变量 OJ_BASE / OJ_TOKEN / OJ_TENANT）；它是文件快照，站点方案变更后须重跑生成。"
+		"lineA": "线路 A（离线 codegen，站点外运维动作）：oj mcp -c config.yaml 生成零依赖 stdio server（环境变量 OJ_BASE / OJ_TOKEN / OJ_TENANT）；它是文件快照，站点方案变更后须重跑生成。",
+		"bearerPlaceholder": "Bearer <在浏览器粘贴你的登录 JWT>"
 	},
 	"bot": {
 		"tab": {
@@ -503,7 +510,13 @@
 			"writeScopeWarn": "所选凭据不含 write 档位。企微机器人代员工调用工具属写面，网关对 /wecom-bot/mcp 要求 write scope，缺档会在真机静默 403。请改选或另签一张含 write 的凭据。",
 			"configTitle": "企微插件配置（粘贴到企微后台）",
 			"configHint": "按此文本逐项填入企微 MCP 插件配置；Authorization 的 Bearer 值请在复制后替换为「服务凭据」页签签发的明文 token。",
-			"headerNote": "注意：X-WeCom-User-Id 由企微在企业域名下自动注入，勿手填；不要设置 X-TENANT-ID（租户从 Bearer 推导，手填不一致会被 403 拦截）。若「Service token」不接受含空格前缀，退回「无需授权」并把 Authorization 放入请求头。"
+			"headerNote": "注意：X-WeCom-User-Id 由企微在企业域名下自动注入，勿手填；不要设置 X-TENANT-ID（租户从 Bearer 推导，手填不一致会被 403 拦截）。若「Service token」不接受含空格前缀，退回「无需授权」并把 Authorization 放入请求头。",
+			"authBearerSelected": "Bearer <已选凭据，复制时替换为明文>",
+			"authBearerPending": "Bearer <在此粘贴本租户签发的服务凭据>",
+			"cfgType": "插件类型",
+			"cfgTransport": "传输协议",
+			"cfgUrl": "插件 URL",
+			"cfgAuth": "授权方式"
 		},
 		"maintenance": {
 			"title": "危险操作：资源回收",

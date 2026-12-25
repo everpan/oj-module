@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { systemOboAuditGet } from "../../__client";
 import { explainError, isForbidden } from "../errors";
 import { ForbiddenPanel } from "../forbidden";
+import { collectAllPages } from "./collect-pages";
 import { downloadCsv, toCsv } from "./csv";
 
 interface Filters {
@@ -36,7 +37,7 @@ function reasonLabel(reason: string, t: (k: string) => string): string {
 
 /**
  * 换签审计面板：每次 obo 换签（成败均）一行。分页走服务端（pageSize/current + total）。
- * 导出同样前端本地拼 CSV：一次性大 pageSize 取全量再下载（后端 stream 端点留给运维脚本）。
+ * 导出同样前端本地拼 CSV：分页循环拉齐全量再下载，避免大 pageSize 被分页上限截断。
  */
 export function OboAuditPanel() {
 	const { t } = useTranslation();
@@ -60,16 +61,13 @@ export function OboAuditPanel() {
 	const exportCsv = async () => {
 		setExporting(true);
 		try {
-			// 后端 searchOboAudit 先 allRows 取全再切片：超大 pageSize 一跳拿全量，
-			// 便于把当前过滤条件下的所有记录导出（审计表随换签线性增长）。
-			const data = await systemOboAuditGet({
+			const rows = await collectAllPages(pageArgs => systemOboAuditGet({
 				svc: filters.svc || undefined,
 				ok: filters.ok || undefined,
-				pageSize: 1_000_000,
-				current: 1,
-			});
-			downloadCsv("obo-audit.csv", toCsv(HEADER, data.list.map(r => [r.id, r.svc, r.provider, r.external_sub, r.user_id, r.ok, r.reason, r.ts])));
-			message.success(t("system:bot.audit.exportOk", { count: data.list.length }));
+				...pageArgs,
+			}));
+			downloadCsv("obo-audit.csv", toCsv(HEADER, rows.map(r => [r.id, r.svc, r.provider, r.external_sub, r.user_id, r.ok, r.reason, r.ts])));
+			message.success(t("system:bot.audit.exportOk", { count: rows.length }));
 		}
 		catch (e) {
 			message.error(explainError(e, t));

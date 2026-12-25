@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useMarketClient } from "../../../../../oj-market/web/api/context";
+import { API_BASE, buildAccessConfig } from "./access-config";
 
 // MCP 服务管理页（20261110-1027 §4.3，T7）：只读展示本站已装方案的 mcp 工具目录。
 // 数据源 = useMarketClient().mcpCatalog()（四态归一 + 人话 message，§4.1）+ 既有 index
@@ -106,33 +107,6 @@ function ToolTable({ tools, columns, resetKey, totalLabel }: { tools: McpToolVie
 			}}
 		/>
 	);
-}
-
-/** API 挂载前缀（与运行时 request 同源）：{base}/mcp 的 {base} = 挂载前缀，非站点根 */
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
-
-/** 接入配置文本（剪贴板负载）：URL+请求头说明+主流 client 实配+线路 A 模板；不含任何凭据值 */
-function buildAccessConfig(origin: string, tenant: string | undefined, t: (k: string, o?: Record<string, unknown>) => string): string {
-	const url = `${origin}${API_BASE}/mcp`;
-	// F10 修正：外层 tenant 中间件缺 X-TENANT-ID 即 400——外部 MCP client 请求头必须写全
-	const headers: Record<string, string> = { Authorization: "Bearer <在浏览器粘贴你的登录 JWT>" };
-	if (tenant !== undefined && tenant !== "") {
-		headers["X-TENANT-ID"] = tenant;
-	}
-	const json = JSON.stringify({ mcpServers: { oj: { url, headers } } }, null, 2);
-	return [
-		`${t("system:mcp.accessTitle")}（${t("system:mcp.copyNote")}）`,
-		"",
-		`${t("system:mcp.accessUrl")}: ${url}`,
-		t("system:mcp.tokenExp"),
-		t("system:mcp.paramsShape"),
-		t("system:mcp.reconnect"),
-		"",
-		"Claude Code / Cursor:",
-		json,
-		"",
-		t("system:mcp.lineA"),
-	].join("\n");
 }
 
 export function McpPage() {

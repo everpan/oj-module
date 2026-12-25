@@ -101,7 +101,7 @@ export default function SettingsPage() {
 		return <ForbiddenPanel t={t} error={query.error} />;
 
 	const groups = (query.data ?? [])
-		.map(g => ({ ...g, items: g.items.filter(i => FRAMEWORK_MODULES.has(i.module)) }))
+		.map(g => ({ ...g, items: g.items.filter(i => FRAMEWORK_MODULES.has(i.module) && i.type !== "json") }))
 		.filter(g => g.items.length > 0);
 
 	const loginMethods = loginMethodsQuery.data?.methods ?? ["local"];
@@ -115,15 +115,19 @@ export default function SettingsPage() {
 					))}
 				</Space>
 			</Card>
-			{groups.map(g => (
-				<Card key={g.group} title={t(`system:setting.group.${g.group}`, { defaultValue: g.group })}>
-					<Space direction="vertical" style={{ width: "100%" }}>
-						{g.items.map(item => (
-							<SettingRow key={item.key} item={item} t={t} onSave={(key, value) => putMut.mutate({ key, value })} />
-						))}
-					</Space>
-				</Card>
-			))}
+			{groups.map((g) => {
+				const labelKey = (g as { label_key?: string | null }).label_key;
+				const fallback = t(`system:setting.group.${g.group}`, { defaultValue: g.group });
+				return (
+					<Card key={g.group} title={labelKey ? t(labelKey, { defaultValue: fallback }) : fallback}>
+						<Space direction="vertical" style={{ width: "100%" }}>
+							{g.items.map(item => (
+								<SettingRow key={item.key} item={item} t={t} onSave={(key, value) => putMut.mutate({ key, value })} />
+							))}
+						</Space>
+					</Card>
+				);
+			})}
 		</Space>
 	);
 }

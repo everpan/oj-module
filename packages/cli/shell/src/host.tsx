@@ -57,6 +57,7 @@ import {
 	Outlet,
 	RouterProvider,
 } from "react-router";
+import { resolveShellFallbackHome } from "./home-path";
 import { extractRuntimeVersion, resolveModuleUrls, toLoaderManifest } from "./manifest";
 import { collectPreloads } from "./preload";
 import { resolveSiteBase } from "./site-urls";
@@ -184,7 +185,7 @@ let shellRouter: ReturnType<typeof createBrowserRouter> | null = null;
 function ShellHomeRedirect() {
 	// 匹配表与兜底首路由取宿主真实渲染路由（getHostRoutes 同源），无 /home 模块的外部工程回退首路由
 	const hostRoutes = getHostRoutes();
-	const homePath = useHomePath(hostRoutes[0]?.path ?? "/home", hostRoutes);
+	const homePath = useHomePath(resolveShellFallbackHome(hostRoutes), hostRoutes);
 	const [synced, setSynced] = useState(false);
 
 	// SPA 登录无 redirect 时落到这里：等 token 订阅的角色拉取与路由重登记完成再跳转，

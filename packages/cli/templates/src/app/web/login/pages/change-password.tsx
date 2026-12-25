@@ -1,4 +1,4 @@
-import { fetchChangePassword } from "@oj-module/runtime";
+import { fetchChangePassword, useAuthStore } from "@oj-module/runtime";
 
 import { Alert, Button, Form, Input, Typography } from "antd";
 import { useState } from "react";
@@ -20,6 +20,7 @@ interface ChangePwdValues {
 export default function ChangePasswordPage() {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const logout = useAuthStore(s => s.logout);
 	const [error, setError] = useState<string>();
 	const [loading, setLoading] = useState(false);
 
@@ -28,14 +29,19 @@ export default function ChangePasswordPage() {
 		setError(undefined);
 		try {
 			await fetchChangePassword({ old_password: values.old_password, new_password: values.new_password });
-			// 改密级联吊销 refresh，旧会话状态陈旧——回登录页重新认证
-			navigate("/login");
 		}
 		catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
-		}
-		finally {
 			setLoading(false);
+			return;
+		}
+		// 改密级联吊销 refresh，旧会话失效——logout 内 finally 已清本地 token，回登录页重新认证
+		try {
+			await logout();
+		}
+		catch { /* 后端登出失败不阻塞本地已清理后的跳转 */ }
+		finally {
+			navigate("/login");
 		}
 	}
 
