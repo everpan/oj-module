@@ -188,3 +188,33 @@ describe("prerelease 包名与版本拆分与签名规范串一致", () => {
 		expect(sig?.ok).toBe(true);
 	});
 });
+
+describe("verify --fixture 指定包时脱离站点 config 与相对路径解析", () => {
+	async function seedStandalone(): Promise<{ dir: string, tgz: string, rel: string }> {
+		const dir = mkdtempSync(join(tmpdir(), "ojm-verify-standalone-"));
+		const stage = mkdtempSync(join(tmpdir(), "ojm-verify-stage-"));
+		writeFileSync(join(stage, "manifest.yaml"), "name: standalone\nversion: 1.0.0\nsummary: s\npeerRuntime: '*'\n", "utf-8");
+		mkdirSync(join(dir, "dist"), { recursive: true });
+		const tgz = join(dir, "dist", "standalone-1.0.0.tgz");
+		await createDeterministicTgz(stage, tgz);
+		signCommand(tgz, { id: KEY_ID, privateKeyPem: testPem(), registryId: REGISTRY_ID });
+		rmSync(stage, { recursive: true, force: true });
+		return { dir, tgz, rel: "dist/standalone-1.0.0.tgz" };
+	}
+
+	it("绝对路径指定已签名包时无需站点 api/config.yaml 即可验签通过（B1）", async () => {
+		const { dir, tgz } = await seedStandalone();
+		const result = verifyMarket({ projectRoot: dir, file: tgz });
+		expect(itemOf(result, "包级签名")?.ok).toBe(true);
+		expect(itemOf(result, "manifest 结构")?.ok).toBe(true);
+		expect(result.passed).toBe(true);
+	});
+
+	it("相对路径按 projectRoot（或 cwd）解析而非拼进 CDN 目录（B2）", async () => {
+		const { dir, rel } = await seedStandalone();
+		const result = verifyMarket({ projectRoot: dir, file: rel });
+		expect(itemOf(result, "包级签名")?.ok).toBe(true);
+		expect(itemOf(result, "manifest 结构")?.ok).toBe(true);
+		expect(result.passed).toBe(true);
+	});
+});

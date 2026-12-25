@@ -91,7 +91,7 @@ if (drifted.length > 0) {
 	console.error("[prepack] 随站方案包与模板源码版本不一致——拒绝发布（否则 ojm init 装到旧版本）：");
 	for (const d of drifted)
 		console.error(`  · ${d}`);
-	console.error("  处置：cd packages/cli/templates && pnpm build → npx ojm build --bundle <name> → npx ojm sign dist/<name>-<ver>.tgz --id platform.release --registry-id oj-registry --check");
+	console.error("  处置：cd packages/cli/templates && pnpm build && node ../bin/ojm.mjs build --bundle <name> && node ../bin/ojm.mjs sign \"$PWD/dist/<name>-<ver>.tgz\" --id platform.release --registry-id oj-registry --check");
 	process.exit(1);
 }
 
