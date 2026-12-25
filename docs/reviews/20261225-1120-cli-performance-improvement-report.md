@@ -75,3 +75,23 @@
 3. 元数据基准：把 `packages/cli/templates` 的 `src`、`config.yaml`、`package.json` 拷到 `/tmp` 临时工程并软链 `templates/node_modules`，取 7 个 `<src>/<mod>/web/entry.ts` 排序后串行 `await readModuleDefinition(entry, proj)`（新侧模拟 `buildModules` 循环外懒算 `collectBareImportedNames(layout.modulesSrc)` 传第 3 参）；warmup 2 轮后采 13 轮取 median，断言模块元数据一致。
 4. `verifyMarket` 基准：在 `/tmp` 构造含 `mounts` `/cdn` 与 `server.port` 的 `api/config.yaml`，为 6 个模块各打 `1.0.0`/`1.1.0` 两个含 `manifest.yaml`、`migrations/0001_init.sql` 与 `dist/web/assets/app-*.js`（伪随机标识符组合，压缩比约 2.8~3.1:1）的 `createDeterministicTgz` 包，不放 `.sig`（新旧两侧同样走 `sig_missing` 分支，对对比公平）；先 `assert.deepEqual` 新旧返回 JSON 完全一致，再各 warmup 4 次、交替采样 31 次取 median，消除缓存温度偏差。
 5. `checkApi` / `implementedRouteKeys` 直接对 `packages/cli/templates` 只读运行（`implementedRouteKeys` warmup 10 次采 80 次，`checkApi` warmup 3 次采 25 次）。
+
+## 7. 下次性能提升基线（2026-12-25 11:30 固化）
+
+后续 `packages/cli` 性能优化**直接以下列数值作为「优化前」对照基线**（即 OPT-7 落地后的当前实现，对应提交 `ba13d747` 的 `packages/cli/src`，与 `ab8bf61c` 源码一致）：
+
+| 指标 | 下次优化前基线值（median） | 测量口径锚点 |
+| --- | --- | --- |
+| 7 个 web 模块 `readModuleDefinition` 循环 | **75.27 ms** | 模板 7 个 `entry.ts`，循环外传共享 `bareNames`；min 73.95 ms |
+| `collectBareImportedNames` 单次全树扫描 | **9.52 ms** | 模板 `src` 全量扫描（约 277 个源文件）；min 9.28 ms |
+| `implementedRouteKeys` | **9.18 ms** | `apiModuleRoots` 10 个根；min 8.81 ms |
+| `checkApi` 整体 | **59.85 ms** | `checkApi({ cwd: templates })`；min 59.09 ms |
+| `apiSrcOf` 单次（缓存命中路径） | **0.128 ms** | 同模块重复调用；同模块 100 次累计 12.01 ms |
+| `verifyMarket`（12 包，压缩共 1.81 MB） | **11.66 ms** | 2 MB 原始/包，压缩比约 3:1 |
+| `verifyMarket`（12 包，压缩共 5.39 MB） | **31.77 ms** | 6 MB 原始/包，压缩比约 3:1 |
+
+**下次对比纪律**：
+1. 记录新基线提交 SHA 与 Node 版本（本次环境 macOS arm64、Node v25.2.1），跨机器对比须先重测本机基线。
+2. 用 `git archive <base-sha> packages/cli/src packages/cli/package.json` 解到 `node_modules/.cache` 同层级目录跑旧实现，工作树跑新实现；每轮必须先断言新旧输出 `deepEqual`/JSON 完全一致再计时。
+3. 预热 ≥3 轮、正式采样 ≥25 轮取 median（`verifyMarket` 用交替采样消除缓存温度偏差），临时目录在 `finally` 中清理。
+4. 下一批优先兑现的余量（当前仍未做）：`checkApi` 两遍 AST 合一、`bundle.ts` 循环共享预计算 `bareNames`（在 `Promise.all` 前同步算一次）。
