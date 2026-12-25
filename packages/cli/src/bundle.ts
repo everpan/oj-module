@@ -587,7 +587,7 @@ export async function assertSolutionFileContract(projectRoot: string): Promise<v
 		let manifest = parsed.manifest;
 		if (entryDef) {
 			const existing = Array.isArray(manifest.routes) ? manifest.routes as unknown[] : [];
-			manifest = { ...manifest, routes: reconcileManifestRoutes(existing, deriveManifestRoutes({ ...entryDef, name })).routes };
+			manifest = { ...manifest, routes: reconcileManifestRoutes(existing, deriveManifestRoutes({ ...entryDef, name } as Parameters<typeof deriveManifestRoutes>[0])).routes };
 		}
 		const readiness = await checkSolutionReadiness(manifest, layout, name, entryDef);
 		if (readiness.length > 0) {
