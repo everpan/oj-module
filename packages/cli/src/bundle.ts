@@ -581,9 +581,14 @@ export async function assertSolutionFileContract(projectRoot: string): Promise<v
 		const name = parsed.manifest.name;
 		if (typeof name !== "string" || name === "")
 			continue;
-		// 普通 build 的 manifest.routes 未经 entry 派生（与 --bundle 不同），读 entry 补 category 检查。
+		// 与 --bundle 对齐：已读 entry 时同步走 R5 派生+对账，避免带 category 的方案被误报 routes-empty。
 		const entryDef = await tryReadEntryDefinition(layout, name, projectRoot);
-		const readiness = await checkSolutionReadiness(parsed.manifest, layout, name, entryDef);
+		let manifest = parsed.manifest;
+		if (entryDef) {
+			const existing = Array.isArray(manifest.routes) ? manifest.routes as unknown[] : [];
+			manifest = { ...manifest, routes: reconcileManifestRoutes(existing, deriveManifestRoutes({ ...entryDef, name })).routes };
+		}
+		const readiness = await checkSolutionReadiness(manifest, layout, name, entryDef);
 		if (readiness.length > 0) {
 			reportReadinessFindings(readiness, strict);
 			if (strict)

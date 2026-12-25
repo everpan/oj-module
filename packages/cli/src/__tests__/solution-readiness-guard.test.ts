@@ -1,8 +1,13 @@
 // 方案可运行性构建预警（office 2026-12-18 事故前移）：编译期发现「能构建但一定跑不出菜单/
 // 会被 smoke 误杀」的结构性征兆。本套用例钉住四类判定与合法放行、严格模式聚合。
 import type { ProjectLayout } from "../layout";
-import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
 
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { assertSolutionFileContract } from "../bundle";
+import { createSolution } from "../new";
 import { checkSolutionReadiness, isReadinessStrict, reportReadinessFindings } from "../solution-readiness-guard";
 
 const layout: ProjectLayout = {
@@ -129,4 +134,23 @@ describe("checkSolutionReadiness 方案可运行性预警", () => {
 			err.mockRestore();
 		}
 	});
+});
+
+describe("assertSolutionFileContract 普通 build 预警与 R5 派生一致（2026-12-25 演练）", () => {
+	it("骨架根 handle 带 category: main 时普通 build 不报 routes-empty、严格模式不拒", async () => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-ready-derive-"));
+		const prevStrict = process.env.OJM_READINESS_STRICT;
+		try {
+			fs.mkdirSync(path.join(root, "src"), { recursive: true });
+			createSolution(root, "crm", { layout: "container" });
+			process.env.OJM_READINESS_STRICT = "1";
+			await expect(assertSolutionFileContract(root)).resolves.toBeUndefined();
+		}
+		finally {
+			if (prevStrict === undefined)
+				delete process.env.OJM_READINESS_STRICT;
+			else process.env.OJM_READINESS_STRICT = prevStrict;
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	}, 60_000);
 });
