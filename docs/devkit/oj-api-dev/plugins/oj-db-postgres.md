@@ -15,6 +15,7 @@
 - **语句缓存兼容**：插件自动给 DSN 补 `statement-cache-capacity=512`（用户显式配置优先），配合宿主 `/*oj:<形态>*/` 参数形态签名，避免同文本混用 `int4`/`int8` 触发 sqlx 协议错误。
 - **i64 边界**：PG `bigint` 即 `i64`；`$oj$u64`（toUBigInt）超出范围时明确拒绝，不静默坍缩。
 - **真取消**：`stream_cancel` 断开游标专用连接，触发服务端 `pg_cancel_backend`。
+- **结构化错误**：sqlx 错误映射为 `{category, retryable, session_disposition, message, data:{vendor_code}}` JSON 信封（PG SQLSTATE 串原样透传）；非约束类按 SQLSTATE class 归类（与 `oj-db-mysql` / `oj-db-jdbc` 共用 `oj_plugin_ffi::strings::sqlstate_class`）：`08`→connection/close、`23`→constraint、`40`→timeout、`42`→syntax、`53`→capacity、`57`→cancelled、`0A`→unsupported（v0.2.9 起与 jdbc 同表，此前 pg 落 internal）、其余→internal。
 - **类型解码**：`NUMERIC` → 十进制字符串；时间戳/日期 → ISO 8601；`UUID` → 文本；一维数组 → JSON 数组；未解码类型按 `$<type>:<base64>` 降级契约（见 `../db-guide.md` §10.6）。
 
 ```mermaid

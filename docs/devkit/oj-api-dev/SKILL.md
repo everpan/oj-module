@@ -106,11 +106,22 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
   原值——想真把某密钥改成字面 `******` 做不到（fail-closed）；匿名请求即使命中
   `anonymous_paths` 也在该端点 401（端点自身门禁优先）；`?wait=0` 只暂存（202），
   换代要再 POST 触发。
+- **v0.2.3 `_system/config` 读门禁与审计**：普通认证用户 `GET` 响应**没有** `workers`/
+  `leader_status` 键，`doc.platform` 与 `pending.platform` 也一并省略（进程拓扑/特权面
+  仅 `superadmin`，字段省略非 403——页面只读视图取 `doc`/`generation` 不受影响）；
+  `platform` 段已转表管理段（superadmin PUT 可在线改、随换代生效），`fs` 仍本机禁改；
+  配置改动溯源用 `GET /_system/config/audit`（superadmin，`?limit=N`）——写动词/暂存/
+  revert/rollback/触发（含 POST 与 JS `server.reloadConfig`）/`oj config init` 导入全落
+  服务端流水（`actor` = JWT `sub`，回环豁免记 `loopback`，JS/触发记 `reload_api`），
+  页面侧 `system/config-audit` 只是老站点兼容层；审计 `patch` 落库已脱敏、`sha256` 与
+  GET 同口径可直接对账；**SQL 直写 `_oj_config` 表不产生流水**（绕开 oj 的路径审计不到，
+  属部署纪律）。
 
 
 | 症状 | 原因 |
 |---|---|
 | 想「强制重载配置」，却去改 config.yaml 凑 diff（如自增哨兵键）——改完还要担心污染用户配置 | **别凑 diff（v0.1.123）**：`POST {base}/_system/config?force=1` 或特权 JS `server.reloadConfig(true)` 直接跳过幂等闸门强制换代（零差异也装配，`applied` 可空；busy/空 body 校验不豁免；裸 `?force`——无 `=` 的旗——不算强制，值必须 `1`/`true`，v0.1.124 收紧）。反过来，`unchanged` 响应是「活代已与盘上一致」的**幂等成功**——调用方（如安装器）收到它应正常收尾，不是失败 |
+| 装完/升级模块（只动 `dist/manifests.yaml`）以为还要手动重启 supervisor（v0.2.7 及此前确实要） | **不用了（v0.2.8）**：supervisor 形态 manifests 锁 diff 已入换代判定——`POST {base}/_system/config?force=1`（或特权 JS `server.reloadConfig(true)`）即 N+1 滚动换代，`applied` 含 `±name@ver` 就是生效凭证；非 force reload 也因锁变判 changed。**文件全部落盘后再调**：锁/挂载解析失败 = 预检 400（不换代）；模块树不完整 = 500 整代回滚（旧代码续服务，修好重调）。改代码**不升版本号**不产生锁 diff（非 force 判 unchanged）——升版本或显式 force。`unchanged` 幂等成功契约不变；staged CAS 段随 reload/force 连带提交 |
 | 升级 v0.1.116 后响应多出 `Content-Encoding`/`Vary`/`Cache-Control` 头 / 静态资产被浏览器「永远」缓存 | v0.1.116 静态压缩与默认缓存**默认开**（CHANGELOG 行为变更）。回退：`server.static.compression: false` / `server.static.web_cache_policy: none`。未哈希资产（文件名无哈希段）恒 `no-cache` 是**特性**——要长缓存给 `mounts[].headers` 显式配；`config-production.js` 这类纯字母段名不会被误钉 immutable |
 | 前置 CDN/缓存层出现压缩体/明文体互串 | 缓存层没按 `Vary: Accept-Encoding` 分键（oj 恒带该头）。确认不了就 `server.static.compression: false` 让前置层独揽压缩；oj 之上再挂 nginx gzip 属双压冗余（nginx 见 `Content-Encoding` 会跳过，但缓存分键问题仍在） |
 | 升级后 HEAD 探针不再 405，但监控流量/副作用暴涨 | v0.1.116 起 HEAD **真实执行 GET handler**（含鉴权与副作用）——HEAD 不再是空操作。探针选轻路由、拉长间隔；按状态码族判活（受保护端点无 token → 401 是正常语义不是宕机；证书过期期 HEAD 同 403）。有副作用的「GET」应改成 POST 或自写 `head()` 顶掉镜像 |
@@ -182,7 +193,7 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | `query`/`params` 数值 `enum` 报 `must be one of [1,2], got 1.0` | 旧版根因（已修）：`enum` 按 serde_json 数字变体严格比较，强转得到的 `1.0` 不命中字面量 `1`。**升 v0.1.69+** 即消，**不要**为绕行在 handler 内重校验 / 删 `enum`（那是临时壳，根因已修复——数值 `enum` 现按值比较，`1` 与 `1.0` 等价） |
 | CI 里 `oj openapi --check` 非零退出 | 路由表生成的 OpenAPI 与已提交 `openapi.json` 漂移（加了路由/`.schema` 没重新生成）；跑 `oj openapi -c … -d … [--base …] [-o …]` 重新落盘提交即可。`.schema.params` 与路由 pattern 不一致也会在此步 fail-fast。**升 v0.1.70 必须重生成一次**：产物新增 `tags`（模块归属）、`responses.200` 落地、`x-oj-file` 改相对路径 |
 | `oj openapi` 报 `operationId … is derived from two different routes` | 两条路由（如 `/user/profile` 与 `/user-profile`）派生出同名 operationId —— 下游 codegen 按它命名符号会静默覆盖；给其中一条设显式 `.route` 改名 |
-| seed 没生效/语法错 | 先看启动日志：`seed ok module=… file=… dialect=…` 打的是**实际执行的文件**——只有 `seed.mysql.sql` 时 `seed.sql` 被跳过是预期（v0.1.121 起方言件胜出、兜底件绝不双跑）。语句按 `;` 切分，语句内不得含分号字面量；前置 `--` 注释行允许（v0.1.66 起，方言改写判定先剥注释——此前注释打头会让 `INSERT OR IGNORE` 原样下发 mysql → 1064）。方言相关的写法拆到 `seed.<sqlite\|mysql\|pg>.sql`，别混装进通用件。文件名不规范（`seed.postgres.sql` / `Seed.Sql`）会被忽略并 warn，`oj check` 报 S006 |
+| seed 没生效/语法错 | 先看启动日志：`seed ok module=… version=… file=… dialect=…` 打的是**实际执行的文件**——只有 `seed.mysql.sql` 时 `seed.sql` 被跳过是预期（v0.1.121 起方言件胜出、兜底件绝不双跑）。语句按 `;` 切分，语句内不得含分号字面量；前置 `--` 注释行允许（v0.1.66 起，方言改写判定先剥注释——此前注释打头会让 `INSERT OR IGNORE` 原样下发 mysql → 1064）。方言相关的写法拆到 `seed.<sqlite\|mysql\|pg>.sql`，别混装进通用件。文件名不规范（`seed.postgres.sql` / `Seed.Sql`）会被忽略并 warn，`oj check` 报 S006 |
 | 模糊搜索想手写 `LIKE '%x%'` | **别手写**——用语义化 op：`contains` / `startswith` / `endswith`（v0.1.81），引擎自动转义 `%`/`_`/转义符并渲染 `LIKE ? ESCAPE ?`（转义符为绑定参数，默认 `\`），业务零转义、零方言知识；`like` 只留作高级/框架内部逃生舱（其 `escape` 仅须单字符，多字符报错；不设白名单） |
 | `orIgnore()` 写完用 `if (n === 1)` 判幂等 | **错**：三方言 affected-rows 不一致——mysql 协商 `CLIENT_FOUND_ROWS` 命中重复键返回**匹配行 1**，pg/sqlite `ON CONFLICT DO NOTHING` 返回 **0**；应靠唯一约束/事务保证「不重复写」，行数只读「写几条」 |
 | `fromSelect` 列对不齐 / select 自带 tenant | 目标 `cols` 与源 select 列按位置一一对齐，列数不符报 `insert declares N columns but the source select yields M`；`cols` 含 `tenant_id` 直接拒（tenant 由服务端按当前租户注入）；`values` 与 `fromSelect` 二选一 |
@@ -384,6 +395,8 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | Windows 上 `cmd /c echo` 同时配了 `${raw:word}` 和 `%${raw:NAME}%`，`echo %VAR%` 恒报 `exec template ambiguous` | 同一位置的**裸 raw 是 `%…%` 包裹 raw 的超集**：`%X%` 形态 argv 同时命中两条 → 歧义拒绝（不静默择一，报错只给命中条数不给模板原文）。错开办法：其中一条写成全字面模板（`cmd /c echo hello`），或换不同命令名 / 不同 literal 段落（v0.1.79） |
 | 安装器靠 `oj migrate --format json` 的 JSON 解析成功就当迁移成功 | json `error` 字段已脱敏（`<scheme>://***@host`，不漏密码），但**退出码**才是成败真源：任一模块失败 json 仍成功解析、只是 `results[]` 里 `ok=false` 且进程退非 0——安装器必须校验 exit code，不能只 `JSON.parse` 成功 |
 | 装完带 `seed.sql` 的模块，数据面是空的（要等重启才灌） | **预期（v0.1.125 前）**：seed 只在冷启动 `!reused` 时重放，安装器 `ojm install` 只跑迁移、不跑 seed。运维/CI 直跑 `oj migrate --with-seed -c config.yaml -d dist <module>` 把迁移+seed 一起做完（严格 migrate→seed、幂等可重跑）；安装器端到端接入（`buildMigrateCmd` 传旗标 + `platform.exec` 白名单 + `MIN_OJ_VERSION`）留待下游单独交付，别误以为装完即就绪 |
+| release 启动报 ``manifests.yaml missing or empty — run oj build first`` / ``lock points to missing version dir`` / ``symlinked version dir`` | （v0.2.9）seed 重放与路由同口径只认 `manifests.yaml` 活跃版本锁，历史版本目录不再重放、也不回退全扫（避免旧 seed 把旧权限写回）；先 `oj build` 刷新锁与活跃目录，活跃目录不得是软链；热更复用空锁合法放行。升级前若历史版本目录仍在，须先停机、备份并移出非锁 `wiz-pm-*` 目录再重启（退出码 1） |
+| `oj migrate --with-seed` / `oj schema diff` / fixture 报 ``missing or empty — run oj build first``（或 `lock points to missing version dir`） | **预期（v0.2.9）**：这些冷启动入口与路由同口径 fail-closed——release 树只认 `manifests.yaml` 活跃版本锁（空锁 `{}` / 坏锁 / 锁指向缺失或软链目录即拒，迁移前零副作用）。先 `oj build` 刷新锁与活跃目录；`-d dist` 指向产物树按 `dist/manifests.yaml` 是否存在判定 mode（文件整个缺失 = dev 树） |
 | `oj migrate --with-seed` 报「语句类型 … 不在白名单」/「非幂等 INSERT」 | 新入口 fail-closed：只放行**幂等 INSERT**，拒绝 DDL / `UPDATE` / `DELETE` / `REPLACE` / `PRAGMA` / `ATTACH` / 事务控制 / `INSERT … SELECT` / 裸 `INSERT`（含 `/*x*/ DROP` 行首注释绕过）。执行前全量预扫、命中即零行落库——把 seed.sql 改成 `INSERT OR IGNORE` / `INSERT IGNORE` / `ON CONFLICT DO NOTHING` 后重跑；或去掉旗标交由下次冷启动 |
 | `oj migrate --with-seed` 迁移成功却退非 0 | seed 失败使**整条命令**退非 0（迁移已提交、seed 未灌）。看 stderr 前置诊断点名的模块/文件/语句，修复后重跑本命令（幂等、安全重试）；`--format json` 顶层 `seed.results[]` 的 `ok=false` 携脱敏原因。与 `--baseline` 互斥 |
 | 升级后 `crypto.sha256Hex(123)` / `sha256Hex(null)` 抛 TypeError | v0.1.75 行为变更（fail-loud）：非 string/二进制入参旧版经 `String()` 强转求摘要，现直接抛错——旧脚本显式 `String(x)` 再传，或改传 `Uint8Array` |
@@ -520,13 +533,13 @@ oj（only-js）是一个低代码后端框架：你用 JS/TS 写 handler，框�
 | wasm 大线性内存没触发 `js heap limit exceeded` 以为没事 | V8 heap guard **只盯 JS 堆**，`WebAssembly.Memory` 的 backing store 不在其中——`Memory({initial:N}).grow(N)` 多大的线性内存都不触发堆闸（堆闸只拦得住 JS 侧搬运的字节）；页数预算自己管，`--wasm-max-mem-pages` 进程级 flag 登记为边界不启用；装载/线性内存面由 `oj probe runtime wasm` 验收（v0.1.151） |
 | `pbkdf2Sync` 派生超长 key 抛 `pbkdf2: keylen exceeds 1MiB limit` | keylen 上限 **1 MiB**（排除式 `>`，恰好 1 MiB 放行）——单笔派生大分配防线（v0.1.151）；需要更多派生材料分段派生再拼接（v0.1.151） |
 | 插件装不上，报 `axis 'sheet' is provided both by typed slot ('…') and generic declaration`（v0.1.156） | sheet 分发已落**泛型轴通道**（docs/19 S1）：typed SheetVtable 槽（探测面，无 JS 分发）与 `generic(sheet)` 声明**互斥**——同现装配期整包拒载，二选一即可；两个 generic `sheet` 提供者仍受单提供者规则拒（v0.1.54 原口径） |
-| handler 里 `sheet.*` 抛 `unknown generic axis 'sheet' (available: […])`（v0.1.156） | sheet 轴插件缺位/未启用——装载 `generic(sheet)` 插件即通；fail loud 同旧桩哲学（属性**访问**不抛，调用才抛）；args 顶层 `Uint8Array`/`ArrayBuffer` 自动 base64（浅层；响应侧自行 `atob` 还原），内联 JSON 上限 256KiB（超限 `payload_too_large`），大件走 blob 键；op 词表 19 个见 api-manual §6「sheet 轴」 |
+| handler 里 `sheet.*` 抛 `unknown generic axis 'sheet' (available: […])`（v0.1.156；v0.2.7 补第一方插件） | sheet 轴插件缺位/未启用——装载 `generic(sheet)` 插件即通（第一方 `oj-xlsx-sheet` 已入仓随 `cargo xtask build` 归置）；fail loud 同旧桩哲学（属性**访问**不抛，调用才抛）；args 顶层 `Uint8Array`/`ArrayBuffer` 自动 base64（浅层；响应侧自行 `atob` 还原），内联 JSON 上限 256KiB（**`open` 放宽至 64MiB**，约装 48MiB 原簿；超限 `payload_too_large`），大件走 blob 键；**inline `open` 用毕必调 `sheet.close`**（否则 `sheet-stage-<pid>-*` 暂存目录留到 1h TTL 清扫）；op 词表 19 个见 api-manual §6「sheet 轴」 |
 | `chrome.evaluate` reject `chrome: no Chrome/Chromium found (set chrome.path or CHROME_PATH)`（v0.1.153） | 机器上没找到 Chrome：`chrome.path` 未配、`CHROME_PATH` 未设、平台候选也不在——配 `chrome.path` 或装 Chrome；**段缺省也会自动探测系统 Chrome**（不是「没配 `chrome:` 段就用不了」） |
 | 改了 `chrome:` / `work:` 段没生效（v0.1.153 / v0.1.159） | ChromeManager 与 WorkerManager 都是**进程级单例、配置以首次装配为准**：热更沿用同一实例（profile/会话跨代存活）——热更接口将两段如实报入 `restart_pending`（v0.1.159 前 `chrome:` 漏进顶层 diff 清单、`work:` 误标 `applied`），段变更须**重启进程**；profile 目录 `<config_dir>/.oj-chrome/p<pid>/` 可整目录删除按需重建（派生数据；Windows 无进程探活，框架不跨 pid 清扫以防误删活 profile） |
 | `chrome.*` 多实例需求（v0.1.153） | JS 面**单实例语义**：原语隐式作用于当前活跃实例（无实例懒启动 + 复用，崩溃自动退避重拉）；`maxInstances > 1` 的分派**只经 Rust API**（`ChromeManager::launch` 显式拿实例 id），JS 面不做实例选择 |
 | CI 无 Chrome 机器上 `oj probe runtime` 退码 3 以为坏了（v0.1.153） | **skip≠fail**：`cdp` 探针（第七探针）在机器找不到 Chrome 时落 **skip verdict、绝不 fail**——这是契约；未豁免的 skip 触发退出码 3，CI 门禁传 `--allow-missing cdp` 后退 0（skip 结果仍如实呈现）；有 Chrome 的机器上跑五腿全检（launch/navigate/evaluate/脚本开关/PDF） |
 | 容器/root 里 Chrome 起不来（v0.1.153） | **sandbox 默认保留**：默认参数**不含** `--no-sandbox`——root/无 namespace 容器里 spawn 会失败；要跑就在 `chrome.args` **显式声明** `["--no-sandbox"]`（自知风险；args 附加在后、重复 flag 后者胜） |
-| `chrome.printToPDF` 报 `chrome: payload exceeds 256MiB limit`（v0.1.153） | 产物体积闸：printToPDF 输出 > **256MiB** 拒（evaluate 返回 > 10MiB 同款闸，文案 `chrome: payload exceeds <n>MiB limit` n=闸值）——PDF 大多在 `printBackground`/页面规模，分页渲染或调小页面再拼；闸值不随 config 可调（代码冻结） |
+| `chrome.printToPDF` / `chrome.screenshot` 报 `chrome: payload exceeds 256MiB limit`（v0.1.153；v0.2.7 补截图） | 产物体积闸：printToPDF / screenshot 输出 > **256MiB** 拒（evaluate 返回 > 10MiB 同款闸，文案 `chrome: payload exceeds <n>MiB limit` n=闸值）——PDF 大多在 `printBackground`/页面规模，分页渲染或调小页面再拼；截图可调小 `clip`/视口尺寸或改 `format:"jpeg"`；闸值不随 config 可调（代码冻结） |
 | `printToPDF({ format: "A4" })` 出来的不是 A4（v0.1.153） | **`format` 不是 CDP 参数**（Puppeteer 层字段）——opts 原样透传 `Page.printToPDF`，Chrome 静默忽略落默认 Letter：用英寸 `paperWidth: 8.27, paperHeight: 11.69`，或 `preferCSSPageSize: true` 跟随页面 `@page` |
 | 并发 `chrome.printToPDF` 产出串页/内容张冠李戴（v0.1.153） | **chrome.* 无内置排队**——并发调用隐式作用于同一活跃实例的同一 tab，navigate/evaluate/printToPDF 交错执行即串页出**错误结果**（不是排队而是坏产出）：消费方必须单飞（常驻 Worker 单发派发，pdfium 单飞模式即此）；多实例分派只经 Rust API |
 | blob 全部细节（配置/动态注册/分片/预签名/错误码表/MinIO 配方） | 已收敛进独立单册 `blob-guide.md`（随 devkit 发布）——本表只留高频陷阱，逐 API 语义以其为准（v0.1.147） |

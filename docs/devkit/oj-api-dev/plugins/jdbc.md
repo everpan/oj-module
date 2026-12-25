@@ -198,8 +198,8 @@ BLOB/BINARY → `"$blob:<base64>"`；ARRAY → JSON 数组；STRUCT/OTHER → st
 ## 错误归类与排障
 
 JDBC `SQLException` → 宿主结构化信封（`e.code`/`e.retryable`/
-`e.sessionDisposition`/`e.data.vendor_code`/`e.data.vendor`），SQLState class 表镜像
-oj-db-mysql：
+`e.sessionDisposition`/`e.data.vendor_code`/`e.data.vendor`），SQLState class 表与 oj-db-mysql /
+oj-db-postgres 共用 `oj_plugin_ffi::strings::sqlstate_class`：
 
 | SQLState class | category | retryable | session |
 |---|---|---|---|

@@ -795,6 +795,10 @@ interface ChromeApi {
   evaluate(expr: string): Promise<any>;
   /** 当前 tab 打印 PDF：resolve Uint8Array（opts 原样透传 Page.printToPDF）。 */
   printToPDF(opts?: Record<string, unknown>): Promise<Uint8Array>;
+  /** 当前 tab 截图：resolve PNG/JPEG Uint8Array（opts 原样透传 Page.captureScreenshot，>256MiB 拒）。 */
+  screenshot(opts?: Record<string, unknown>): Promise<Uint8Array>;
+  /** 当前 tab 视口覆盖：resolve undefined（opts 原样透传 Emulation.setDeviceMetricsOverride）。 */
+  setViewport(opts?: Record<string, unknown>): Promise<void>;
   /** 会话级页面脚本开关（跨导航保持；页面脚本失效但本 API 求值仍可用）。 */
   setScriptExecutionDisabled(disabled: boolean): Promise<void>;
 }
