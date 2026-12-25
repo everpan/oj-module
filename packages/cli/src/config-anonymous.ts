@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parse } from "yaml";
+import { templatesRoot } from "./scaffold-guard";
 
 export interface BuiltinAnonymous {
 	/** auth.anonymous_paths：不带 token 也能访问的路径 */
@@ -44,4 +45,14 @@ export function unionAnonymous(existing: unknown, required: string[]): string[] 
 	const list = Array.isArray(existing) ? existing.filter((x): x is string => typeof x === "string") : [];
 	const have = new Set(list.map(x => x.trim()));
 	return [...list, ...required.filter(x => !have.has(x.trim()))];
+}
+
+/** 在派生 config 上对 auth/tenant 匿名路径做 force-union（内置匿名面 provider 惰性求值） */
+export function forceUnionBuiltinAnonymous(target: Record<string, unknown>, builtinAnonymous?: () => BuiltinAnonymous): void {
+	const builtin = (builtinAnonymous ?? (() => readBuiltinAnonymous(templatesRoot())))();
+	for (const [section, required] of [["auth", builtin.auth], ["tenant", builtin.tenant]] as const) {
+		const s = target[section];
+		if (s !== null && typeof s === "object" && !Array.isArray(s))
+			(s as Record<string, unknown>).anonymous_paths = unionAnonymous((s as Record<string, unknown>).anonymous_paths, required);
+	}
 }

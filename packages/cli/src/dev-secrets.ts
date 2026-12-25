@@ -22,9 +22,8 @@ import fs from "node:fs";
 
 import path from "node:path";
 import { parse, stringify } from "yaml";
-import { readBuiltinAnonymous, unionAnonymous } from "./config-anonymous";
+import { forceUnionBuiltinAnonymous } from "./config-anonymous";
 import { resolveCertDir } from "./layout";
-import { templatesRoot } from "./scaffold-guard";
 import { resolveOjBin } from "./vendor";
 
 /** `config.local.yaml` 落点（与 config.yaml 同目录，gitignored、可手编辑） */
@@ -307,12 +306,7 @@ export function mergeConfigForDev(
 	}
 	// 内置匿名面 force-union：模板 config.yaml 为权威源，用户手删/遗漏的条目在派生产物
 	// 补齐（幂等；原文件不动）。baseline 模块匿名面无安装器接线通道（C2-26 只覆盖市场方案）。
-	const builtin = (deps.builtinAnonymous ?? (() => readBuiltinAnonymous(templatesRoot())))();
-	for (const [section, required] of [["auth", builtin.auth], ["tenant", builtin.tenant]] as const) {
-		const s = merged[section];
-		if (s !== null && typeof s === "object" && !Array.isArray(s))
-			(s as Record<string, unknown>).anonymous_paths = unionAnonymous((s as Record<string, unknown>).anonymous_paths, required);
-	}
+	forceUnionBuiltinAnonymous(merged, deps.builtinAnonymous);
 
 	const outPath = mergedPath(configPath);
 	assertOutputNotTracked(configPath, outPath);
