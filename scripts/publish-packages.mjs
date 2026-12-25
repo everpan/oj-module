@@ -41,6 +41,7 @@ import path from "node:path";
 import process from "node:process";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import { signAndVerifyBundle } from "./lib/sign-bundle.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REGISTRY = "https://registry.npmjs.org";
@@ -356,7 +357,7 @@ function checkLoggedIn() {
 }
 
 /** 2. 产物重建（runtime 构建 + cli 宿主外壳预打包） */
-/** 随站方案包的源码真源（templates 源码 → 确定性 tgz → 人工签名 → 收编） */
+/** 随站方案包的源码真源（templates 源码 → 确定性 tgz → 发版自动重签+验签 → 收编） */
 const TEMPLATES_DIR = path.join(ROOT, "packages/cli/templates");
 const OJM_BIN = path.join(ROOT, "packages/cli/bin/ojm.mjs");
 const BUNDLE_NAME = "oj-market";
@@ -379,16 +380,14 @@ function rebuildArtifacts() {
 	sh("pnpm", ["build"], { cwd: TEMPLATES_DIR, stdio: "inherit" });
 	sh("node", [OJM_BIN, "build", "--bundle", BUNDLE_NAME], { cwd: TEMPLATES_DIR, stdio: "inherit" });
 
-	// 签名仍由发布人手工完成（私钥在 ~/.ojm/keys，脚本不碰）。但重建后的 tgz
-	// 可能与旧 .sig 不再匹配（源码变了却没重签）→ 用 market verify 验签 fail-closed，
-	// 杜绝「新包 + 旧签」装到用户站上才发现 signature_mismatch。
+	// 确定性重打包后 sha256 随源码变化，旧 .sig 必然失效；发布私钥本就在本机 ~/.ojm/keys
+	// 且无口令非交互读取，流水线直接用仓库内 ojm 重签再独立 market verify，验签不过 fail-closed。
 	const tgz = path.join(TEMPLATES_DIR, "dist", `${BUNDLE_NAME}-${readBundleVersion()}.tgz`);
 	try {
-		sh("node", [OJM_BIN, "market", "verify", "--fixture", tgz], { cwd: TEMPLATES_DIR, stdio: "inherit" });
+		signAndVerifyBundle({ runCmd: sh, ojmBin: OJM_BIN, tgz, cwd: TEMPLATES_DIR });
 	}
 	catch {
-		const hint = `  node ${path.relative(ROOT, OJM_BIN)} sign ${path.relative(ROOT, tgz)} --id platform.release --registry-id oj-registry --check`;
-		fail(`随站方案包 ${path.basename(tgz)} 重建后签名不匹配——请用当前 ojm 重签后再发布：\n${hint}`);
+		fail(`随站方案包 ${path.basename(tgz)} 自动重签或验签未通过——请确认发布私钥 ~/.ojm/keys/platform.release/private.pem 存在（或先用仓库内 ojm keygen --id platform.release 生成）且可正常读写`);
 	}
 
 	// 收编进 shell-dist/bundles：prepack（实发）还会跑一次，幂等且自带版本/canon 闸门；

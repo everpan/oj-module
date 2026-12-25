@@ -49,29 +49,44 @@ const BOUNDARY = "完整性 / 来源校验通过——不构成内容安全性�
 
 export function verifyMarket(opts: VerifyOptions = {}): VerifyResult {
 	const projectRoot = opts.projectRoot ?? process.cwd();
-	const layout = resolveCdnLayout(projectRoot);
 	const checks: VerifyCheck[] = [];
 	const parsedTgz = new Map<string, ReturnType<typeof readTgz>>();
+	// 惰性解析 cdn 目录：显式 --fixture 给了已存在的包路径时，不读站点 api/config.yaml，
+	// 使离线验包可在仓库根目录等任意目录执行；相对路径优先按 projectRoot/cwd 解析，回退 cdn 目录。
+	let layoutDir: string | undefined;
+	const cdnDir = (): string => (layoutDir ??= resolveCdnLayout(projectRoot).dir);
+	const resolveFile = (file: string): string => {
+		if (path.isAbsolute(file))
+			return file;
+		const local = path.resolve(projectRoot, file);
+		return fs.existsSync(local) ? local : path.join(cdnDir(), file);
+	};
 
-	const tgzFiles = opts.file !== undefined
-		? [opts.file]
-		: fs.existsSync(layout.dir) ? fs.readdirSync(layout.dir).filter(f => f.endsWith(".tgz")).sort() : [];
+	let tgzFiles: string[];
+	if (opts.file !== undefined) {
+		tgzFiles = [resolveFile(opts.file)];
+	}
+	else if (fs.existsSync(cdnDir())) {
+		tgzFiles = fs.readdirSync(cdnDir()).filter(f => f.endsWith(".tgz")).sort().map(f => path.join(cdnDir(), f));
+	}
+	else {
+		tgzFiles = [];
+	}
 
-	for (const file of tgzFiles) {
-		const tgzPath = path.isAbsolute(file) ? file : path.join(layout.dir, file);
+	for (const tgzPath of tgzFiles) {
 		if (!fs.existsSync(tgzPath)) {
-			checks.push({ item: "包级签名", ok: false, detail: `${file}：文件不存在` });
+			checks.push({ item: "包级签名", ok: false, detail: `${opts.file ?? tgzPath}：文件不存在` });
 			continue;
 		}
 		const bytes = new Uint8Array(fs.readFileSync(tgzPath));
 		const sha256 = createHash("sha256").update(bytes).digest("hex");
-		const name = nameOf(file);
-		const version = versionOf(file);
+		const name = nameOf(tgzPath);
+		const version = versionOf(tgzPath);
 
 		checks.push(signatureCheck(tgzPath, name, version, sha256));
-		checks.push(...structureCheck(bytes, file, parsedTgz));
+		checks.push(...structureCheck(bytes, tgzPath, parsedTgz));
 	}
-	checks.push(...migrationConsistencyCheck(layout.dir, tgzFiles, parsedTgz));
+	checks.push(...migrationConsistencyCheck(tgzFiles, parsedTgz));
 
 	const passed = checks.every(c => c.ok);
 	return {
@@ -162,16 +177,15 @@ function structureCheck(bytes: Uint8Array, file: string, parsed?: Map<string, Re
 }
 
 /** 同方案各版本的 0001 迁移必须逐字节一致（否则升级链的迁移校验会假失败） */
-function migrationConsistencyCheck(cdnDir: string, files: string[], parsed?: Map<string, ReturnType<typeof readTgz>>): VerifyCheck[] {
+function migrationConsistencyCheck(files: string[], parsed?: Map<string, ReturnType<typeof readTgz>>): VerifyCheck[] {
 	const byName = new Map<string, Array<{ version: string, bytes: string }>>();
 	for (const file of files) {
 		let entries = parsed?.get(file);
 		if (!entries) {
-			const abs = path.isAbsolute(file) ? file : path.join(cdnDir, file);
-			if (!fs.existsSync(abs))
+			if (!fs.existsSync(file))
 				continue;
 			try {
-				entries = readTgz(new Uint8Array(fs.readFileSync(abs)));
+				entries = readTgz(new Uint8Array(fs.readFileSync(file)));
 			}
 			catch {
 				continue;

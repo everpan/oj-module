@@ -98,10 +98,10 @@ describe("随站 bundle 每次发布从源码重建（不清旧包补缺口）",
 	const end = source.indexOf("守卫测试（真跑 pnpm pack", start);
 	const rebuild = source.slice(start, end);
 
-	it("链路顺序：build:shell 清空 → 模板 build → bundle 重建 → 验签 → 收编", () => {
+	it("链路顺序：build:shell 清空 → 模板 build → bundle 重建 → 自动重签+验签 → 收编", () => {
 		expect(start).toBeGreaterThan(-1);
 		expect(end).toBeGreaterThan(start);
-		const steps = ["build:shell", "pnpm\", [\"build\"", "--bundle", "market\", \"verify", "sync-bundles.mjs"];
+		const steps = ["build:shell", "pnpm\", [\"build\"", "--bundle", "signAndVerifyBundle(", "sync-bundles.mjs"];
 		let cursor = -1;
 		for (const step of steps) {
 			const at = rebuild.indexOf(step, cursor + 1);
@@ -110,11 +110,13 @@ describe("随站 bundle 每次发布从源码重建（不清旧包补缺口）",
 		}
 	});
 
-	it("验签失败 fail-closed：签名是人工动作，脚本不自动签（私钥红线）", () => {
-		expect(rebuild).toContain("market\", \"verify");
+	it("重签+验签失败 fail-closed：封装在 signAndVerifyBundle（重签与 verify 顺序由其单测钉死）", () => {
+		expect(rebuild).toContain("signAndVerifyBundle({ runCmd: sh");
 		expect(rebuild).toContain("catch");
-		expect(rebuild).toContain("重签");
-		// 不应在发布脚本里调用 sign（私钥只在本机 ~/.ojm/keys，发布人不交给脚本）
-		expect(rebuild).not.toMatch(/["']sign["']/);
+		expect(rebuild).toContain("fail(");
+		const helperSource = fs.readFileSync(path.join(ROOT, "scripts/lib/sign-bundle.mjs"), "utf-8");
+		expect(helperSource).toContain("\"sign\"");
+		expect(helperSource).toContain("\"verify\"");
+		expect(helperSource.indexOf("\"sign\"")).toBeLessThan(helperSource.indexOf("\"verify\""));
 	});
 });
