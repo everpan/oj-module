@@ -53,22 +53,22 @@
 
 ## 4. 回归门禁（三套 vitest 不可漏）
 
-- [ ] 根 vitest（排除 5 个已知 Node 25 localStorage 基线坏档与本地重活 `uni-dev-smoke`；至少覆盖 `tests/cli/`、`tests/shell/`、`tests/templates/` 及所有被改文件相关测试）
-- [ ] CLI 包内 vitest：`pnpm exec vitest run --config packages/cli/vitest.config.ts`（含 `templates-schema-columns.test.ts`）
-- [ ] 模板后端 vitest：`pnpm exec vitest run --config packages/cli/templates/vitest.config.ts`（基线 73 文件 / 1376 用例）
-- [ ] 类型检查：根 `pnpm typecheck` 与 `packages/cli/templates` 的 `tsc --noEmit`
-- [ ] ESLint：所有变更文件 0 error（注意续行字符串规则陷阱：避免 `+` 多行拼接振荡，拆变量）
-- [ ] 契约漂移门禁：`tests/templates/contract-drift-guard.test.ts`（若动了 handler response/路由必须保持 0 diff）
-- [ ] 若改动 `packages/cli/shell/` 或依赖了 runtime 新构建产物：重建 `pnpm --filter @oj-module/cli build:shell`（不 bump 版本）并复跑 shell lockstep 测试
+- [x] 根 vitest（排除 5 个已知 Node 25 localStorage 基线坏档与本地重活 `uni-dev-smoke`）：176 passed | 1 skipped 文件、1327 passed | 1 skipped 用例全绿（30.2s）
+- [x] CLI 包内 vitest：`pnpm exec vitest run --config packages/cli/vitest.config.ts` → 83 passed | 1 skipped 文件、839 passed | 1 skipped 用例
+- [x] 模板后端 vitest：`pnpm exec vitest run --config packages/cli/templates/vitest.config.ts` → 76 文件 1390 用例全过（基线 73 文件 / 1376 用例）
+- [x] 类型检查：根 `pnpm typecheck` 与 `packages/cli/templates` 的 `tsconfig.json`、`src/tsconfig.json` 两处 `tsc --noEmit` 全过
+- [x] ESLint：所有变更 `.ts` 文件 0 error（仅 `bot.ts:155` 基线遗留 JSDoc `@param` 1 warning，非本次引入）
+- [x] 契约漂移门禁：`tests/templates/contract-drift-guard.test.ts` 通过；`openapi.json` 与 `templates/src/**/__client` git diff 均为 0
+- [x] `shell/` 与 runtime 源码**零改动**（git diff 核验为空），故无需重建 `shell-dist`、未跑 `build:shell`（不触发 lockstep 风险）
 
 ## 5. 任务清单与发现汇总（评审后回填）
 
 - [x] **CLI-R1**：确认范围收敛为 `packages/cli`、建立分支 `chore/cli-project-review`、写评审计划文档（09:37）
 - [x] **CLI-R2**：四专家并行只读评审完成（约 09:38–09:53），四份完整报告归档至 `docs/reviews/20261225-0937-cli-review-{fs,site,perf,uc}.md`；全程工作区未被评审专家改动
 - [x] **CLI-R3**：汇总交叉去重（09:59），按第 1 节护栏筛选落地项 OPT-1~OPT-8（G-1~G-5），明确不落地清单与 G-6 行为变更清单
-- [ ] **CLI-R4**：按逻辑小批实施（每批先表征测试/TDD，后实现，批内回归）
-- [ ] **CLI-R5**：全量回归门禁执行并记录结果
-- [ ] **CLI-R6**：回填问题分类（反常规/反常识/与业界不符等）、总结（关键过程与耗时），提交（中文 subject、禁用 Co-Authored-By）
+- [x] **CLI-R4**：按逻辑小批实施（每批先表征测试/TDD，后实现，批内回归）
+- [x] **CLI-R5**：全量回归门禁执行并记录结果
+- [x] **CLI-R6**：回填问题分类（反常规/反常识/与业界不符等）、总结（关键过程与耗时），提交（中文 subject、禁用 Co-Authored-By）
 
 ### 5.1 落地优化 BDD 场景与任务映射（CLI-R3 选定，08 批）
 
@@ -131,5 +131,60 @@
 - 处理经过（用户授权后在本会话并行完成）：
   1. 第 1 次失败（run `51702561577`）：`cargo fmt --check` 报 `oj/src/seed.rs:957/971` 测试代码格式差异（本地推前漏跑 `cargo fmt`）。本地 `cargo fmt` 修复，推 `main`（`2f00bfa4`）并强推移动 annotated tag `v0.2.10`（经用户明确授权强推覆盖远端）。
   2. 第 2 次失败（run `51703766054`）：CI `dtolnay/rust-toolchain@stable` 已升到 **Rust 1.101.0**，新 lint `clippy::unnecessary_box_pin` 命中 `src/bridge/db_query.rs:724/725/808/809` 既有的 4 处 `Box::pin`（本机默认 Rust 为 1.99.1 故本地首轮 clippy 未报）。本地独立安装 1.101.0 工具链（不改用户默认 `stable`），4 处改为 `std::pin::pin!`，本地 1.101 下 `cargo fmt --check` 与全 workspace `cargo clippy --release --workspace --all-targets -- -D warnings` 全部 exit 0 后，推 `main`（`57b3042d`）并再次强推 `v0.2.10`。
-  3. 新 release 工作流 run `51705710921`（head `57b3042d`）已启动，后台监视器跟踪至 `publish npm (@oj-bin)` 结束或中途失败自动通知；npm 出现 `0.2.10` 即外部闭环完成。
+  3. 新 release 工作流 run `51705710921`（head `57b3042d`）：`guard` 与 `fmt + clippy + typecheck`（含 1.101 clippy 修复验证）均已 success；`windows` 与 `linux-gnu` 打包腿进行中；`macos (aarch64-apple-darwin)` 在 15 分钟时 `cancelled` 且 `runner_name=""`、`steps=[]`（未分到 GitHub 托管 runner，非代码或脚本失败）。
+  4. 已换用能识别 `completed`/`cancelled`/`failure` 的后台监视器（旧监视器只认 `failure` 会对 cancelled 空挂 3 小时，已停）；待当前 run 结束后，若 macos 腿仍为 provisioning cancel，将对 run `51705710921` 执行 `gh run rerun --failed` 仅重跑取消腿及其下游发布步骤（不推 tag、不改 git 引用）。npm 出现 `0.2.10` 即外部闭环完成。
 - 经验记录（问题分类：反常规/工程环境漂移）：CI 浮动 `@stable` Rust 工具链会在上游无代码改动时引入新 lint 阻断发版；本地 lint 门禁版本应与 CI 当前 stable 对齐，且推 tag 前必跑 `cargo fmt --check` 与 `cargo clippy --workspace --all-targets` 全量而非仅 `-p oj --lib`。
+
+## 6. 实施总结、问题分类与回归门禁记录（CLI-R4~R6，10:20 回填）
+
+### 6.1 批次提交与 TDD / BDD 执行证据
+
+| 批次 | 提交（分支 `chore/cli-project-review`） | 先 RED 的证据 | 先 GREEN（未改生产码基线）的表征测试 | 批内结果 |
+| --- | --- | --- | --- | --- |
+| OPT-1 + OPT-2 + OPT-8 | `7f3f6035` refactor(templates) | `shared-kernel-helpers.spec.ts` 7 个用例因 `fail`/`publicKeyBytes32`/`PUBLIC_KEY_HEX`/`deptItemSchema`/`memberItemSchema` 未导出报 `TypeError`/`not a function` 失败 | `org-response-schema.spec.ts`（4 入口 `.response` 序列化 JSON 对拍，基线 1 通过）与 `tests/templates/cli-pure-characterization.test.ts`（10 用例，基线校准后全过） | 模板后端 75 文件 / 1385 用例全过，`contract-drift-guard` 0 diff，双 `tsc` 过 |
+| OPT-3 | `5974c244` refactor(templates) | `market-cdn-shared-helpers.spec.ts` 5 个用例因 `cdn/shared.ts` 新导出不存在报 `is not a function` | 既有 `upload-package`/`cdn-upload`/`backfill`/`market-api`/`mcp-catalog` 等后端测试直接作保护网 | 模板后端 76 文件 / 1390 用例全过，双 `tsc` 过 |
+| OPT-4 | `4d9b732a` refactor(cli) | `oj-config-and-anonymous.test.ts` 4 个用例因 `parseOjYamlWithHint`/`forceUnionBuiltinAnonymous` 未实现失败 | 同文件 ENOENT 现状表征用例在 RED 运行中即已通过（证明锁的是真实现状）；另有 `org-response-schema` 等 | CLI 包内 80 passed \| 1 skipped 文件、831 用例通过 |
+| OPT-5 | `cf30488d` refactor(cli) | `opt5-shared-helpers.test.ts` 3 用例因 `sha256Hex`/`asRecord`/`readPkgVersionOrUnknown` 未导出失败 | `deepMerge`/`isReferenceApiForm` 表征测试已在 OPT-8 基线跑过 GREEN；registry/dev-secrets/info/vendor 既有用例保护 | CLI 包内 834 passed、根 `tsc` 通过 |
+| OPT-6 | `5d8d3ba5` refactor(cli) | `opt6-helpers.test.ts` 因 `../esm-lexer` 模块不存在 RED | `deploy.test.ts`/`update.test.ts`/`oj` 健康检查与超时测试既有覆盖 | CLI 包内 836 通过；根 `tests/cli tests/shell tests/templates` 75 文件 573 用例全过 |
+| OPT-7 | `ab8bf61c` perf(cli) | `opt7-perf.test.ts` 3 用例 RED：`collectBareImportedNames` 未导出 + `scanHandlerFile` 不支持第 4 参 `text` 去读了不存在的 `ghost.ts` 抛 ENOENT | 既有契约与构建测试（`contract-drift-guard`、`build-layout`、contract-mock 等）基线全绿 | CLI 包内 839 passed、根 `tests/cli tests/templates` 63 文件 513 用例全过、根 `tsc` 过 |
+
+- **OPT-8 说明**：纯测试批，6 组纯函数表征（`buildTreeData`/`subtreeIds`/`toCsv`/`aliasPathEntries`+`renderAliasPaths`/`deepMerge`/`isReferenceApiForm`）全部并入 `7f3f6035` 的测试文件中，生产代码一行未改，严格先在基线跑出 GREEN。
+- **G-6 行为缺陷零修改确认**：第 5.2 节 21 项行为问题（含 3 项 P1）与 `nameOf`/`versionOf` 的 `lastIndexOf("-")`（fs B2）、`keyPairUsable` 未用注入 `ojBin`（fs B5）全部保持原状，未在本分支顺手修。
+
+### 6.2 编码与测试中遇到的问题分类（按 CLAUDE.md 要求记录）
+
+**A. 反常规 / 反直觉（保留现状、只记录或只加表征测试）**
+1. **文件不存在 ENOENT 被报成「YAML 语法错误」**：`oj-config.ts` 的 `readServerBlock`/`readOjApiPrefix` 把 `fs.readFileSync` 放进 `try` 块内，而 `preview-config.ts` 报错文案与它对齐；同文件 `readOjPluginsDir`/`readOjAnonymousPaths` 又是软回退返 `undefined`/`[]` 的宽松口径。本次统一文案时**刻意保留** ENOENT 也走 YAML 提示的行为并写表征测试锁定，避免静默改变调用方看到的报错类型（G-6）。建议后续修缺陷时把 `readFileSync` 移出 YAML 解析 try 单独报文件不可读。
+2. **公钥 hex 解码 `NaN → 0` 静默归零**：`parseInt` 遇非 hex 段得 `NaN`，赋进 `Uint8Array` 自动转 `0`；三个 `fingerprintOf` 调用点外层虽大多有 try/catch，但循环本身不会抛错，预检依赖调用方先做 `PUBLIC_KEY_HEX.test`。因此共享 `publicKeyBytes32` **不内置预检**（保持外层结构），测试显式断言 `zz...` 首字节为 `0` 的现状。
+3. **`aliasPathEntries` 收录「坏 manifest」却跳过「无 manifest」**：`scanModuleRoot` 以 `api/manifest.yaml` 文件存在为模块识别条件；目录存在但无 `manifest.yaml` 直接不进 tsconfig paths，而 `manifest.yaml` 内容非法或 `name` 全空白反而被收录并回退目录名作键。初版表征测试按直觉以为无 manifest 也回退而失败，核对源码后按真实现状锁定（这也修正了 5.1 OPT-8 行「manifest 缺失回退目录名」的措辞——准确口径是「manifest 文件存在但内容坏/空 name 回退目录名；文件缺失的目录不被 `scanModules` 收录」）。
+4. **`subtreeIds` 种子不存在的 id 保留**：`subtreeIds` 用 `new Set(roots)` 初始化，传入 `rows` 里不存在的 `99` 也会留在返回集合里（顺序 `[1, 99, 2]`）。已表征锁定，不改。
+
+**B. 与业界惯例不符 / 平台与工具链环境陷阱**
+5. **Node 25 的 `globalThis.crypto` 仅 getter**：测试里直接 `globalThis.crypto = ...` 抛 `TypeError: Cannot set property crypto ... which has only a getter`，后续清理再赋值一次又抛一次导致同文件后续测试连锁失败；改用 `vi.stubGlobal`/`vi.unstubAllGlobals` 后稳定恢复描述符。
+6. **ESLint 自动修正把测试标题开头英文缩写改小写**：`@antfu/eslint-config` 的标题小写规则把 `it("YAML ...")`、`describe("OPT-7 ...")` 修成 `yAML`/`oPT`（首轮手写 `memberItemSchema` 漏字段与修正后，factory 改为直接从 `git show HEAD:` 提取原始字面量生成，杜绝人工抄录漂移——中途确实曾因手抄漏 `displayName`/`deptId` 被契约快照与 `contract-drift-guard` 当场抓红，证明双门禁有效）。规避：测试 `describe`/`it` 标题统一中文开头。
+7. **ESM 重导出别名不建立本地绑定**：`export { fail as botFail } from ...` 只能外部转发，模块内部调用 `botFail(...)` 会 ReferenceError；统一采用 `import { fail as botFail } ...; export { botFail };`，既保内部局部引用又保外部导出兼容。
+8. **函数内局部 helper 的作用域**：`oj.ts` 的 `portInUseHint` 是 `startOj` 内部箭头函数，首版把 `stderrTailHintBlock` 放到模块顶层导致作用域外找不到；移入 `startOj` 内 `portInUseHint` 之后解决。
+9. **上游 CI 浮动 Rust `@stable` 与 macOS 托管 runner 15 分钟零分派取消**：详见 5.3；另 GitHub Actions 后台监视脚本若只过滤 `conclusion == "failure"`，遇到矩阵腿 `cancelled` 会让 `publish` 链路停滞而脚本空等到超时——监视条件必须覆盖 `status == "completed"` 与 `cancelled`。
+
+**C. 公开 API 与模块边界护栏的实证**
+10. **`package.json` `exports` 子路径约束模块拆分位置**：为让 `esm-exports.ts` 与 `build/module-build.ts` 共用懒 `initSync` 而不向 `./esm-exports` 增加导出成员，新建非公开小文件 `src/esm-lexer.ts`，两边内部 `import { lexEsm as ... }`。终态用脚本对比基线 `551702e6` 的 7 个公开导出目标文件（`index.ts`/`build.ts`/`shared-deps.ts`/`esm-exports.ts`/`config.ts`/`manifest.ts`/`info.ts`）具名导出集合，**7/7 added=[] removed=[]**。
+11. **跨模块私有脚本批处理教训**：python 脚本里「先内存 `t.replace` 改 import、再调从磁盘重读并覆盖写回的 `replace_exact`」导致已内存修改的 import 被回滚；后续全部改成「单文件一次读入、一次写回」，并始终以 `tsc` + 三套 vitest 兜底验证。
+
+### 6.3 回归门禁汇总（终态一次跑通）
+
+| 门禁 | 基线（`551702e6` / 评审前） | 本轮终态 | 结论 |
+| --- | --- | --- | --- |
+| CLI 包内 vitest | 79 passed \| 1 skipped 文件，826 passed \| 1 skipped 用例 | **83 passed \| 1 skipped 文件，839 passed \| 1 skipped 用例**（新增 4 个测试文件） | 全绿 |
+| 模板后端 vitest | 73 passed 文件，1376 用例 | **76 passed 文件，1390 用例**（新增 3 个 `.spec.ts`） | 全绿 |
+| 根 vitest 全量（排除 5 个已知 Node 25 localStorage 基线坏档与 `uni-dev-smoke.test.ts`） | `tests/cli tests/shell tests/templates` 子集基线为 74 文件 / 563 用例 | 全量 **176 passed \| 1 skipped 文件，1327 passed \| 1 skipped 用例，0 失败**（30.2s）；其中 `tests/cli tests/shell tests/templates` 单独跑为 75 passed \| 1 skipped 文件、573 passed \| 1 skipped 用例 | 全绿（5 个基线坏档与本地重活 `uni-dev-smoke` 未纳入，原因见第 2 节与计划基线记录） |
+| 类型检查 `tsc --noEmit` | 三处全过 | 根 `pnpm typecheck` + `templates/tsconfig.json` + `templates/src/tsconfig.json` 三处全过 | 全绿 |
+| ESLint | 0 error | 全部变更 `.ts` 文件不带 `--fix` 校验 **0 error**（`bot.ts:155` 1 条原有 JSDoc warning 未扩大） | 通过 |
+| 契约与产物护栏 | — | `contract-drift-guard` 通过；`openapi.json`、`__client`、`shell/`、`shell-dist`、`templates/bin`、`vendor/host-versions.json`、`packages/runtime`、`web/`、版本号 `git diff` 均为空 | 0 diff |
+
+### 6.4 总结段落（关键过程与耗时）
+
+- **09:37–09:53（约 16 分钟）**：确认评审范围严格收窄到 `packages/cli`、建立分支 `chore/cli-project-review` 并先落盘计划文档，随后并行调度全栈、站点、性能、产品用例四位专家只读评审；四位专家均在约 15 分钟内完成且未改任何仓库文件，完整报告归档 `docs/reviews/20261225-0937-cli-review-*.md`。
+- **09:53–10:01（约 8 分钟）**：交叉去重四份报告（含四专家跨角度独立命中同一问题的归并），按 G-1~G-7 护栏和 Ponytail 取舍敲定 OPT-1~OPT-8 八批落地点，显式剔除 7 类低收益/高 churn 的 A 类项，并把 21 项会改变可观测行为的缺陷单独归入 G-6 清单（5.2 节）留待用户立项，同步把 BDD Given/When/Then 表回填计划后再动代码。
+- **10:01–10:17（约 16 分钟）**：严格 TDD/BDD 分批推进——每批新提取的导出 helper 先写测试跑出预期 RED，纯重构先补表征测试在未改生产码基线跑出 GREEN；按逻辑边界顺序产出 6 个实现/测试提交（`7f3f6035`~`ab8bf61c`），每批都过 `eslint --fix` 与 lint-staged 门禁，批内跑对应 vitest 套件，OPT-6/OPT-7 后额外补跑根目录 `tests/cli` 等回归与根 `tsc`。
+- **穿插并行（约 09:44–10:20）**：上游 `oj-bin` `v0.2.10` release CI 两次失败（`cargo fmt` 未过、Rust 1.101 新 clippy `unnecessary_box_pin`），经用户授权修复后两次推 `main` 并强推覆盖远端 tag `v0.2.10`；第三次 run `51705710921` 的 lint 已通过，macOS 腿因 GitHub 托管 runner 15 分钟未分派被取消，已安排识别 cancelled 的后台监视并在 run 结束后对 `--failed` 重跑至 npm 发版闭环。
+- **10:17–10:20（约 3 分钟）**：全量门禁一次跑通（根 vitest 排除 5 个基线坏档后 176 文件 1327 用例全过、CLI 包内 839 用例、模板后端 1390 用例、三处 `tsc`、ESLint 0 error、契约与公开导出 0 新增），回填本计划并提交收尾。评审加优化主体净耗时约 **42 分钟**（不含上游 CI 后台排队等待）。
