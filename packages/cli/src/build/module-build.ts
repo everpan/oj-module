@@ -17,7 +17,7 @@ import { moduleDir, resolveLayout, scanModules } from "../layout";
 import { isPrebuiltDep, isSharedDep, SHARED_DEPS } from "../shared-deps";
 import { checkSharedVersions, resolveShellDist } from "../versions";
 import { mergeInstalledModules, restoreInstalledFaces } from "./installed-merge";
-import { readModuleDefinition } from "./module-def";
+import { collectBareImportedNames, readModuleDefinition } from "./module-def";
 import { mergeShellSite } from "./site-merge";
 
 /** modules.json 中的 chunk 条目 */
@@ -236,6 +236,7 @@ export async function buildModules(
 	warnUnsharedDeps(projectRoot);
 
 	const built: BuiltModule[] = [];
+	let sharedBareNames: Map<string, string[]> | undefined;
 
 	for (const item of modules) {
 		if (item.enabled === false) {
@@ -244,7 +245,7 @@ export async function buildModules(
 		}
 
 		const entryFile = resolveModuleEntry(projectRoot, item.entry);
-		const definition = await readModuleDefinition(entryFile, projectRoot);
+		const definition = await readModuleDefinition(entryFile, projectRoot, sharedBareNames ??= collectBareImportedNames(layout.modulesSrc));
 
 		if (definition.name !== item.name) {
 			throw new Error(

@@ -261,7 +261,7 @@ const dynamicImportStubPlugin: EsbuildPlugin = {
  * 解析不到的形状（多行、注释包裹等）只会让该名字未被种子，运行时落到 get
  * 陷阱兜底；扫到未使用的名字也无害。
  */
-function collectBareImportedNames(...roots: string[]): Map<string, string[]> {
+export function collectBareImportedNames(...roots: string[]): Map<string, string[]> {
 	const found = new Map<string, Set<string>>();
 	const record = (spec: string, clause: string) => {
 		if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("#"))
@@ -386,14 +386,19 @@ function makeBareImportStubPlugin(namesBySpec: Map<string, string[]>): EsbuildPl
  *
  * P3.4 起同时供主仓库 `scripts/build-modules.ts` 复用（经 exports `./build`）。
  */
-export async function readModuleDefinition(entryFile: string, projectRoot: string) {
+export async function readModuleDefinition(entryFile: string, projectRoot: string, precomputedBareNames?: Map<string, string[]>) {
 	// 必须落在工程目录内（而非 os.tmpdir），否则 bundle 外部化的共享依赖
 	// （react / antd …）在 import() 时无法从 /tmp 解析到 node_modules。
 	const outDir = fs.mkdtempSync(path.join(projectRoot, ".ojm-tmp-"));
 	try {
 		// entry 可能登记在 modulesSrc 之外（playground 登记仓库级模块），
 		// entry 所在目录同样入扫，保证其相对导入图的具名导入都被种子
-		const bareNames = collectBareImportedNames(resolveLayout(projectRoot).modulesSrc, path.dirname(entryFile));
+		const modulesSrc = resolveLayout(projectRoot).modulesSrc;
+		const entryDir = path.dirname(entryFile);
+		const rel = path.relative(modulesSrc, entryDir);
+		const bareNames = precomputedBareNames !== undefined && !rel.startsWith("..") && !path.isAbsolute(rel)
+			? precomputedBareNames
+			: collectBareImportedNames(modulesSrc, entryDir);
 		await esbuild({
 			entryPoints: [entryFile],
 			// 固定输出名 entry.js：esbuild 默认取 entry 文件 basename，

@@ -398,10 +398,21 @@ async function checkFromOpenapi(openapiPath: string, cwd: string, _exemption: Ap
 	}
 	const apiSrcDir = layout ? apiModulesSrc(layout) : join(cwd, "api/src");
 	if (existsSync(apiSrcDir)) {
+		const apiRootCache = new Map<string, string>();
+		const apiRootOf = layout
+			? (m: string): string => {
+				let hit = apiRootCache.get(m);
+				if (hit === undefined) {
+					hit = apiSrcOf(layout, m);
+					apiRootCache.set(m, hit);
+				}
+				return hit;
+			}
+			: undefined;
 		const stubWrites = await planStubWrites(ir, {
 			apiSrcDir,
 			// stub 落模块的 api 侧：module-root 布局是 `<src>/<m>/api`，不是 `<src>/<m>`
-			apiRootOf: layout ? (m: string) => apiSrcOf(layout, m) : undefined,
+			apiRootOf,
 			implemented: implementedRouteKeys(roots),
 		});
 		for (const w of stubWrites) {

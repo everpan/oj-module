@@ -51,6 +51,7 @@ export function verifyMarket(opts: VerifyOptions = {}): VerifyResult {
 	const projectRoot = opts.projectRoot ?? process.cwd();
 	const layout = resolveCdnLayout(projectRoot);
 	const checks: VerifyCheck[] = [];
+	const parsedTgz = new Map<string, ReturnType<typeof readTgz>>();
 
 	const tgzFiles = opts.file !== undefined
 		? [opts.file]
@@ -68,9 +69,9 @@ export function verifyMarket(opts: VerifyOptions = {}): VerifyResult {
 		const version = versionOf(file);
 
 		checks.push(signatureCheck(tgzPath, name, version, sha256));
-		checks.push(...structureCheck(bytes, file));
+		checks.push(...structureCheck(bytes, file, parsedTgz));
 	}
-	checks.push(...migrationConsistencyCheck(layout.dir, tgzFiles));
+	checks.push(...migrationConsistencyCheck(layout.dir, tgzFiles, parsedTgz));
 
 	const passed = checks.every(c => c.ok);
 	return {
@@ -122,10 +123,11 @@ function signatureCheck(tgzPath: string, name: string, version: string, sha256: 
  *  必填不含 archive：契约 C2-29 允许 Form A 整体省略，`ojm build --bundle` 对真实方案的
  * 落盘形态即省略（fixture 会写 file 占位）——把它当必填会让一切真实工程包验包必红。
  */
-function structureCheck(bytes: Uint8Array, file: string): VerifyCheck[] {
+function structureCheck(bytes: Uint8Array, file: string, parsed?: Map<string, ReturnType<typeof readTgz>>): VerifyCheck[] {
 	let entries: ReturnType<typeof readTgz>;
 	try {
 		entries = readTgz(bytes);
+		parsed?.set(file, entries);
 	}
 	catch (error) {
 		return [{ item: "manifest 结构", ok: false, detail: `${file}：包无法解开（${(error as Error).message}）` }];
@@ -160,18 +162,20 @@ function structureCheck(bytes: Uint8Array, file: string): VerifyCheck[] {
 }
 
 /** 同方案各版本的 0001 迁移必须逐字节一致（否则升级链的迁移校验会假失败） */
-function migrationConsistencyCheck(cdnDir: string, files: string[]): VerifyCheck[] {
+function migrationConsistencyCheck(cdnDir: string, files: string[], parsed?: Map<string, ReturnType<typeof readTgz>>): VerifyCheck[] {
 	const byName = new Map<string, Array<{ version: string, bytes: string }>>();
 	for (const file of files) {
-		const abs = path.isAbsolute(file) ? file : path.join(cdnDir, file);
-		if (!fs.existsSync(abs))
-			continue;
-		let entries: ReturnType<typeof readTgz>;
-		try {
-			entries = readTgz(new Uint8Array(fs.readFileSync(abs)));
-		}
-		catch {
-			continue;
+		let entries = parsed?.get(file);
+		if (!entries) {
+			const abs = path.isAbsolute(file) ? file : path.join(cdnDir, file);
+			if (!fs.existsSync(abs))
+				continue;
+			try {
+				entries = readTgz(new Uint8Array(fs.readFileSync(abs)));
+			}
+			catch {
+				continue;
+			}
 		}
 		const mig = entries.find(e => /\/migrations\/0001[^/]*\.sql$/.test(e.name));
 		if (mig === undefined)
