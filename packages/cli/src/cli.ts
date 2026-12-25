@@ -116,14 +116,63 @@ export function reportCliError(error: unknown, exit: (code: number) => never, ar
 	const isDebug = !!(process.env.OJM_DEBUG ?? process.env.RAM_DEBUG);
 	const body = error instanceof Error ? (isDebug ? error.stack ?? error.message : error.message) : String(error);
 	console.error(/^\[ojm/.test(body) ? body : `[ojm] ${body}`);
-	if (argv.includes("--json")) {
-		const command = argv.find(a => !a.startsWith("-")) ?? "";
+	const resolved = resolveJsonCommand(argv);
+	if (argv.includes("--json") && resolved.supportsJson) {
 		const message = error instanceof Error ? error.message : String(error);
 		const code = error instanceof UsageError ? "usage_error" : "failed";
 		// 走 console.log 与 `emit` 同一条输出通道：机器通道只有一处实现，测试也能捕获
-		console.log(JSON.stringify(failEnvelope(command, code, message)));
+		console.log(JSON.stringify(failEnvelope(resolved.command, code, message)));
 	}
 	exit(exitCodeOf(error));
+}
+
+/** 判断选项 raw（如 `--user <user>`、`--config-table [dsn]`）是否带值占位 */
+function optionTakesValue(raw: string): boolean {
+	return /<[^>]+>|\[[^\]]+\]/.test(raw);
+}
+
+/**
+ * 解析 argv 中的命令归因与是否支持 `--json` 失败信封：
+ * 跳过 `-` 开头 token 与带值选项的值 token，避免把 `--user bob` 的 `bob` 当成命令名或子命令。
+ */
+export function resolveJsonCommand(argv: string[]): { command: string, supportsJson: boolean } {
+	const firstPos = argv.find(a => !a.startsWith("-"));
+	const def = HELP_GROUPS.flatMap(g => g.commands).find(d => d.name.split(" ")[0] === firstPos);
+	if (!def)
+		return { command: argv.find(a => !a.startsWith("-")) ?? "", supportsJson: false };
+
+	const valueFlags = new Set((def.options ?? []).filter(o => optionTakesValue(o.raw)).map(o => o.raw.split(" ")[0]));
+	const pos: string[] = [];
+	for (let i = 0; i < argv.length; i++) {
+		const token = argv[i]!;
+		if (token.startsWith("-")) {
+			// `--opt=val` 的值内联在同一个 token 中，无需跳下一个
+			if (!token.includes("=") && valueFlags.has(token))
+				i++;
+			continue;
+		}
+		pos.push(token);
+	}
+
+	const command = def.subs && pos[1] !== undefined && Object.keys(def.subs).includes(pos[1])
+		? `${pos[0]} ${pos[1]}`
+		: (pos[0] ?? "");
+	const supportsJson = !!def.options?.some(o => o.raw === "--json" || o.raw.startsWith("--json "));
+	return { command, supportsJson };
+}
+
+/** 校验 `deploy` 的位置参数：仅允许 `deploy [dir]` 与 `deploy update [dir]` 两种形态 */
+export function validateDeployArgs(positionals: readonly (string | undefined)[]): void {
+	const pos = positionals.filter((v): v is string => v !== undefined);
+	if (pos[0] === "update") {
+		if (pos.length > 2) {
+			throw new UsageError(`[ojm] ojm deploy update 只接受一个可选目录参数（多余参数：${pos.slice(2).join(" ")}）。合法形态：ojm deploy [dir]（首装）或 ojm deploy update [dir]（升级）。`);
+		}
+		return;
+	}
+	if (pos.length > 1) {
+		throw new UsageError(`[ojm] 无法识别的 deploy 位置参数：${pos.join(" ")}。\n合法形态：ojm deploy [dir]（空目录首装）或 ojm deploy update [dir]（升级既有站点）；是否想执行 ojm deploy update？（用法错误，exit 2）`);
+	}
 }
 
 interface SiteOpts { siteUrl?: string, user?: string, pass?: string }
@@ -142,13 +191,14 @@ function makeAction(def: HelpEntry, projectRoot: string, lang: Lang, exit: (code
 			};
 		case "deploy":
 			return async (sub?: string, dir?: string, opts: { yes?: boolean, to?: string, registry?: string, build?: boolean } = {}) => {
+				validateDeployArgs([sub, dir].filter((v): v is string => v !== undefined));
 				const { deployProject, updateDeployment } = await import("./deploy");
 				const common = { yes: !!opts.yes, to: opts.to, registry: opts.registry, build: opts.build ?? true };
 				if (sub === "update") {
 					await updateDeployment(dir ? path.resolve(dir) : projectRoot, common);
 					return;
 				}
-				const target = sub ? path.resolve(sub) : (dir ? path.resolve(dir) : projectRoot);
+				const target = sub ? path.resolve(sub) : projectRoot;
 				await deployProject(target, common);
 			};
 		case "dev":
@@ -156,7 +206,7 @@ function makeAction(def: HelpEntry, projectRoot: string, lang: Lang, exit: (code
 				const { devServer } = await import("./dev");
 				const portArg = Number(port);
 				await devServer(projectRoot, {
-					port: Number.isFinite(portArg) && portArg > 0 ? portArg : 5174,
+					port: Number.isInteger(portArg) && portArg > 0 ? portArg : 5174,
 					configTable: opts.configTable,
 					configFrom: opts.from,
 				});
@@ -567,7 +617,14 @@ export function buildCli(projectRoot: string, lang: Lang = resolveLang(), deps: 
 				cmd.allowUnknownOptions();
 			const action = makeAction(def, projectRoot, lang, exit);
 			cmd.action((...args: unknown[]) => {
-				Promise.resolve(action(...args)).catch((error: unknown) => reportCliError(error, exit, argv));
+				Promise.resolve()
+					.then(() => {
+						// cac 会丢弃超出声明数量的位置参数，须在 cli.args 里按原始位置参数列表拦下
+						if (def.key === "deploy")
+							validateDeployArgs(cli.args);
+						return action(...args);
+					})
+					.catch((error: unknown) => reportCliError(error, exit, argv));
 			});
 		}
 	}

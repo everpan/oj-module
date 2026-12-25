@@ -49,6 +49,8 @@ const TOP_FILES = [
 	"config.yaml",
 	"web.config.ts",
 	"tsconfig.json",
+	"global.d.ts",
+	"tsconfig.paths.json",
 	"src/tsconfig.json",
 	`src/${BUILTIN_LIST_FILE}`,
 ] as const;
@@ -217,10 +219,10 @@ export function restoreBackup(projectRoot: string, dir: string): void {
 		fs.rmSync(path.join(projectRoot, "src"), { recursive: true, force: true });
 		fs.cpSync(path.join(dir, "src"), path.join(projectRoot, "src"), { recursive: true });
 	}
-	if (manifest.distBackedUp) {
-		fs.rmSync(path.join(projectRoot, "dist"), { recursive: true, force: true });
+	// 升级前无 dist（distBackedUp=false）时也要清掉本次留下的半成品 dist，不留「已完整恢复」假象
+	fs.rmSync(path.join(projectRoot, "dist"), { recursive: true, force: true });
+	if (manifest.distBackedUp)
 		fs.cpSync(path.join(dir, "dist"), path.join(projectRoot, "dist"), { recursive: true });
-	}
 }
 
 export function fmtDrift(drift: { modified: string[], missing: string[], extra: string[] }): string {

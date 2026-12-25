@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { unwrapEnvelope } from "../../site";
 import { loginPasswordAfterSetup, setupMarketUrl } from "../setup";
 
 const MOUNTS = "  - prefix: /api\n    api: src\n  - prefix: /cdn\n    web: ../cdn\n";
@@ -117,5 +118,27 @@ describe("given setup 返回 changedPassword When 选 setup 后的登录口令",
 	it("then 改密已发生用 newPass，未改密用原种子口令（must_change=0 是当前 seed 常态）", () => {
 		expect(loginPasswordAfterSetup({ siteUrl: "", cdnBaseUrl: "", changedPassword: true }, "new-pass", "aA123456")).toBe("new-pass");
 		expect(loginPasswordAfterSetup({ siteUrl: "", cdnBaseUrl: "", changedPassword: false }, "new-pass", "aA123456")).toBe("aA123456");
+	});
+});
+
+describe("market setup 信封解包与 site.unwrapEnvelope 口径一致", () => {
+	it.each([
+		["业务码非零", { code: 10001, msg: "bad" }],
+		["缺 code 字段的 JSON", { msg: "no code here" }],
+	])("响应为%s时错误信息包含 unwrapEnvelope 的完整报错文案", async (_label, payload) => {
+		const root = newProject();
+		const raw = JSON.stringify(payload);
+		const expectedMsg = await unwrapEnvelope(json(payload)).then(() => "", (e: Error) => e.message);
+		const fetchFn = (async () => ({
+			ok: true,
+			status: 200,
+			text: async () => raw,
+		})) as unknown as typeof fetch;
+
+		const err = await setupMarketUrl({ projectRoot: root, user: "admin", pass: "aA123456", siteUrl: "http://127.0.0.1:9778", fetchFn })
+			.then(() => null, (e: unknown) => e as Error);
+		expect(err).not.toBeNull();
+		expect(expectedMsg).toContain("[ojm]");
+		expect(err!.message).toContain(expectedMsg);
 	});
 });

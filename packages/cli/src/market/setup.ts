@@ -15,7 +15,7 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
 
-import { DEFAULT_TENANT, resolveSite, tenantHeaders } from "../site";
+import { DEFAULT_TENANT, resolveSite, tenantHeaders, unwrapEnvelope } from "../site";
 import { resolveCdnLayout } from "./cdn-layout";
 
 export const MARKET_CDN_URL_SETTING = "framework.market_cdn_url";
@@ -123,7 +123,7 @@ async function postJson(fetchFn: typeof fetch, url: string, body: unknown): Prom
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify(body),
 	});
-	return (await unwrap(res)) as Record<string, unknown>;
+	return (await unwrapEnvelope(res)) as Record<string, unknown>;
 }
 
 async function putJson(fetchFn: typeof fetch, url: string, token: string, body: unknown): Promise<Record<string, unknown>> {
@@ -132,22 +132,5 @@ async function putJson(fetchFn: typeof fetch, url: string, token: string, body: 
 		headers: { "content-type": "application/json", "authorization": `Bearer ${token}`, ...tenantHeaders() },
 		body: JSON.stringify(body),
 	});
-	return (await unwrap(res)) as Record<string, unknown>;
-}
-
-/** oj 信封解包（{code,msg,data}，code=0 为成） */
-async function unwrap(res: Response): Promise<unknown> {
-	const text = await res.text();
-	let env: { code?: number, msg?: string, data?: unknown } | null = null;
-	try {
-		env = JSON.parse(text) as { code?: number, msg?: string, data?: unknown };
-	}
-	catch {
-		throw new Error(`[ojm] 站点响应不可解析（HTTP ${res.status}）：${text.slice(0, 200)}`);
-	}
-	if (env === null || typeof env.code !== "number")
-		throw new Error(`[ojm] 站点响应缺 code 字段：${text.slice(0, 200)}`);
-	if (env.code !== 0)
-		throw new Error(`code=${env.code}：${env.msg ?? "未知错误"}`);
-	return env.data;
+	return (await unwrapEnvelope(res)) as Record<string, unknown>;
 }

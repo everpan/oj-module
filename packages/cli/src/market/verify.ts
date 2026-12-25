@@ -202,15 +202,23 @@ function migrationConsistencyCheck(cdnDir: string, files: string[], parsed?: Map
 	return out;
 }
 
-/** `<name>-<version>.tgz` → name（取最后一个 - 之前，版本段不含 -） */
+/** `<name>-<version>.tgz` 切分：与 sign.ts deriveIdentity / install.ts 同一正则，兼容版本内 prerelease 连字符 */
+const STEM_RE = /^(.+)-(\d[\w.]+(?:-[\w.]+)?)$/;
+
 function nameOf(file: string): string {
 	const base = path.basename(file).replace(/\.tgz$/, "");
+	const m = STEM_RE.exec(base);
+	if (m)
+		return m[1]!;
 	const at = base.lastIndexOf("-");
 	return at === -1 ? base : base.slice(0, at);
 }
 
 function versionOf(file: string): string {
 	const base = path.basename(file).replace(/\.tgz$/, "");
+	const m = STEM_RE.exec(base);
+	if (m)
+		return m[2]!;
 	const at = base.lastIndexOf("-");
 	return at === -1 ? "" : base.slice(at + 1);
 }

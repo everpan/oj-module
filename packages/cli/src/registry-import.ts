@@ -22,6 +22,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { parse as yamlParse } from "yaml";
 
 import { UsageError } from "./exit-codes";
 import { asRecord, indexCanonical, revocationCanonical, sha256Hex, shardPinsOf } from "./publish";
@@ -170,11 +171,13 @@ function readLedger(origin: string, home: string): LedgerState {
 	catch {
 		return "corrupt"; // 损坏账本必须 fail-closed，不能当成「无记录」放行
 	}
-	const r = asRecord(doc, "revocation 账本");
-	const maxSeq = Number(r.max_seq);
-	const contentSha = String(r.content_sha ?? "");
-	if (!Number.isInteger(maxSeq) || maxSeq < 0)
+	if (doc === null || typeof doc !== "object" || Array.isArray(doc))
 		return "corrupt";
+	const r = doc as Record<string, unknown>;
+	const maxSeq = r.max_seq;
+	if (typeof maxSeq !== "number" || !Number.isInteger(maxSeq) || maxSeq < 0)
+		return "corrupt";
+	const contentSha = String(r.content_sha ?? "");
 	return { max_seq: maxSeq, content_sha: contentSha };
 }
 
@@ -211,53 +214,32 @@ function resolveTarget(opts: RegistryImportOptions): string {
 	const cfgText = readText(cfgPath);
 	if (cfgText === null)
 		throw new UsageError(`[ojm] 站点数据根没有 config.yaml：${cfgPath}`);
-	// 同步解析 config.yaml（轻量：只取 mounts，不引入 yaml 依赖）
+	// 正式 YAML 解析：引号、行尾注释、嵌套块都由解析器处理，手搓正则会把 "/cdn" 读成带引号串
 	const mounts = extractMounts(cfgText);
-	const webDir = mounts.find(m => m.prefix === STATIC_MOUNT_PREFIX && typeof m.web === "string")?.web;
-	if (webDir === undefined)
+	const mount = mounts.find(m => m.prefix === STATIC_MOUNT_PREFIX && typeof m.web === "string" && m.web.trim() !== "");
+	if (mount === undefined)
 		throw new RegistryImportError("static_mount_missing", `站点 ${opts.site} 没有 ${STATIC_MOUNT_PREFIX} 静态挂载，离线包无法落静态目录（private 站点请用 --out 指定本地索引目录，registry 不新增 mounts）`);
-	return path.join(webDir.replace(/\/+$/, ""), REGISTRY_SUBDIR);
+	return path.join(path.resolve(path.dirname(cfgPath), mount.web!), REGISTRY_SUBDIR);
 }
 
-/** 极简 YAML 提取 mounts[].{prefix, web}（只吃我们关心的两个键，不引入 yaml 依赖） */
+/** 从 config.yaml 提取 mounts[].{prefix, web}（键路径与 oj-config.ts / cdn-layout.ts 一致） */
 function extractMounts(text: string): Array<{ prefix?: string, web?: string }> {
-	const mounts: Array<{ prefix?: string, web?: string }> = [];
-	// mounts: 之后的缩进块；逐行匹配 prefix:/ web:
-	const lines = text.split("\n");
-	let inMounts = false;
-	let current: { prefix?: string, web?: string } | null = null;
-	for (const line of lines) {
-		const trimmed = line.trim();
-		if (/^mounts\s*:/.test(trimmed)) {
-			inMounts = true;
-			continue;
-		}
-		if (inMounts) {
-			if (/^\s*-\s+/.test(line) && current !== null) {
-				mounts.push(current);
-				current = {};
-			}
-			const pre = line.match(/prefix\s*:\s*(\S+)/);
-			const web = line.match(/web\s*:\s*(\S+)/);
-			if (pre || web) {
-				current = current ?? {};
-				if (pre)
-					current.prefix = pre[1];
-				if (web)
-					current.web = web[1].replace(/['"]/g, "");
-			}
-			// 退出 mounts 块（遇到非缩进的顶层键）
-			if (/^\S/.test(line) && !trimmed.startsWith("mounts")) {
-				if (current !== null)
-					mounts.push(current);
-				current = null;
-				inMounts = false;
-			}
-		}
+	let doc: unknown;
+	try {
+		doc = yamlParse(text);
 	}
-	if (current !== null)
-		mounts.push(current);
-	return mounts;
+	catch {
+		return []; // 解析失败按无可用挂载处理，走 static_mount_missing
+	}
+	if (doc === null || typeof doc !== "object" || !Array.isArray((doc as { mounts?: unknown }).mounts))
+		return [];
+	const list = (doc as { mounts: unknown[] }).mounts;
+	return list
+		.filter((m): m is Record<string, unknown> => m !== null && typeof m === "object")
+		.map(m => ({
+			...(typeof m.prefix === "string" ? { prefix: m.prefix } : {}),
+			...(typeof m.web === "string" ? { web: m.web } : {}),
+		}));
 }
 
 /**

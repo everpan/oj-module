@@ -492,3 +492,47 @@ describe("功能: 零漂移评估（不打印误导性的全 0 预览）", () =>
 		expect(out).not.toContain("modified=0");
 	});
 });
+
+describe("deploy 回滚覆盖框架声明文件与无 dist 残留清理", () => {
+	it("升级前无 dist 时升级中途写出半成品 dist 并抛错：回滚恢复两声明文件且删除残留 dist", async () => {
+		makeProject();
+		fs.rmSync(path.join(proj, "dist"), { recursive: true, force: true });
+		const gPath = path.join(proj, "global.d.ts");
+		const pathsPath = path.join(proj, "tsconfig.paths.json");
+		fs.writeFileSync(gPath, "// old global types\n");
+		fs.writeFileSync(pathsPath, "{\"paths\":{}}\n");
+
+		const spawnOjm = vi.fn((_bin: string, args: string[]) => {
+			if (args[0] === "vendor") {
+				fs.writeFileSync(gPath, "// rewritten during update\n");
+				fs.writeFileSync(pathsPath, "{\"paths\":{\"x\":[\"y\"]}}\n");
+			}
+			if (args[0] === "build") {
+				fs.mkdirSync(path.join(proj, "dist"), { recursive: true });
+				fs.writeFileSync(path.join(proj, "dist", "partial.js"), "// partial artifact\n");
+				throw new Error("build exploded");
+			}
+		});
+
+		await expect(updateDeployment(proj, opts({ spawnOjm }))).rejects.toThrow(/升级失败（阶段 S5 ojm build）/);
+		expect(fs.readFileSync(gPath, "utf8")).toBe("// old global types\n");
+		expect(fs.readFileSync(pathsPath, "utf8")).toBe("{\"paths\":{}}\n");
+		expect(fs.existsSync(path.join(proj, "dist"))).toBe(false);
+	});
+
+	it("升级前已有 dist 时回滚恢复原 dist 内容不残留半成品", async () => {
+		makeProject();
+		const spawnOjm = vi.fn((_bin: string, args: string[]) => {
+			if (args[0] === "build") {
+				fs.rmSync(path.join(proj, "dist"), { recursive: true, force: true });
+				fs.mkdirSync(path.join(proj, "dist"), { recursive: true });
+				fs.writeFileSync(path.join(proj, "dist", "partial.js"), "// partial\n");
+				throw new Error("build failed");
+			}
+		});
+
+		await expect(updateDeployment(proj, opts({ spawnOjm }))).rejects.toThrow(/升级失败（阶段 S5 ojm build）/);
+		expect(fs.readFileSync(path.join(proj, "dist", "index.html"), "utf8")).toBe("<html>old</html>\n");
+		expect(fs.existsSync(path.join(proj, "dist", "partial.js"))).toBe(false);
+	});
+});

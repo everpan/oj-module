@@ -55,8 +55,7 @@ export function assertOutputNotTracked(trackedConfigPath: string, mergedConfigPa
 }
 
 /** 用本机私钥试解 `ENC[...]`；能解开返回 true（即使不使用明文也只在内存里） */
-function canOpenWith(enc: string, keyPath: string, projectRoot: string): boolean {
-	const ojBin = resolveOjBin(projectRoot);
+function canOpenWith(enc: string, keyPath: string, ojBin: string): boolean {
 	if (!fs.existsSync(ojBin) || !fs.existsSync(keyPath))
 		return false;
 	try {
@@ -73,10 +72,9 @@ function canOpenWith(enc: string, keyPath: string, projectRoot: string): boolean
  * 用于自愈（E-3 + A' 自动 rekey）：若上次的密钥文件残缺/被改坏（如半截 pem），
  * 直接删了重 keygen，而不是拿着坏文件去 seal 失败。返回 false 时调用方应删除后重生成。
  */
-function keyPairUsable(keysDir: string, projectRoot: string): boolean {
+function keyPairUsable(keysDir: string, ojBin: string): boolean {
 	const privateKey = path.join(keysDir, "secrets-private.pem");
 	const publicKey = path.join(keysDir, "secrets-public.pem");
-	const ojBin = resolveOjBin(projectRoot);
 	if (!fs.existsSync(ojBin) || !fs.existsSync(privateKey) || !fs.existsSync(publicKey))
 		return false;
 	try {
@@ -138,7 +136,7 @@ export function provisionDevSecrets(
 	// 1) 密封密钥对（幂等：存在且可用即跳过，避免每次 dev 重启换新密钥致已签发会话失效，E-3）。
 	//    若文件存在但残缺/被改坏（seal→open 往返不过）→ 视为不可用，删了重 keygen（A' 自动 rekey）。
 	let provisionedKey = false;
-	const keyUsable = fs.existsSync(privateKey) && fs.existsSync(publicKey) && keyPairUsable(keysDir, projectRoot);
+	const keyUsable = fs.existsSync(privateKey) && fs.existsSync(publicKey) && keyPairUsable(keysDir, ojBin);
 	if (!keyUsable) {
 		if (!fs.existsSync(ojBin))
 			throw new Error(`[ojm] 未找到 oj 二进制（${ojBin}），无法生成开发密钥。请先运行 ojm vendor。`);
@@ -158,7 +156,7 @@ export function provisionDevSecrets(
 	const existingJwt = typeof auth.jwt_secret === "string" ? auth.jwt_secret : "";
 
 	// 3) dev jwt_secret：缺失或本机密钥解不开 → 重新生成并 seal（仅 jwt，可随意轮换）
-	const jwtOk = existingJwt.startsWith("ENC[") && canOpenWith(existingJwt, privateKey, projectRoot);
+	const jwtOk = existingJwt.startsWith("ENC[") && canOpenWith(existingJwt, privateKey, ojBin);
 	let jwtSecretEnc = existingJwt;
 	if (!jwtOk) {
 		if (!fs.existsSync(ojBin))
@@ -194,8 +192,9 @@ export function provisionDevSecrets(
 export function checkNoUnopenableSharedEnc(
 	projectRoot: string,
 	configPath: string,
-	_deps: DevSecretsDeps = {},
+	deps: DevSecretsDeps = {},
 ): void {
+	const ojBin = deps.ojBin ?? resolveOjBin(projectRoot);
 	const keysDir = resolveCertDir(projectRoot);
 	const privateKey = path.join(keysDir, "secrets-private.pem");
 	if (!fs.existsSync(configPath) || !fs.existsSync(privateKey))
@@ -211,7 +210,7 @@ export function checkNoUnopenableSharedEnc(
 	for (const [pointer, enc] of encValues) {
 		if (pointer === "/auth/jwt_secret")
 			continue; // jwt 由 dev 自行供给，忽略 tracked 的 prod ENC
-		if (!canOpenWith(enc, privateKey, projectRoot)) {
+		if (!canOpenWith(enc, privateKey, ojBin)) {
 			throw new Error(
 				`[ojm] 配置中 ${pointer} 是 ENC[...] 密文，但本机没有能解开的私钥（config/secrets-private.pem）。\n`
 				+ "        该密文通常由团队用真实密钥密封（如落库加密键 wecom_enc_key），dev 不会用随机密钥重封——否则会破坏已加密数据。\n"

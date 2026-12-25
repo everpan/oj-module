@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { UsageError } from "./exit-codes";
 import { isValidKeyId } from "./keygen";
 import { readPrivateKeyPem } from "./lifecycle/keygen";
 import { CANON, canonicalString, exportRawPublicKeyHex, fingerprintOfPublicKey, SIG_ALG, signCanonical, verifyCanonical } from "./lifecycle/sign";
@@ -66,26 +67,26 @@ export function signCommand(tgz: string, opts: SignOptions = {}): SignResult {
 		memoryPem = opts.privateKeyPem;
 		keyId = opts.id ?? "";
 		if (keyId === "")
-			throw new Error("[ojm] 使用内存私钥时须同时给 --id <publisher.id>（.sig 的发布方标识；C2-37 命名空间）");
+			throw new UsageError("[ojm] 使用内存私钥时须同时给 --id <publisher.id>（.sig 的发布方标识；C2-37 命名空间）");
 	}
 	else if (opts.key !== undefined) {
 		keyFile = path.resolve(cwd, opts.key);
 		keyId = opts.id ?? keyIdFromKeyPath(path.relative(os.homedir(), keyFile)) ?? "";
 		if (keyId === "")
-			throw new Error("[ojm] --key 指向自定义位置时须同时给 --id <publisher.id>（.sig 的发布方标识；C2-37 命名空间）");
+			throw new UsageError("[ojm] --key 指向自定义位置时须同时给 --id <publisher.id>（.sig 的发布方标识；C2-37 命名空间）");
 	}
 	else {
 		keyId = opts.id ?? "";
 		if (keyId === "")
-			throw new Error("[ojm] 缺少签名身份：--id <publisher.id>（从 ~/.ojm/keys/<id>/ 取私钥）或 --key <pem> --id <publisher.id>。先生成：ojm keygen --id <publisher.id>");
+			throw new UsageError("[ojm] 缺少签名身份：--id <publisher.id>（从 ~/.ojm/keys/<id>/ 取私钥）或 --key <pem> --id <publisher.id>。先生成：ojm keygen --id <publisher.id>");
 		keyFile = path.join(os.homedir(), ".ojm", "keys", keyId, "private.pem");
 	}
 	if (!isValidKeyId(keyId))
-		throw new Error(`[ojm] key_id 命名空间非法（C2-37）：「${keyId}」`);
+		throw new UsageError(`[ojm] key_id 命名空间非法（C2-37）：「${keyId}」`);
 	// REG-CS3 v2：规范串首段 = 签发方 registry 身份，缺省即报错（不兼容旧 ojm 未带此字段的 .sig）
 	const registryId = opts.registryId ?? "";
 	if (registryId === "")
-		throw new Error("[ojm] 缺少签发方身份：--registry-id <registry.id>（REG-CS3 v2 规范串首段，防跨仓库重放）。例如 ojm sign --registry-id oj-registry");
+		throw new UsageError("[ojm] 缺少签发方身份：--registry-id <registry.id>（REG-CS3 v2 规范串首段，防跨仓库重放）。例如 ojm sign --registry-id oj-registry");
 	if (memoryPem === undefined) {
 		if (!fs.existsSync(keyFile!))
 			throw new Error(`[ojm] 私钥文件不存在：${keyFile}（用 ojm keygen --id ${keyId} 生成，或 --key 指定）`);

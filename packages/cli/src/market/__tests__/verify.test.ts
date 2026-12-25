@@ -8,7 +8,7 @@ import type { VerifyCheck } from "../verify";
 // 结论恒带边界声明——验签过 ≠ 代码无恶意，这一点写错比校验写错更危险。
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -169,5 +169,22 @@ describe("given 同方案两个版本的 0001 迁移不一致 When 离线验包"
 		const mig = result.checks.find(c => c.item === "manifest 结构" && c.detail.includes("0001 迁移在版本"));
 		expect(mig?.ok).toBe(false);
 		expect(mig?.detail).toContain("0.2.0");
+	});
+});
+
+describe("prerelease 包名与版本拆分与签名规范串一致", () => {
+	it.each([
+		["demo@1.0.0-beta.1", "demo-1.0.0-beta.1.tgz", "demo@1.0.0-beta.1"],
+		["demo@2.0.0-rc.1", "demo-2.0.0-rc.1.tgz", "demo@2.0.0-rc.1"],
+	])("未篡改的预发布包 %s（文件 %s）验签通过且规范串身份拆为 %s", async (fixture, fileName, expectedIdentity) => {
+		const root = newProject();
+		await publishPackage({ projectRoot: root, fixture, id: KEY_ID, privateKeyPem: testPem(), registryId: REGISTRY_ID });
+		// 确认产物文件名就是预期 prerelease 形态
+		expect(existsSync(join(root, "cdn", fileName))).toBe(true);
+
+		const result = verifyMarket({ projectRoot: root, file: fileName });
+		const sig = itemOf(result, "包级签名");
+		expect(sig?.detail).toContain(expectedIdentity);
+		expect(sig?.ok).toBe(true);
 	});
 });
