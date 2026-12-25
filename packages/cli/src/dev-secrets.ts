@@ -80,11 +80,7 @@ function keyPairUsable(keysDir: string, projectRoot: string): boolean {
 	if (!fs.existsSync(ojBin) || !fs.existsSync(privateKey) || !fs.existsSync(publicKey))
 		return false;
 	try {
-		const probe = execFileSync(ojBin, ["secret", "seal", "-k", publicKey], {
-			input: "__ojm_probe__",
-			encoding: "utf-8",
-			stdio: ["pipe", "pipe", "pipe"],
-		}).trim();
+		const probe = sealWithOj(ojBin, publicKey, "__ojm_probe__");
 		if (!probe.startsWith("ENC["))
 			return false;
 		execFileSync(ojBin, ["secret", "open", "-k", privateKey, probe], { stdio: "pipe" });
@@ -157,15 +153,7 @@ export function provisionDevSecrets(
 
 	// 2) 读/建 config.local.yaml
 	const localPath = resolveLocalConfigPath(configPath);
-	let local: Record<string, unknown> = {};
-	if (fs.existsSync(localPath)) {
-		try {
-			local = (parse(fs.readFileSync(localPath, "utf-8")) as Record<string, unknown>) ?? {};
-		}
-		catch {
-			local = {};
-		}
-	}
+	const local = readLocal(configPath);
 	const auth = (local.auth as Record<string, unknown> | undefined) ?? {};
 	const existingJwt = typeof auth.jwt_secret === "string" ? auth.jwt_secret : "";
 
@@ -176,11 +164,7 @@ export function provisionDevSecrets(
 		if (!fs.existsSync(ojBin))
 			throw new Error(`[ojm] 未找到 oj 二进制（${ojBin}），无法密封 jwt_secret。请先运行 ojm vendor。`);
 		const plain = randomHex(32);
-		const sealed = execFileSync(ojBin, ["secret", "seal", "-k", publicKey], {
-			input: plain,
-			encoding: "utf-8",
-			stdio: ["pipe", "pipe", "pipe"],
-		}).trim();
+		const sealed = sealWithOj(ojBin, publicKey, plain);
 		if (!sealed.startsWith("ENC["))
 			throw new Error("[ojm] oj secret seal 未返回 ENC[...]，开发密钥供给失败。");
 		jwtSecretEnc = sealed;
@@ -298,7 +282,7 @@ export function mergeConfigForDev(
 		}
 	}
 	// provision 已把本机密钥/jwt 写入 config.local.yaml；此处读回参与合并
-	const localDoc = readLocal(projectRoot, configPath);
+	const localDoc = readLocal(configPath);
 	const merged = deepMerge(trackedDoc, localDoc);
 	if (deps.extraVars) {
 		const vars = (merged.vars ?? {}) as Record<string, unknown>;
@@ -314,8 +298,16 @@ export function mergeConfigForDev(
 	return outPath;
 }
 
+function sealWithOj(ojBin: string, publicKey: string, plain: string): string {
+	return execFileSync(ojBin, ["secret", "seal", "-k", publicKey], {
+		input: plain,
+		encoding: "utf-8",
+		stdio: ["pipe", "pipe", "pipe"],
+	}).trim();
+}
+
 /** 读 config.local.yaml（不存在/解析失败 → 空对象） */
-function readLocal(projectRoot: string, configPath: string): Record<string, unknown> {
+function readLocal(configPath: string): Record<string, unknown> {
 	const localPath = resolveLocalConfigPath(configPath);
 	if (!fs.existsSync(localPath))
 		return {};

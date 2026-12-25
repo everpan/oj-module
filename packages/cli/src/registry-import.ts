@@ -18,15 +18,13 @@
 // 判别码与线上 S5-3 同词汇（便于排障一眼归并）：index_sig_missing / index_sig_mismatch /
 // index_key_mismatch / index_generation_mismatch / revocations_sig_missing / revocations_sig_mismatch /
 // revocations_not_monotonic / revocation_state_corrupt / offline_format / static_mount_missing。
-import { Buffer } from "node:buffer";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
 import { UsageError } from "./exit-codes";
-import { indexCanonical, revocationCanonical, shardPinsOf } from "./publish";
+import { asRecord, indexCanonical, revocationCanonical, sha256Hex, shardPinsOf } from "./publish";
 import { inspectSidecar } from "./registry-sidecar";
 
 /** registry 静态载体在站点 /cdn 下的子目录（与 oj-registry 的 REGISTRY_SUBDIR 逐字一致） */
@@ -87,16 +85,6 @@ export interface RegistryImportResult {
 	written: ImportedFile[]
 	/** 验签扫过的文件数（catalog + 分片 + revocations） */
 	verified: number
-}
-
-function sha256Hex(text: string): string {
-	return createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
-}
-
-function asRecord(v: unknown, what: string): Record<string, unknown> {
-	if (v === null || typeof v !== "object" || Array.isArray(v))
-		throw new UsageError(`[ojm] ${what} 必须是对象`);
-	return v as Record<string, unknown>;
 }
 
 function readText(file: string): string | null {

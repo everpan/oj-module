@@ -193,6 +193,15 @@ export function readLocalVersion(binDir: string, platform: NodeJS.Platform = pro
 	return fs.readFileSync(marker, "utf-8").trim() || null;
 }
 
+export function readPkgVersionOrUnknown(pkgJsonPath: string): string {
+	try {
+		return JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8")).version ?? "unknown";
+	}
+	catch {
+		return "unknown";
+	}
+}
+
 /**
  * REQ-UPG-02b：build/dev 前置提示——本地 oj 低于 MIN_OJ_VERSION 时打印
  * cli / runtime / oj 三元组与 `ojm vendor` 指引（只提示不阻断，防旧工程升级 cli 后沉默带病跑）。
@@ -202,14 +211,7 @@ export function warnIfOjOutdated(projectRoot: string, log: (msg: string) => void
 	const version = local?.replace(/^v/, "");
 	if (!version || isSupportedOjVersion(version))
 		return;
-	const pkgVersion = (name: string): string => {
-		try {
-			return JSON.parse(fs.readFileSync(path.join(projectRoot, "node_modules", "@oj-module", name, "package.json"), "utf-8")).version ?? "unknown";
-		}
-		catch {
-			return "unknown";
-		}
-	};
+	const pkgVersion = (name: string): string => readPkgVersionOrUnknown(path.join(projectRoot, "node_modules", "@oj-module", name, "package.json"));
 	log(`[ojm] ⚠️ 工具链版本：cli ${pkgVersion("cli")} / runtime ${pkgVersion("runtime")} / oj ${local}（要求 oj >= v${MIN_OJ_VERSION}）——建议执行 \`ojm vendor\` 升级 oj`);
 }
 

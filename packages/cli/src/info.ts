@@ -18,17 +18,8 @@ import { resolveConfigPath, scanModules, tryResolveLayout } from "./layout";
 import { mergeModuleManifests } from "./manifest";
 import { probeOjCaps } from "./oj-caps";
 import { readOjApiPrefix, readOjServerField } from "./oj-config";
-import { isSupportedOjVersion, MIN_OJ_VERSION, readLocalVersion, resolveOjBin } from "./vendor";
+import { isSupportedOjVersion, MIN_OJ_VERSION, readLocalVersion, readPkgVersionOrUnknown, resolveOjBin } from "./vendor";
 import { readHostVersions, resolveShellDist } from "./versions";
-
-function readPkgVersion(pkgJsonPath: string): string {
-	try {
-		return JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8")).version ?? "unknown";
-	}
-	catch {
-		return "unknown";
-	}
-}
 
 /** oj 观测桩（测试注入）；默认实现分别跑 `bin/oj -V` 与 `GET {base}/_system/health` */
 export interface OjObservability {
@@ -136,8 +127,8 @@ function renderModuleLines(entries: { name: string, entry: string, enabled: bool
 }
 
 export async function printInfo(projectRoot: string, oj: OjObservability = realOjObservability(projectRoot), opts: PrintInfoOptions = {}): Promise<void> {
-	const cliVersion = readPkgVersion(path.join(projectRoot, "node_modules/@oj-module/cli/package.json"));
-	const runtimeVersion = readPkgVersion(path.join(projectRoot, "node_modules/@oj-module/runtime/package.json"));
+	const cliVersion = readPkgVersionOrUnknown(path.join(projectRoot, "node_modules/@oj-module/cli/package.json"));
+	const runtimeVersion = readPkgVersionOrUnknown(path.join(projectRoot, "node_modules/@oj-module/runtime/package.json"));
 
 	let shellDist = "";
 	let hostVersions: Record<string, string> = {};
