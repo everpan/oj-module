@@ -106,10 +106,21 @@ async function runFromOpenapi(openapiPath: string, cwd: string, result: RunResul
 	const roots = layout ? apiModuleRoots(layout) : legacyApiModuleRoots(cwd);
 	if (existsSync(apiSrcDir)) {
 		const diag: OjSchemaDiag = { warnings: [] };
+		const apiRootCache = new Map<string, string>();
+		const apiRootOf = layout
+			? (m: string): string => {
+				let hit = apiRootCache.get(m);
+				if (hit === undefined) {
+					hit = apiSrcOf(layout, m);
+					apiRootCache.set(m, hit);
+				}
+				return hit;
+			}
+			: undefined;
 		const writes = await planStubWrites(ir, {
 			apiSrcDir,
 			// stub 落模块的 api 侧：module-root 布局是 `<src>/<m>/api`，不是 `<src>/<m>`
-			apiRootOf: layout ? (m: string) => apiSrcOf(layout, m) : undefined,
+			apiRootOf,
 			diag,
 			implemented: implementedRouteKeys(roots),
 		});

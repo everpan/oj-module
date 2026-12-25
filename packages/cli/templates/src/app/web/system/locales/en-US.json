@@ -6,7 +6,7 @@
 		"userRoles": "Membership",
 		"roles": "Roles & Permissions",
 		"oplog": "Audit Log",
-		"settings": "Site Settings",
+		"settings": "Site Management",
 		"wecom": "WeCom Integration",
 		"mcp": "MCP Services",
 		"bot": "Bot Access",
@@ -63,7 +63,19 @@
 		"holders": "Holders",
 		"permissions": "Bound Permissions",
 		"titleKey": "Title Key",
-		"readonlyHint": "Read-only view: roles and bindings are managed by solution tooling (upsertSolutionPerms)",
+		"readonlyHint": "Read-only view: only superadmin can create/delete custom roles or edit role permissions",
+		"manageHint": "Superadmin can create custom roles, delete custom roles without holders and adjust their permission bindings (full-set save). Built-in roles are managed by framework/solutions and cannot be edited here.",
+		"createRole": "Create role",
+		"editBindings": "Permissions",
+		"actions": "Actions",
+		"roleNameLabel": "Role identifier",
+		"nameHint": "Must look like custom.<lowercase letters/digits/hyphens>, e.g. custom.crm-lead",
+		"nameInvalid": "Role identifier must match custom.<lowercase letters/digits/hyphens>",
+		"roleTitlePlaceholder": "e.g. Ops Specialist",
+		"deleteConfirm": "Delete this role? This cannot be undone.",
+		"holdersBlockDelete": "Still held by {{count}} user(s); revoke membership first",
+		"createOk": "Role created",
+		"deleteOk": "Role deleted",
 		"columns": {
 			"module": "Module",
 			"title": "Title",
@@ -143,6 +155,9 @@
 		"appsTitle": "Onboarded corporations",
 		"genInstall": "Generate install link",
 		"installOk": "Generated. Send the link to the corporation's admin.",
+		"errInstallLinkMissing": "WeCom did not return an install URL",
+		"errConnectResultMissing": "WeCom did not return a connection result",
+		"errResetResultMissing": "WeCom did not return a password reset result",
 		"installUrl": "Install link",
 		"callbackUrl": "Callback URL",
 		"expiresIn": "Valid for",
@@ -172,6 +187,9 @@
 		"sync": {
 			"updatedAt": "WeCom org structure updated {{time}}",
 			"neverSynced": "WeCom org structure has never been synced",
+			"failStatus": "Failed to read WeCom sync status",
+			"failStart": "Failed to start WeCom sync",
+			"failCancel": "Failed to cancel WeCom sync",
 			"auto": "auto sync",
 			"syncNow": "Sync now",
 			"retry": "Retry",
@@ -285,7 +303,8 @@
 		"wecom_enabled": "Enable WeCom login",
 		"ldap_base_dn": "LDAP Base DN",
 		"ldap_uid_attr": "LDAP UID Attribute",
-		"ldap_email_attr": "LDAP Email Attribute"
+		"ldap_email_attr": "LDAP Email Attribute",
+		"home_path": "Home Route"
 	},
 	"perm": {
 		"platform_org_read_all": "Org directory: read all",
@@ -352,7 +371,8 @@
 		"tokenExp": "Credentials: the Bearer JWT comes from your browser login (expires in about 24 hours; expired calls return 401). Agent static config never refreshes it automatically — paste a fresh one when it expires. Long-lived credentials come in a later release.",
 		"reconnect": "How changes apply: the catalog is fixed at connection time — after install/upgrade/uninstall, agents must reconnect to see the latest tools; calling an old offline tool mid-session returns -32601.",
 		"paramsShape": "Argument shape: tool arguments are always nested path/query/body objects.",
-		"lineA": "Route A (offline codegen, an ops action outside the site): oj mcp -c config.yaml generates a dependency-free stdio server (env OJ_BASE / OJ_TOKEN / OJ_TENANT). It is a file snapshot — regenerate after solution changes."
+		"lineA": "Route A (offline codegen, an ops action outside the site): oj mcp -c config.yaml generates a dependency-free stdio server (env OJ_BASE / OJ_TOKEN / OJ_TENANT). It is a file snapshot — regenerate after solution changes.",
+		"bearerPlaceholder": "Bearer <paste your login JWT from the browser>"
 	},
 	"bot": {
 		"tab": {
@@ -502,7 +522,13 @@
 			"writeScopeWarn": "The selected token has no write scope. The bot calls tools on behalf of employees (a write surface), and the gateway requires the write scope for /wecom-bot/mcp — without it the real plugin is silently rejected with 403. Pick another token or issue one that includes write.",
 			"configTitle": "WeCom plugin config (paste into WeCom console)",
 			"configHint": "Fill the WeCom MCP plugin config item by item from this text. Replace the Bearer value in Authorization with the plaintext token issued on the Service Tokens tab after copying.",
-			"headerNote": "Note: X-WeCom-User-Id is auto-injected by WeCom under the enterprise domain — do not fill it manually; do not set X-TENANT-ID (tenant is derived from the Bearer; a mismatch is rejected with 403). If 'Service token' rejects the space-prefixed value, fall back to 'No auth' and put Authorization in the request header."
+			"headerNote": "Note: X-WeCom-User-Id is auto-injected by WeCom under the enterprise domain — do not fill it manually; do not set X-TENANT-ID (tenant is derived from the Bearer; a mismatch is rejected with 403). If 'Service token' rejects the space-prefixed value, fall back to 'No auth' and put Authorization in the request header.",
+			"authBearerSelected": "Bearer <selected credential: replace with plaintext after copying>",
+			"authBearerPending": "Bearer <paste this tenant's service token here>",
+			"cfgType": "Plugin type",
+			"cfgTransport": "Transport",
+			"cfgUrl": "Plugin URL",
+			"cfgAuth": "Auth method"
 		},
 		"maintenance": {
 			"title": "Danger zone: resource cleanup",

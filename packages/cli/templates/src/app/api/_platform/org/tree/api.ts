@@ -5,20 +5,9 @@ import { respond } from "../../_shared/respond";
 // 树由前端按 parentId 组装（与管理端 /api/system/departments 同口径）。
 //
 // 本端点只出「活着且同步可见」的部门（软删与失去可见范围的行不出）——那是管理端的事。
-import { readTree, resolveReadFace } from "../../_shared/service/domain/org-read";
+import { deptItemSchema, readTree, resolveReadFace } from "../../_shared/service/domain/org-read";
 
-const DEPT_ITEM = {
-	type: "object",
-	required: ["id", "parentId", "name", "orderNo", "memberCount"],
-	properties: {
-		id: { type: "number" },
-		parentId: { type: ["number", "null"] },
-		name: { type: ["string", "null"] },
-		nameEn: { type: ["string", "null"] },
-		orderNo: { type: "number" },
-		memberCount: { type: "number" },
-	},
-} as const;
+const DEPT_ITEM = deptItemSchema();
 
 async function get() {
 	await respond(async () => {

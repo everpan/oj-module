@@ -22,10 +22,10 @@
 import type { BuiltinAnonymous } from "./config-anonymous";
 import fs from "node:fs";
 import path from "node:path";
-import { parse, stringify } from "yaml";
-import { readBuiltinAnonymous, unionAnonymous } from "./config-anonymous";
+import { stringify } from "yaml";
+import { forceUnionBuiltinAnonymous } from "./config-anonymous";
 import { resolveConfigPath } from "./layout";
-import { templatesRoot } from "./scaffold-guard";
+import { parseOjYamlWithHint } from "./oj-config";
 
 /** 派生 config 文件名（与原 config 同目录；固定名 = 崩溃自愈，不积累残留） */
 export const PREVIEW_CONFIG_NAME = ".ojm-preview.yaml";
@@ -67,16 +67,7 @@ export interface PreviewConfigFiles {
 
 /** YAML 解析失败的人话报错（口径对齐 oj-config.ts 的 readServerBlock） */
 function parseConfigDoc(configText: string, configPath: string): Record<string, unknown> {
-	let doc: unknown;
-	try {
-		doc = parse(configText);
-	}
-	catch (error) {
-		throw new Error(
-			`[ojm] ${configPath} 解析失败（不是合法 YAML）：${(error as Error).message}\n`
-			+ "该文件由 ojm init 生成，改动后请用 YAML 语法检查确认缩进与引号。",
-		);
-	}
+	const doc = parseOjYamlWithHint(() => configText, configPath);
 	// 空 config（parse → null）合法：oj 用内置默认值；派生时从空对象建 mounts/server
 	if (doc === null || doc === undefined)
 		return {};
@@ -169,12 +160,7 @@ export function derivePreviewConfigText(configText: string, opts: DerivePreviewC
 
 	// 内置匿名面 force-union：模板 config.yaml 为权威源，用户手删/遗漏的条目在派生产物
 	// 补齐（幂等；原文件不动）。baseline 模块匿名面无安装器接线通道（C2-26 只覆盖市场方案）。
-	const builtin = (opts.builtinAnonymous ?? (() => readBuiltinAnonymous(templatesRoot())))();
-	for (const [section, required] of [["auth", builtin.auth], ["tenant", builtin.tenant]] as const) {
-		const s = doc[section];
-		if (s !== null && typeof s === "object" && !Array.isArray(s))
-			(s as Record<string, unknown>).anonymous_paths = unionAnonymous((s as Record<string, unknown>).anonymous_paths, required);
-	}
+	forceUnionBuiltinAnonymous(doc, opts.builtinAnonymous);
 
 	return stringify(doc);
 }

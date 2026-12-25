@@ -9,15 +9,15 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
-import { initSync, parse as lexModule } from "es-module-lexer";
 import { build } from "vite";
 import { parse as parseYaml } from "yaml";
 import { assertModuleList, loadSiteConfig, mergeModuleList, resolveModuleEntry } from "../config";
+import { lexEsm as lexForScan } from "../esm-lexer";
 import { moduleDir, resolveLayout, scanModules } from "../layout";
 import { isPrebuiltDep, isSharedDep, SHARED_DEPS } from "../shared-deps";
 import { checkSharedVersions, resolveShellDist } from "../versions";
 import { mergeInstalledModules, restoreInstalledFaces } from "./installed-merge";
-import { readModuleDefinition } from "./module-def";
+import { collectBareImportedNames, readModuleDefinition } from "./module-def";
 import { mergeShellSite } from "./site-merge";
 
 /** modules.json 中的 chunk 条目 */
@@ -94,15 +94,6 @@ function warnUnsharedDeps(projectRoot: string) {
 			+ "     若它应与宿主共用，请加入 SHARED_DEPS 并在宿主 importmap 中映射（设计文档 C8）",
 		);
 	}
-}
-
-let lexReady = false;
-function lexForScan(source: string): ReturnType<typeof lexModule> {
-	if (!lexReady) {
-		initSync();
-		lexReady = true;
-	}
-	return lexModule(source);
 }
 
 /**
@@ -245,6 +236,7 @@ export async function buildModules(
 	warnUnsharedDeps(projectRoot);
 
 	const built: BuiltModule[] = [];
+	let sharedBareNames: Map<string, string[]> | undefined;
 
 	for (const item of modules) {
 		if (item.enabled === false) {
@@ -253,7 +245,7 @@ export async function buildModules(
 		}
 
 		const entryFile = resolveModuleEntry(projectRoot, item.entry);
-		const definition = await readModuleDefinition(entryFile, projectRoot);
+		const definition = await readModuleDefinition(entryFile, projectRoot, sharedBareNames ??= collectBareImportedNames(layout.modulesSrc));
 
 		if (definition.name !== item.name) {
 			throw new Error(

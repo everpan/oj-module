@@ -49,6 +49,8 @@ const TOP_FILES = [
 	"config.yaml",
 	"web.config.ts",
 	"tsconfig.json",
+	"global.d.ts",
+	"tsconfig.paths.json",
 	"src/tsconfig.json",
 	`src/${BUILTIN_LIST_FILE}`,
 ] as const;
@@ -217,10 +219,10 @@ export function restoreBackup(projectRoot: string, dir: string): void {
 		fs.rmSync(path.join(projectRoot, "src"), { recursive: true, force: true });
 		fs.cpSync(path.join(dir, "src"), path.join(projectRoot, "src"), { recursive: true });
 	}
-	if (manifest.distBackedUp) {
-		fs.rmSync(path.join(projectRoot, "dist"), { recursive: true, force: true });
+	// 升级前无 dist（distBackedUp=false）时也要清掉本次留下的半成品 dist，不留「已完整恢复」假象
+	fs.rmSync(path.join(projectRoot, "dist"), { recursive: true, force: true });
+	if (manifest.distBackedUp)
 		fs.cpSync(path.join(dir, "dist"), path.join(projectRoot, "dist"), { recursive: true });
-	}
 }
 
 export function fmtDrift(drift: { modified: string[], missing: string[], extra: string[] }): string {
@@ -270,6 +272,56 @@ export async function resolveContext(projectRoot: string, opts: DeployOptions) {
 }
 
 export type Ctx = Awaited<ReturnType<typeof resolveContext>>;
+
+/** 升级回滚闭包（deploy update 与 update 共用：恢复备份 + pnpm install 后抛升级阶段错误） */
+export function makeUpgradeRollback(projectRoot: string, backupDir: string, log: Ctx["log"], runCmd: Ctx["runCmd"]): (stageNo: string, error: unknown) => never {
+	return (stageNo: string, error: unknown): never => {
+		const msg = error instanceof Error ? error.message : String(error);
+		log(`升级失败（阶段 ${stageNo}）：${msg}——正在回滚备份…`);
+		try {
+			restoreBackup(projectRoot, backupDir);
+			runCmd("pnpm", ["install"], projectRoot);
+		}
+		catch (rb) {
+			throw new Error(`[ojm] 升级失败（阶段 ${stageNo}）：${msg}\n⚠️ 自动回滚也失败：${(rb as Error).message}——请从备份手动恢复：${backupDir}`);
+		}
+		throw new Error(`[ojm] 升级失败（阶段 ${stageNo}）：${msg}\n已回滚至升级前状态（备份保留在 ${backupDir}）`);
+	};
+}
+
+type VendorStageCtx = Pick<Ctx, "log" | "runCmd" | "spawnOjm" | "ojmBin" | "childEnv" | "addArgs" | "target" | "runtimeVersion">;
+
+/** S3 pnpm add + S4 vendor（两段 try/catch 与回滚阶段号共用） */
+export function installAndVendorStage(projectRoot: string, ctx: VendorStageCtx, rollback: (stageNo: string, error: unknown) => never): void {
+	const { log, runCmd, spawnOjm, ojmBin, childEnv, addArgs, target, runtimeVersion } = ctx;
+	try {
+		log(`安装 ${SCOPE_CLI}@${target} + ${SCOPE_RT}@${runtimeVersion}…`);
+		runCmd("pnpm", addArgs, projectRoot);
+	}
+	catch (e) {
+		rollback("S3 pnpm add", e);
+	}
+
+	try {
+		log("以新版本 CLI 跑 ojm vendor（覆盖升级 bin/ 二进制）…");
+		spawnOjm(ojmBin, ["vendor"], projectRoot, childEnv);
+	}
+	catch (e) {
+		log("bin/ 不在回滚面：vendor 已装的新二进制与旧框架可共存（能力闸门保证兼容）");
+		rollback("S4 vendor", e);
+	}
+}
+
+/** 升级后 cdn/ 随站 bundle 刷新（best-effort，失败只告警不阻断升级） */
+export function refreshBundledCdn(projectRoot: string, log: Ctx["log"]): void {
+	try {
+		const placed = placeBundledSolutions(projectRoot, path.join(projectRoot, "node_modules", "@oj-module", "cli", "shell-dist", "bundles"));
+		log(placed ? `cdn/ 随站 bundle 已刷新 ${placed.files.length} 个（bundles.json 意图标记已重写）` : "新 CLI 未内置随站 bundle，跳过 cdn/ 刷新");
+	}
+	catch (e) {
+		log(`⚠️ cdn/ 随站 bundle 刷新失败（不影响升级结果）：${(e as Error).message}——可重跑 ojm init --yes 或手动放置 bundle 补齐`);
+	}
+}
 
 /** 把 resolveContext 产生的临时 stage 目录包在 finally 里：成功 / 失败 / 早退都清理 */
 export async function withStageCleanup<T>(ctx: Ctx, run: () => Promise<T>): Promise<T> {
@@ -415,35 +467,9 @@ async function runUpdateDeployment(ctx: Ctx, projectRoot: string, opts: DeployOp
 		throw new Error(`[ojm] 备份失败（升级已中止，工程未改动）：${(e as Error).message}`);
 	}
 
-	const rollback = (stageNo: string, error: unknown): never => {
-		const msg = error instanceof Error ? error.message : String(error);
-		log(`升级失败（阶段 ${stageNo}）：${msg}——正在回滚备份…`);
-		try {
-			restoreBackup(projectRoot, backupDir);
-			runCmd("pnpm", ["install"], projectRoot);
-		}
-		catch (rb) {
-			throw new Error(`[ojm] 升级失败（阶段 ${stageNo}）：${msg}\n⚠️ 自动回滚也失败：${(rb as Error).message}——请从备份手动恢复：${backupDir}`);
-		}
-		throw new Error(`[ojm] 升级失败（阶段 ${stageNo}）：${msg}\n已回滚至升级前状态（备份保留在 ${backupDir}）`);
-	};
+	const rollback = makeUpgradeRollback(projectRoot, backupDir, log, runCmd);
 
-	try {
-		log(`安装 ${SCOPE_CLI}@${target} + ${SCOPE_RT}@${runtimeVersion}…`);
-		runCmd("pnpm", addArgs, projectRoot);
-	}
-	catch (e) {
-		rollback("S3 pnpm add", e);
-	}
-
-	try {
-		log("以新版本 CLI 跑 ojm vendor（覆盖升级 bin/ 二进制）…");
-		spawnOjm(ojmBin, ["vendor"], projectRoot, childEnv);
-	}
-	catch (e) {
-		log("bin/ 不在回滚面：vendor 已装的新二进制与旧框架可共存（能力闸门保证兼容）");
-		rollback("S4 vendor", e);
-	}
+	installAndVendorStage(projectRoot, { log, runCmd, spawnOjm, ojmBin, childEnv, addArgs, target, runtimeVersion }, rollback);
 
 	if (doBuild) {
 		try {
@@ -455,13 +481,7 @@ async function runUpdateDeployment(ctx: Ctx, projectRoot: string, opts: DeployOp
 		}
 	}
 
-	try {
-		const placed = placeBundledSolutions(projectRoot, path.join(projectRoot, "node_modules", "@oj-module", "cli", "shell-dist", "bundles"));
-		log(placed ? `cdn/ 随站 bundle 已刷新 ${placed.files.length} 个（bundles.json 意图标记已重写）` : "新 CLI 未内置随站 bundle，跳过 cdn/ 刷新");
-	}
-	catch (e) {
-		log(`⚠️ cdn/ 随站 bundle 刷新失败（不影响升级结果）：${(e as Error).message}——可重跑 ojm init --yes 或手动放置 bundle 补齐`);
-	}
+	refreshBundledCdn(projectRoot, log);
 
 	log(`升级完成：${SCOPE_CLI} ${current} → ${target}。如需回退框架版本，可用备份：${backupDir}`);
 	return { status: "updated", to: target, backupDir };

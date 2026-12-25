@@ -43,7 +43,7 @@ impl oj_sheet_framework::SheetEngine for MyEngine {
 
 fn init(_host: HostContext, _cfg: RString) -> RResult<PluginDescriptor, RString> {
     oj_sheet_framework::register_engine(MyEngine);
-    oj_sheet_framework::descriptor("oj-xlsx-sheet", env!("CARGO_PKG_VERSION"))
+    oj_sheet_framework::descriptor("xlsx-sheet", env!("CARGO_PKG_VERSION"))
 }
 
 oj_plugin_ffi::oj_plugin_entry!(init, generic(sheet) => &SHEET_VT);
@@ -54,5 +54,5 @@ oj_plugin_ffi::oj_plugin_entry!(init, generic(sheet) => &SHEET_VT);
 ## 演进边界与测试
 
 - 当前只限入站 args，出站结果仍内联 JSON；bit1（blob-key 大字节通道）与 JS 定点取消/进度事件属后续阶段。
-- 改框架门禁/信封/限额必须重跑下游 19 op 与 sidecar 的逐字节对拍（oj-office `apps/sheets/native/oj-xlsx-sheet/tests/diff_sidecar.rs`）。
+- 改框架门禁/信封/限额必须重跑下游 19 op 与 sidecar 的逐字节对拍（本仓 `plugins/oj-xlsx-sheet/tests/diff_sidecar.rs`）。
 - 框架单测：`cargo test --release -p oj-sheet-framework`。

@@ -19,7 +19,7 @@ import { MAX_PACKAGE_BYTES } from "#/_platform/_lifecycle/limits";
 import { manifestOfUpload } from "#/_platform/_lifecycle/manifest-of-upload";
 import { createTrustStore } from "#/_platform/_lifecycle/trust";
 
-import { clampManifest, fail, fingerprintOf, packageCanonicalOf, parseSidecarSig, parseUploadFile } from "./cdn/shared";
+import { clampManifest, execOf, fail, fingerprintOf, healIfMissing, isObj, nowOf, packageCanonicalOf, parseSidecarSig, parseUploadFile, readFileOrNull, sha256Of, uploadFileBytesAt } from "./cdn/shared";
 import { verifyCanonicalSig } from "./cdn/signed-auth";
 
 /** 上传体积闸 = 分发包体积闸（单源 limits.ts，与 cdn/upload 同款） */
@@ -42,39 +42,7 @@ export interface OfflineUploadEnv {
 	now?: () => number
 }
 
-function isObj(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-// ── 注入面缺省回落（cdn/api.ts 同款）───────────────────────────────────────────────────────
-function execOf(env: OfflineUploadEnv): ExecFace {
-	const g = globalThis as { exec?: { run: ExecFace["run"] } };
-	return env.exec ?? { run: (argv, opts) => g.exec!.run(argv, opts) };
-}
-
-function sha256Of(env: OfflineUploadEnv): (data: Uint8Array) => string {
-	const g = globalThis as { crypto?: { sha256Hex?: (data: Uint8Array) => string } };
-	return env.sha256Hex ?? ((data: Uint8Array) => g.crypto!.sha256Hex!(data));
-}
-
-function nowOf(env: OfflineUploadEnv): number {
-	return env.now?.() ?? Math.floor(Date.now() / 1000);
-}
-
-async function readFileOrNull(path: string): Promise<Uint8Array | null> {
-	try {
-		return await fsFace().readFile(path);
-	}
-	catch {
-		return null;
-	}
-}
-
-/** 幂等自愈：盘上缺失才补写（存在即不动——绝不改写既有字节；cdn 同款） */
-async function healIfMissing(path: string, bytes: Uint8Array): Promise<void> {
-	if (await readFileOrNull(path) === null)
-		await atomicWriteBytes(path, bytes);
-}
+// ── 注入面缺省回落：execOf/sha256Of/nowOf/readFileOrNull/healIfMissing/isObj 统一来自 cdn/shared ──
 
 /** 发布审计（operator = 门禁登录人——动作执行者；发布方 key_id 进 message） */
 async function audit(env: OfflineUploadEnv, name: string, version: string, keyId: string, status: "success" | "failed", message: string): Promise<void> {
@@ -90,15 +58,11 @@ async function audit(env: OfflineUploadEnv, name: string, version: string, keyId
 
 /** 双文件字节（upload/api.ts 先例双路径：小文件字节在手 file(i)，大文件流式落 blob 走 blob.get） */
 async function uploadPairBytes(): Promise<{ tgz: Uint8Array, sig: Uint8Array } | null> {
-	const h = http as { files?: Array<{ key?: string }>, file?: (i: number) => Promise<Uint8Array> };
-	if (!Array.isArray(h.files) || h.files.length < 2)
+	if (!Array.isArray((http as { files?: unknown[] }).files) || (http as { files: unknown[] }).files.length < 2)
 		return null;
-	const a = h.files[0]!;
-	const b = h.files[1]!;
-	return {
-		tgz: a.key ? await blob.get(a.key) : await h.file!(0),
-		sig: b.key ? await blob.get(b.key) : await h.file!(1),
-	};
+	const tgz = (await uploadFileBytesAt(0))!;
+	const sig = (await uploadFileBytesAt(1))!;
+	return { tgz, sig };
 }
 
 // ── 主体（处理序钉死，见文件头）────────────────────────────────────────────────────────────

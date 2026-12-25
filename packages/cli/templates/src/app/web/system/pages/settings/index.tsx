@@ -55,6 +55,7 @@ function SettingRow({ item, t, onSave }: { item: SettingItem, t: TFunction, onSa
 		<Space>
 			<Input
 				style={{ width: 320 }}
+				placeholder={item.key === "framework.home_path" ? "/home" : undefined}
 				value={draft ?? item.value ?? ""}
 				onChange={e => setDraft(e.target.value)}
 				onPressEnter={() => draft !== null && save(draft)}
@@ -88,6 +89,10 @@ export default function SettingsPage() {
 			// 三处立刻刷新，无需刷新页面（其他用户下次启动由 host 的匿名端点注入）。
 			if (vars.key === "framework.site_title")
 				useGlobalStore.getState().setSiteTitle(vars.value);
+			// 首页路由即时生效：写入 runtime globalStore 后 tabbar / 后续跳转立即使用；
+			// 空串由 setHomePath 重置回默认 /home（当前已停在不合法首页上时不强拽，下次访问 / 或登录跳转生效）。
+			if (vars.key === "framework.home_path")
+				useGlobalStore.getState().setHomePath(vars.value);
 		},
 		onError: e => message.error(explainError(e, t)),
 	});
@@ -96,7 +101,7 @@ export default function SettingsPage() {
 		return <ForbiddenPanel t={t} error={query.error} />;
 
 	const groups = (query.data ?? [])
-		.map(g => ({ ...g, items: g.items.filter(i => FRAMEWORK_MODULES.has(i.module)) }))
+		.map(g => ({ ...g, items: g.items.filter(i => FRAMEWORK_MODULES.has(i.module) && i.type !== "json") }))
 		.filter(g => g.items.length > 0);
 
 	const loginMethods = loginMethodsQuery.data?.methods ?? ["local"];
@@ -110,15 +115,19 @@ export default function SettingsPage() {
 					))}
 				</Space>
 			</Card>
-			{groups.map(g => (
-				<Card key={g.group} title={t(`system:setting.group.${g.group}`, { defaultValue: g.group })}>
-					<Space direction="vertical" style={{ width: "100%" }}>
-						{g.items.map(item => (
-							<SettingRow key={item.key} item={item} t={t} onSave={(key, value) => putMut.mutate({ key, value })} />
-						))}
-					</Space>
-				</Card>
-			))}
+			{groups.map((g) => {
+				const labelKey = (g as { label_key?: string | null }).label_key;
+				const fallback = t(`system:setting.group.${g.group}`, { defaultValue: g.group });
+				return (
+					<Card key={g.group} title={labelKey ? t(labelKey, { defaultValue: fallback }) : fallback}>
+						<Space direction="vertical" style={{ width: "100%" }}>
+							{g.items.map(item => (
+								<SettingRow key={item.key} item={item} t={t} onSave={(key, value) => putMut.mutate({ key, value })} />
+							))}
+						</Space>
+					</Card>
+				);
+			})}
 		</Space>
 	);
 }

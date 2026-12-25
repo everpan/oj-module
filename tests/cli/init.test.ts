@@ -5,9 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { UsageError } from "../../packages/cli/src/exit-codes";
 import { initProject, resolveVersionMatrix } from "../../packages/cli/src/init";
 import { readOjApiPrefix, readOjPort, readOjServerField } from "../../packages/cli/src/oj-config";
 import { collectDefaultModuleDrift } from "../../packages/cli/src/scaffold-guard";
+import { findCommand } from "../../packages/cli/src/usage";
 import { MIN_OJ_VERSION } from "../../packages/cli/src/vendor";
 import { PROJECT_ROOT } from "../helpers/paths";
 
@@ -864,5 +866,65 @@ describe("init：随站 bundle 落位（Phase B T3b，默认落位保证 oj-mark
 		await initProject(dest, { ...initOpts, bundlesDir: path.join(tmpRoot(), "nope") });
 		expect(fs.existsSync(path.join(dest, "config.yaml"))).toBe(true);
 		expect(fs.existsSync(path.join(dest, "cdn/bundles.json"))).toBe(false);
+	});
+});
+
+describe("init 非空目录真实文案与上次失败残留重入", () => {
+	it("已有 package.json 的非空工程无 --yes 拒绝并抛 UsageError，文案不再声称不会覆盖", async () => {
+		const dest = path.join(tmpRoot(), "has-pkg");
+		fs.mkdirSync(dest, { recursive: true });
+		fs.writeFileSync(path.join(dest, "package.json"), "{\"name\":\"keep\"}\n");
+		fs.writeFileSync(path.join(dest, "src-marker.txt"), "keep\n");
+
+		const err = await initProject(dest, { ojInstaller: fakeOjInstall }).then(() => null, (e: unknown) => e as Error);
+		expect(err).toBeInstanceOf(UsageError);
+		expect(err!.message).toMatch(/非空/);
+		expect(err!.message).toContain("--yes");
+		expect(err!.message).toContain("覆盖");
+		expect(err!.message).not.toContain("不会覆盖已有文件");
+	});
+
+	it("含 src 但无 package.json 的上次残留目录无 --yes 可以补缺模式重入且不覆盖已有文件", async () => {
+		const dest = path.join(tmpRoot(), "partial-no-pkg");
+		const entryPath = path.join(dest, "src", "app", "web", "entry.ts");
+		fs.mkdirSync(path.dirname(entryPath), { recursive: true });
+		fs.writeFileSync(entryPath, "// residue edited entry\n");
+		expect(fs.existsSync(path.join(dest, "package.json"))).toBe(false);
+
+		await initProject(dest, { ojInstaller: fakeOjInstall });
+
+		expect(fs.existsSync(path.join(dest, "package.json"))).toBe(true);
+		expect(fs.existsSync(path.join(dest, "config.yaml"))).toBe(true);
+		expect(fs.readFileSync(entryPath, "utf-8")).toBe("// residue edited entry\n");
+	});
+
+	it("首次安装器网络失败时报错含补缺重跑指引，随后无 --yes 重跑原命令成功", async () => {
+		const dest = path.join(tmpRoot(), "installer-fail");
+		fs.mkdirSync(path.join(dest, "src"), { recursive: true });
+
+		const err = await initProject(dest, {
+			ojInstaller: () => Promise.reject(new Error("network down")),
+		}).then(() => null, (e: unknown) => e as Error);
+		expect(err).not.toBeNull();
+		expect(err!.message).toContain("network down");
+		expect(err!.message).toContain("可直接重跑原命令补缺");
+		expect(err!.message).toContain("--yes");
+
+		// 重跑原命令（不带 --yes）补缺成功
+		await initProject(dest, { ojInstaller: fakeOjInstall });
+		expect(fs.existsSync(path.join(dest, "package.json"))).toBe(true);
+	});
+
+	it("init 帮助详解不再声称已有文件永不覆盖且写清 --yes 覆盖保护根范围", () => {
+		const def = findCommand("init [dir]");
+		expect(def?.detail).toBeDefined();
+		for (const lang of ["zh-CN", "en-US"] as const) {
+			const text = lang === "zh-CN" ? def!.detail!.zh : def!.detail!.en;
+			expect(text).not.toContain("已有文件永不覆盖");
+			expect(text).not.toContain("never overwritten");
+			expect(text).toContain("--yes");
+		}
+		expect(def!.detail!.zh).toContain("保护根");
+		expect(def!.detail!.zh).toContain("无 package.json");
 	});
 });

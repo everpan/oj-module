@@ -26,6 +26,7 @@ v0.1.145 起 `predict` 为网关**收编轴**（不进 `axis()` 公开面，只�
 | `oj-ldap` | 0.1.0 | 泛型轴 `ldap`（v0.1.54 迁入） | `ldap:` | [oj-ldap.md](oj-ldap.md) | `api-manual.md` `axis("ldap")` |
 | `oj-predict` | 0.1.1 | 收编泛型轴 `predict`（内置 mock 引擎） | `predict:` | [predict.md](predict.md) | `api-manual.md` §6 `predict.run` |
 | `oj-sheet-framework` | 0.1.0 | **rlib 框架骨架**（非 cdylib） | 下游插件自定义 | [oj-sheet-framework.md](oj-sheet-framework.md) | 下游 sheet 插件 |
+| `oj-xlsx-sheet` | 0.1.0 | 泛型轴 `sheet`（`xlsx-sidecar` 引擎，descriptor `xlsx-sheet`） | 无 | [oj-xlsx-sheet.md](oj-xlsx-sheet.md) | `api-manual.md` §6 `sheet.<op>(args)` |
 
 ## 插件发现与装配规则（速查）
 

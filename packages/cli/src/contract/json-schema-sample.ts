@@ -51,6 +51,8 @@ export function jsonSchemaToSample(schema: unknown): unknown {
 		case "number": {
 			const min = numOf(s.minimum) ?? 1;
 			const lo = Number.isFinite(min) ? Math.ceil(min) : 1;
+			if (typeof s.maximum === "number" && lo > s.maximum)
+				return type === "integer" ? Math.floor(s.maximum) : Math.min(lo, s.maximum);
 			return lo;
 		}
 		case "boolean":

@@ -15,6 +15,7 @@ import { useAccessStore } from "#src/store/access";
 import { usePreferencesStore } from "#src/store/preferences";
 import { useTabsStore } from "#src/store/tabs";
 import { isString } from "#src/utils/is";
+import { useHomePath } from "#src/utils/resolve-home-path";
 
 import { tabbarHeight } from "../constants";
 import { DraggableTabBar } from "./components/draggable-tab-bar";
@@ -38,7 +39,8 @@ export default function LayoutTabbar() {
 	const { tabbarStyleType, tabbarShowMaximize, tabbarShowMore } = usePreferencesStore();
 	const { flatRouteList } = useAccessStore();
 	const { activeKey, isRefresh, setActiveKey, setIsRefresh, openTabs, addTab, insertBeforeTab } = useTabsStore();
-	const [items, onClickMenu] = useDropdownMenu();
+	const homePath = useHomePath();
+	const [items, onClickMenu] = useDropdownMenu(homePath);
 
 	const tabItems: TabItemProps[] = Array.from(openTabs.values()).map((item) => {
 		const tabLabel = item.newTabTitle ?? item.label;
@@ -122,15 +124,15 @@ export default function LayoutTabbar() {
 					onClick={() => onClickMenu(TabActionKeys.REFRESH, activeKey)}
 				/>
 				{tabbarShowMaximize ? (<TabMaximize className="h-full border-l rounded-none border-l-colorBorderSecondary" />) : null}
-				{tabbarShowMore ? (<TabOptions activeKey={activeKey} className="h-full border-l rounded-none border-l-colorBorderSecondary" />) : null}
+				{tabbarShowMore ? (<TabOptions activeKey={activeKey} homePath={homePath} className="h-full border-l rounded-none border-l-colorBorderSecondary" />) : null}
 			</div>
 		),
-	}), [isRefresh, activeKey, onClickMenu, tabbarShowMore, tabbarShowMaximize]);
+	}), [isRefresh, activeKey, onClickMenu, tabbarShowMore, tabbarShowMaximize, homePath]);
 
 	/**
 	 * 活动标签页被关闭，自动导航到合适路由
 	 *
-	 * Warning：除了初次进入系统（例如登录），项目中请统一使用 navigate(import.meta.env.VITE_BASE_HOME_PATH) 替代直接使用 navigate("/")，原因如下：
+	 * Warning：除了初次进入系统（例如登录），项目中请统一使用 navigate(getHomePath()) 替代直接使用 navigate("/")，原因如下：
 	 * 1. 直接导航到根路径("/")会导致路由根组件重新渲染
 	 * 2. 此组件将无法正确监听到 location 变化
 	 * 3. 会造成 activeKey 状态保持为上一个活动标签页（显示异常）
@@ -161,18 +163,18 @@ export default function LayoutTabbar() {
 	 */
 	useEffect(() => {
 		// 检查默认 Tab 是否缺失
-		const isDefaultTabMissing = !Array.from(openTabs.keys()).includes(import.meta.env.VITE_BASE_HOME_PATH);
+		const isDefaultTabMissing = !Array.from(openTabs.keys()).includes(homePath);
 
 		if (isDefaultTabMissing) {
-			const routeTitle = flatRouteList[import.meta.env.VITE_BASE_HOME_PATH]?.handle?.title as string;
-			insertBeforeTab(import.meta.env.VITE_BASE_HOME_PATH, {
-				key: import.meta.env.VITE_BASE_HOME_PATH,
-				label: isValidElement(routeTitle) ? (routeTitle as ReactElement<{ children: string }>).props?.children : routeTitle,
+			const routeTitle = (flatRouteList[homePath]?.handle?.title ?? flatRouteList[`${homePath}/`]?.handle?.title) as string;
+			insertBeforeTab(homePath, {
+				key: homePath,
+				label: isValidElement(routeTitle) ? (routeTitle as ReactElement<{ children: string }>).props?.children : routeTitle ?? homePath,
 				closable: false,
 				draggable: false,
 			});
 		}
-	}, [openTabs, insertBeforeTab, flatRouteList]);
+	}, [openTabs, insertBeforeTab, flatRouteList, homePath]);
 
 	/**
 	 * 监听路由变化，添加标签页和激活标签页
@@ -192,14 +194,14 @@ export default function LayoutTabbar() {
 				label: isValidElement(routeTitle) ? (routeTitle as ReactElement<{ children: string }>)?.props?.children : routeTitle,
 				historyState: { search: location.search, hash: location.hash },
 				/* 登录之后跳转的默认路由，不可以关闭和拖拽 */
-				closable: normalizedPath !== import.meta.env.VITE_BASE_HOME_PATH,
-				draggable: normalizedPath !== import.meta.env.VITE_BASE_HOME_PATH,
+				closable: normalizedPath !== homePath,
+				draggable: normalizedPath !== homePath,
 			});
 		}
 		// 有意不依赖 activeKey：本 effect 只做「路由 → tab」同步。关闭激活 tab 后 activeKey
 		// 先变为回退 tab，若因此重跑，会用尚未更新的 location 把刚关闭的 tab 加回来（幽灵 tab）
 		// eslint-disable-next-line react/exhaustive-deps
-	}, [location, currentRoute, setActiveKey, addTab]);
+	}, [location, currentRoute, setActiveKey, addTab, homePath]);
 
 	return (
 		<div className={classes.tabsContainer}>

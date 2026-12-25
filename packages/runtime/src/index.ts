@@ -111,13 +111,12 @@ export type { AuthProvider } from "./store/auth-provider";
 // 站点标题 store：宿主启动 / 站点设置页注入 DB 的 framework.site_title，
 // Logo / 双列侧栏 / 全屏布局三处消费（DB 为权威，VITE_GLOB_APP_TITLE 仅兜底）
 export { useGlobalStore } from "./store/global";
-
 // 请求头 provider 注入契约（D-M9）：模块经 ctx.register.headerProvider 实现
 export type { HeaderProvider } from "./store/header-provider";
+
 // 方案路由归并 store（P1-14/R21）：token 就绪自动重拉 + 失败降级空表；
 // 导入即武装 token 监视（宿主链无 AuthGuard 也生效），菜单归并经 access store 消费
 export { useSolutionRoutes } from "./store/solution-routes";
-
 export { useTabsStore } from "./store/tabs";
 
 // 租户上下文（L2）：请求层已内置注入 `X-TENANT-ID`，模块只按需读写该 store
@@ -150,7 +149,7 @@ export { getAllExpandedKeys } from "./utils/get-all-expanded-keys";
 export { getAppInfo } from "./utils/get-app-info";
 
 // redirect 解析出口（P3，login 模块化：模块登录页成功后调它跳转）
-export { getRedirectPath } from "./utils/get-redirect-path";
+export { getExplicitRedirectPath, getRedirectPath } from "./utils/get-redirect-path";
 
 // 登录失败人话文案（UC-1：按 fetchLogin 抛错的 status 类别映射，宿主/登录页共用）
 export { loginErrorText } from "./utils/login-error";
@@ -162,6 +161,8 @@ export { fetchMenuOverrides } from "./utils/menu-overrides";
 // 直接复用宿主 request（自带鉴权头/信封解包/刷新链）。第三方方案模块不得仿照——
 // 第三方一律走 defineModule ctx 的 scoped request（D11 前缀收敛）。
 export { request } from "./utils/request";
+
+export { getHomePath, useHomePath } from "./utils/resolve-home-path";
 
 /**
  * 站点部署 base（子路径部署，2026-10-21）。

@@ -1,3 +1,6 @@
+import type { WecomClient, WecomMember } from "./client";
+import type { WecomKind } from "./config";
+import type { ProfileProbe } from "./store";
 // 企微组织架构**全量同步**（B2 / 方案 §6.2）：唯一权威来源。
 //
 // 形态是「分片推进」而不是「一个长任务」——服务端 isolate 没有定时器，路由也有超时，
@@ -14,9 +17,7 @@
 //   · 错码三分（§5.1）：权限类跳过并计数、限流类退避（client 内已重试，还错就停片等下轮）、
 //     致命类计入熔断（连续 FATAL_LIMIT 次 → job failed）；
 //   · 错误落库只存脱敏结构（`{errcode, phase, deptId, at}`）：异常原文里可能夹带 URL 上的 token。
-import type { WecomClient, WecomMember } from "./client";
-import type { WecomKind } from "./config";
-import type { ProfileProbe } from "./store";
+import { fail } from "#/_platform/_shared/respond";
 
 import { markSeen, reconcileHidden, upsertDepartment } from "#/_platform/_shared/service/domain/org";
 import { upsertSourceUser } from "#/_platform/_shared/service/domain/users";
@@ -110,10 +111,6 @@ const DEFAULT_BUDGET_MS = 12000;
 const FATAL_LIMIT = 10;
 /** 抢锁租约：单片最长 12+5 秒，120 秒留给「请求被平台强杀、finally 都没跑到」的场景 */
 const LOCK_TTL_SECS = 120;
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
-}
 
 function emptyStats(): SyncStats {
 	return { departments: 0, members: 0, skipped: 0, reconciled: false };

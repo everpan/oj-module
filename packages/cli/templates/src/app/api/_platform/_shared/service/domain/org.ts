@@ -15,6 +15,7 @@
 // DO UPDATE），故写入统一「先 select → 有则 update / 无则 insert → 撞唯一约束再 update 回查」
 // （照 store.ts::saveProfile 的先例）。另一条：三方言 affected-rows 不一致，
 // 「删/改了几行」**不可**用来判成败（SKILL.md），只能靠唯一约束与事务保证幂等。
+import { fail } from "../../respond";
 import { recordOp } from "../infra/audit";
 import { allRows } from "../infra/query";
 
@@ -52,10 +53,6 @@ export interface DeptMember {
 	isMain: boolean
 	username: string
 	displayName: string | null
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 /** 来源 → 人话（错误提示要能直接给用户看） */
@@ -268,6 +265,7 @@ export async function moveDepartment(id: number, parentId: number | null, deps: 
 	assertLocal(dept, "移动");
 	const target = parentId == null ? null : Number(parentId);
 	if (target != null) {
+		await findDepartment(target); // 目标父行不存在直接 404（与 createDepartment 同款 findDepartment）
 		if (target === id)
 			fail(400, "cannot move a department into itself");
 		// 环检测：**沿 target 向上**走父链，撞到 id 即成环。
@@ -373,6 +371,8 @@ export async function updateMember(deptId: number, userId: number, patch: { isLe
 		cols.is_leader = patch.isLeader ? 1 : 0;
 	if (patch.orderNo !== undefined)
 		cols.order_no = Number(patch.orderNo);
+	if (patch.isMain !== undefined)
+		cols.is_main = patch.isMain ? 1 : 0;
 	await db.table("sys_dept_member").update(cols).where(scope).run();
 	if (patch.isMain)
 		await setMainDepartment(userId, deptId, deps);

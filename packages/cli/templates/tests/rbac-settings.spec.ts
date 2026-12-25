@@ -267,3 +267,38 @@ describe("C5/D2：登录方式发现（匿名端点数据源）", () => {
 		expect((await listLoginMethods()).methods).toEqual(["local", "ldap"]);
 	});
 });
+
+describe("站点首页路由设置（framework.home_path）", () => {
+	it("B1：迁移幂等写入默认 /home，listLoginMethods 匿名回传 home_path", async () => {
+		const { readFileSync } = await import("node:fs");
+		const { join } = await import("node:path");
+		const sql = readFileSync(join(__dirname, "../src/app/api/_platform/migrations/0013__site_home_path.sql"), "utf-8");
+		// 执行两次验证幂等（不覆盖已有值、不报错）
+		dbo.exec(sql);
+		dbo.exec(sql);
+		const row = dbo.prepare("SELECT module, \"group\", value, default_value, label_key FROM sys_setting WHERE key = 'framework.home_path'").get() as any;
+		expect(row).toMatchObject({ module: "framework", group: "general", value: "/home", default_value: "/home", label_key: "system:setting.home_path" });
+		expect((await listLoginMethods()).home_path).toBe("/home");
+	});
+
+	it("B2/B3：写入合法首页路由与空串（恢复默认）均可入库并回传", async () => {
+		const { readFileSync } = await import("node:fs");
+		const { join } = await import("node:path");
+		dbo.exec(readFileSync(join(__dirname, "../src/app/api/_platform/migrations/0013__site_home_path.sql"), "utf-8"));
+		await updateSetting(1, "framework.home_path", "/ops/board-1");
+		expect((await listLoginMethods()).home_path).toBe("/ops/board-1");
+		await updateSetting(1, "framework.home_path", "");
+		expect((await listLoginMethods()).home_path).toBe("");
+	});
+
+	it("B4：非法首页路由拒绝 400 且不覆盖原值", async () => {
+		const { readFileSync } = await import("node:fs");
+		const { join } = await import("node:path");
+		dbo.exec(readFileSync(join(__dirname, "../src/app/api/_platform/migrations/0013__site_home_path.sql"), "utf-8"));
+		await updateSetting(1, "framework.home_path", "/wiki");
+		for (const bad of ["//evil.com", "foo", "javascript:alert(1)", "/a b", "/a\\b", "/a?x=1", "/a#frag"]) {
+			await expect(updateSetting(1, "framework.home_path", bad)).rejects.toMatchObject({ status: 400 });
+		}
+		expect((await listLoginMethods()).home_path).toBe("/wiki");
+	});
+});

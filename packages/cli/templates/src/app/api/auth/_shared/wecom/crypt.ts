@@ -11,6 +11,8 @@
 // S 盒不手抄 512 字节常量表：按 FIPS 197 定义式（GF 乘法逆元 + 仿射变换）在加载期生成，
 // 逆 S 盒由置换求逆（加载期一次性，<5ms）。
 
+import { bytesToBase64 } from "#/_platform/_shared/base64";
+
 const BLOCK = 16;
 /** 企微的 PKCS#7 补位块长（90968：填充至 32 字节的倍数），与 AES 的 16 字节块是两回事 */
 const PAD_BLOCK = 32;
@@ -277,10 +279,7 @@ export function b64ToBytes(s: string): Uint8Array {
 }
 
 export function bytesToB64(b: Uint8Array): string {
-	let bin = "";
-	for (const x of b)
-		bin += String.fromCharCode(x);
-	return btoa(bin);
+	return bytesToBase64(b);
 }
 
 export function sha1Hex(data: string | Uint8Array): string {

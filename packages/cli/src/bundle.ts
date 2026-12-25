@@ -32,7 +32,7 @@ import type { ProjectLayout } from "./layout";
 import fs from "node:fs";
 import path from "node:path";
 
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { readModuleDefinition } from "./build";
 import { readBuiltinModules } from "./builtin";
 import { createDeterministicTgz } from "./deterministic-tar";
@@ -103,7 +103,7 @@ function collectModuleContracts(projectRoot: string): BundleTarget[] {
 }
 
 /** 读契约 name 用于优先级矩阵的快速比对（坏契约不在此处报错——planBundle 会给正式错误） */
-function peekContractName(contractPath: string): string | undefined {
+export function peekContractName(contractPath: string): string | undefined {
 	try {
 		const parsed = parseManifest(fs.readFileSync(contractPath, "utf8"));
 		return parsed.ok ? (parsed.manifest.name as string) : undefined;
@@ -132,7 +132,7 @@ function collectContractTargets(projectRoot: string): { root?: string, module: B
  * 内置排除只是便利机制不是安全边界：伪造/删除名单的最坏后果在打包侧，
  * 安装侧信任链（签名 + 信任库，fail-closed）与它无关。
  */
-function resolveContractTargets(projectRoot: string, name?: string): BundleTarget[] {
+export function resolveContractTargets(projectRoot: string, name?: string): BundleTarget[] {
 	const { root: rootContract, module: moduleContracts, builtin } = collectContractTargets(projectRoot);
 
 	// --bundle <name>：先按目录名选模块级契约，再比对根契约 name
@@ -313,7 +313,8 @@ async function assembleBundle(projectRoot: string, layout: ProjectLayout, plan: 
 	try {
 		const root = path.join(staging, `${name}-${version}`);
 		fs.mkdirSync(root);
-		fs.copyFileSync(plan.contractPath, path.join(root, "manifest.yaml"));
+		// 落盘必须写「校验过的 plan.manifest」：R5 派生的 routes 只在内存 m 上，原样拷源契约会把派生结果丢掉（D6：安装 preflight C2-33 误拒 health）
+		fs.writeFileSync(path.join(root, "manifest.yaml"), stringify(m));
 
 		// api：oj build 产物原样入包（编译编排不在此重跑——作者先 oj build，本命令只校验与组装）
 		if (m.api !== undefined) {
@@ -581,9 +582,14 @@ export async function assertSolutionFileContract(projectRoot: string): Promise<v
 		const name = parsed.manifest.name;
 		if (typeof name !== "string" || name === "")
 			continue;
-		// 普通 build 的 manifest.routes 未经 entry 派生（与 --bundle 不同），读 entry 补 category 检查。
+		// 与 --bundle 对齐：已读 entry 时同步走 R5 派生+对账，避免带 category 的方案被误报 routes-empty。
 		const entryDef = await tryReadEntryDefinition(layout, name, projectRoot);
-		const readiness = await checkSolutionReadiness(parsed.manifest, layout, name, entryDef);
+		let manifest = parsed.manifest;
+		if (entryDef) {
+			const existing = Array.isArray(manifest.routes) ? manifest.routes as unknown[] : [];
+			manifest = { ...manifest, routes: reconcileManifestRoutes(existing, deriveManifestRoutes({ ...entryDef, name } as Parameters<typeof deriveManifestRoutes>[0])).routes };
+		}
+		const readiness = await checkSolutionReadiness(manifest, layout, name, entryDef);
 		if (readiness.length > 0) {
 			reportReadinessFindings(readiness, strict);
 			if (strict)

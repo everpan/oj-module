@@ -273,9 +273,9 @@ export function handlerAbs(h: HandlerRow): string {
  * `moduleName` 补进路由镜像的首段。两个参数而不是「扫描根 + 相对路径」，是因为 module-root
  * 布局在扫描根与 handler 目录之间多一层 `api`，而它不属于路由（见 layout.apiModuleRoots）。
  */
-export function scanHandlerFile(filePath: string, apiDir: string, moduleName = ""): HandlerRow[] {
-	const text = readFileSync(filePath, "utf8");
-	const sf = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+export function scanHandlerFile(filePath: string, apiDir: string, moduleName = "", text?: string): HandlerRow[] {
+	const source = text ?? readFileSync(filePath, "utf8");
+	const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 	const routes = collectRouteDecls(sf);
 	const decls = collectObjectDecls(sf);
 	const callDecls = collectCallDecls(sf);
@@ -389,7 +389,7 @@ export function implementedRouteKeys(roots: readonly ApiModuleRoot[]): Set<strin
 			// stub 镜像文件不算实现——它们覆盖的路由需照常报「stub 缺失/待更新」
 			if (/^\/\/ (?:ojm|ram)-api:stub /.test(text))
 				continue;
-			for (const row of scanHandlerFile(f, root.dir, root.name))
+			for (const row of scanHandlerFile(f, root.dir, root.name, text))
 				keys.add(pathKey(row.method, handlerAbs(row)));
 		}
 	}

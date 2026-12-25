@@ -6,8 +6,10 @@
 // 上传端点的 canonical 依赖实收字节 sha256（body 后），yank 的 canonical 不依赖 body。
 
 import { createTrustStore } from "#/_platform/_lifecycle/trust";
+import { fail } from "#/_platform/_shared/respond";
 import { rateLimit } from "#/_platform/_shared/service/infra/rate";
 import { readSiteVar } from "#/_platform/_shared/site-facade";
+import { verifyEd25519Of } from "./shared";
 
 /** 上传/推送限速：每 key_id 每 60s 30 次（发布是低频操作；防凭证泄漏后被刷爆磁盘/库） */
 export const UPLOAD_RATE_LIMIT = { limit: 30, windowMs: 60_000 };
@@ -21,10 +23,6 @@ export interface SignedAuthEnv {
 }
 
 /** 带 status 的可读失败（respond 收口成 json.fail，D14/B5 同通道） */
-function fail(status: number, msg: string): never {
-	throw Object.assign(new Error(msg), { status });
-}
-
 /** 请求头读取（大小写不敏感——http.headers 键大小写随客户端，wecom/api.ts 同款） */
 function headerOf(headers: Record<string, unknown>, name: string): string {
 	const lower = name.toLowerCase();
@@ -60,11 +58,6 @@ export async function authenticateSignedKey(env: SignedAuthEnv, rateBucket: stri
 /** canonical 验签（Ed25519；verifyEd25519 面注入优先，缺省 isolate 全局） */
 export function verifyCanonicalSig(env: { verifyEd25519?: SignedAuthEnv["verifyEd25519"] }, publicKey: string, canonical: string, signature: string): boolean {
 	return verifyEd25519Of({ verifyEd25519: env.verifyEd25519 })(publicKey, canonical, signature);
-}
-
-function verifyEd25519Of(env: { verifyEd25519?: SignedAuthEnv["verifyEd25519"] }): (publicKey: string, msg: string, sigBase64: string) => boolean {
-	const g = globalThis as { crypto?: { verifyEd25519?: (pk: string, msg: string, sig: string) => boolean } };
-	return env.verifyEd25519 ?? ((pk, msg, sig) => g.crypto!.verifyEd25519!(pk, msg, sig));
 }
 
 /**

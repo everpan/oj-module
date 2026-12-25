@@ -16,7 +16,7 @@
 - **事务句柄化**：`tx_id → Tx` 独立映射，避免跨 FFI 嵌套 trait object。
 - **参数形态签名**：宿主在 SQL 前注入 `/*oj:<形态>*/`，规避 sqlx 语句缓存「同文本换参数类型 → 协议级错误」。
 - **流式与取消**：`async-stream` 持有独立连接做真流式游标；`stream_cancel` 执行 `KILL QUERY <conn_id>` 并断开游标连接。
-- **结构化错误**：sqlx 错误映射为 `{category, retryable, session_disposition, message, data:{vendor_code}}` JSON 信封（MySQL 原生 errno 如 1062 原样透传）。
+- **结构化错误**：sqlx 错误映射为 `{category, retryable, session_disposition, message, data:{vendor_code}}` JSON 信封（MySQL 原生 errno 如 1062 原样透传）。非约束类按 SQLSTATE class 归类（与 `oj-db-postgres` / `oj-db-jdbc` 共用 `oj_plugin_ffi::strings::sqlstate_class`）：`08`→connection/close、`23`→constraint、`40`→timeout、`42`→syntax、`53`→capacity、`57`→cancelled、`0A`→unsupported（v0.2.9 起与 jdbc 同表，此前 mysql 落 internal）、其余→internal。
 
 ```mermaid
 flowchart LR

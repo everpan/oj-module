@@ -1,3 +1,10 @@
+import type { ProjectLayout } from "./layout";
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { readModuleDefinition } from "./build";
+
+import { webSrcOf } from "./layout";
 // 方案「可运行性」构建预警（office 2026-12-18 安装/菜单事故的编译期前移）。
 //
 // 背景（docs/plans/20261218-office-install-smoke-compensate-pr.md）：office 0.1.0 的
@@ -15,13 +22,7 @@
 // 设计：只读 + warn-only（与 module-state-guard 同哲学）——默认不阻断构建，
 // OJM_READINESS_STRICT=1 时由调用方升级为 fail-fast。api 段/依赖存在性由
 // validateContract/C2-31 管辖，此处不重复；只补「能构建但一定跑不出菜单/会被误杀」的面。
-import type { ProjectLayout } from "./layout";
-import fs from "node:fs";
-import path from "node:path";
-import process from "node:process";
-
-import { readModuleDefinition } from "./build";
-import { webSrcOf } from "./layout";
+import { isObj } from "./manifest-contract";
 
 export interface ReadinessFinding {
 	kind: "routes-empty" | "route-no-category" | "permission-undeclared" | "smoke-probe-risk"
@@ -35,10 +36,6 @@ interface EntryDefinitionLike {
 }
 
 const CATEGORIES = new Set(["main", "admin", "hidden"]);
-
-function isObj(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 /** 严格模式：OJM_READINESS_STRICT=1 时调用方据此 fail-fast */
 export function isReadinessStrict(): boolean {

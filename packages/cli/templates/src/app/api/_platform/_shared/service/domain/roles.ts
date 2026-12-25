@@ -2,7 +2,8 @@
 // 规则锚：custom 机器名强制（AC1-17）、builtin 角色绑定/删除硬拒（AC1-19）、占用禁删（AC1-20）、
 // 绑定调整 = 紧急吊销出口（AC1-30，写后按持有者失效判权缓存）、写审计 await recordOp（AC1-28 关键路径）。
 // 判权本身不经过这里——调用 handler 先过 assertSystemAdmin（H2，管理类端点）。
-import { invalidateUser } from "../infra/access";
+import { fail } from "../../respond";
+import { assertSuperAdmin, invalidateUser } from "../infra/access";
 import { recordOp } from "../infra/audit";
 import { allRows } from "../infra/query";
 
@@ -28,10 +29,6 @@ export interface PermissionRow {
 	deprecated: boolean
 }
 
-function fail(status: number, message: string, extra?: Record<string, unknown>): never {
-	throw Object.assign(new Error(message), { status }, extra);
-}
-
 /** custom 角色机器名：custom.<slug>，slug 小写字母数字连字符（AC1-17 命名空间强制）。 */
 const CUSTOM_NAME = /^custom\.[a-z0-9][a-z0-9-]*$/;
 /** 框架保留名（solutions 命名空间 <name>.* 天然被 custom. 前缀排除） */
@@ -48,8 +45,8 @@ async function assertNotBuiltin(roleName: string): Promise<void> {
 async function assertCodesExist(codes: string[]): Promise<void> {
 	if (!codes.length)
 		return;
-	const rows = await db.table("sys_permission").select(["code"]).where({ field: "code", op: "in", value: codes }).all();
-	const known = new Set(rows.map(r => (r as { code: string }).code));
+	const rows = await allRows(() => db.table("sys_permission").select(["code"]).where({ field: "code", op: "in", value: codes }).orderBy([{ field: "code" }])) as Array<{ code: string }>;
+	const known = new Set(rows.map(r => r.code));
 	const unknown = codes.filter(c => !known.has(c));
 	if (unknown.length)
 		fail(400, `unknown permission codes: ${unknown.join(", ")}`);
@@ -84,7 +81,7 @@ export async function listRoles(): Promise<RoleRow[]> {
 }
 
 export async function listPermissions(): Promise<PermissionRow[]> {
-	const rows = await db.table("sys_permission").select(["code", "module", "title_key", "deprecated"]).orderBy([{ field: "code" }]).all() as Array<Record<string, unknown>>;
+	const rows = await allRows(() => db.table("sys_permission").select(["code", "module", "title_key", "deprecated"]).orderBy([{ field: "code" }])) as Array<Record<string, unknown>>;
 	return rows.map(r => ({
 		code: String(r.code),
 		module: String(r.module),
@@ -94,6 +91,7 @@ export async function listPermissions(): Promise<PermissionRow[]> {
 }
 
 export async function createRole(input: { name: string, title: string, permissions?: string[] }): Promise<{ name: string, module: string }> {
+	await assertSuperAdmin();
 	const name = String(input.name ?? "").trim();
 	if (!CUSTOM_NAME.test(name) || RESERVED.has(name))
 		fail(400, `role name must be custom.<slug> (reserved/framework/solution namespaces rejected): ${name}`);
@@ -110,9 +108,10 @@ export async function createRole(input: { name: string, title: string, permissio
 
 export async function updateBindings(roleName: string, codes: string[]): Promise<void> {
 	await assertNotBuiltin(roleName);
+	await assertSuperAdmin();
 	const next = [...new Set(codes.map(String))];
 	await assertCodesExist(next);
-	const before = (await db.table("sys_role_permission").select(["permission_code"]).where({ field: "role_name", op: "eq", value: roleName }).all()) as Array<{ permission_code: string }>;
+	const before = await allRows<{ permission_code: string }>(() => db.table("sys_role_permission").select(["permission_code"]).where({ field: "role_name", op: "eq", value: roleName }).orderBy([{ field: "permission_code" }]));
 	const beforeSet = new Set(before.map(b => b.permission_code));
 	await db.tx(async (t) => {
 		await t.table("sys_role_permission").where({ field: "role_name", op: "eq", value: roleName }).delete().run();
@@ -127,6 +126,7 @@ export async function updateBindings(roleName: string, codes: string[]): Promise
 
 export async function deleteRole(roleName: string): Promise<void> {
 	await assertNotBuiltin(roleName);
+	await assertSuperAdmin();
 	const holders = await db.table("sys_user_role").select([{ fn: "count", as: "c" }]).where({ field: "role_name", op: "eq", value: roleName }).all();
 	const n = Number((holders[0] as { c: unknown }).c);
 	if (n > 0)

@@ -18,9 +18,10 @@ export interface RoleLabelRow {
 type Translate = (key: string, options?: { defaultValue?: string }) => string;
 
 export function roleLabel(row: RoleLabelRow, t: Translate): string {
+	const title = row.title?.trim() ? row.title : row.name;
 	if (row.title_key)
-		return t(row.title_key, { defaultValue: row.title ?? "" });
+		return t(row.title_key, { defaultValue: title });
 	return row.builtin
-		? t(`system:rolesPage.roleTitle.${row.name}`, { defaultValue: row.title ?? row.name })
-		: (row.title ?? row.name);
+		? t(`system:rolesPage.roleTitle.${row.name}`, { defaultValue: title })
+		: title;
 }

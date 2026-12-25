@@ -20,6 +20,7 @@ import path from "node:path";
 import process from "node:process";
 import { ALIAS_PATHS_FILE, syncAliasPaths } from "./alias-paths";
 import { BUILTIN_LIST_FILE, writeBuiltinList } from "./builtin";
+import { UsageError } from "./exit-codes";
 import { resolveCertDir, resolveConfigPath } from "./layout";
 import { probeOjCaps } from "./oj-caps";
 import { mintDevCert } from "./oj-cert";
@@ -114,13 +115,24 @@ function assertExistingOjUsable(destDir: string, report: InitReport): void {
 export async function initProject(destDir: string, opts: InitOptions = {}): Promise<void> {
 	fs.mkdirSync(destDir, { recursive: true });
 	const existing = fs.readdirSync(destDir);
-	if (existing.length > 0 && !opts.yes) {
-		throw new Error(
-			`[ojm] 目标目录非空（${destDir}）。\n`
-			+ "init 只做幂等补缺、不会覆盖已有文件；确认继续请加 --yes。",
-		);
+	const hasPackageJson = fs.existsSync(path.join(destDir, "package.json"));
+	const hasInitResidue = fs.existsSync(path.join(destDir, "src")) || fs.existsSync(path.join(destDir, "config.yaml"));
+	// 已有 package.json 的非空工程仍须 --yes；无 package.json 但已有 src/config.yaml 视为上次未完成残留，允许补缺重入；
+	// 只有零散文件的陌生非空目录不豁免，避免误往用户目录里铺模板。
+	if (existing.length > 0 && !opts.yes && (hasPackageJson || !hasInitResidue)) {
+		throw new UsageError(`[ojm] 目标目录非空（${destDir}）。\n非空目录执行 init 须加 --yes：--yes 会覆盖保护根（src/app、src/oj-market）内文件并清理其中多余文件（请先备份或提交本地修改）。\n若是上次 init 失败留下的残留（无 package.json 且已有 src/ 或 config.yaml），不带 --yes 重跑即可补缺；否则请换空目录。`);
 	}
 
+	try {
+		await runInitProject(destDir, opts);
+	}
+	catch (error) {
+		const msg = error instanceof Error ? error.message : String(error);
+		throw new Error(`[ojm] init 未完成：${msg}\n[ojm] 目录已部分初始化，可直接重跑原命令补缺，或加 --yes 覆盖重来。`, { cause: error });
+	}
+}
+
+async function runInitProject(destDir: string, opts: InitOptions = {}): Promise<void> {
 	const report: InitReport = { created: [], skipped: [], warnings: [] };
 	const cliRoot = resolveCliRoot();
 

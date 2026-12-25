@@ -5,7 +5,7 @@ import { assertSuperAdmin } from "#/_platform/_shared/service/infra/access";
 
 const settingItemSchema = {
 	type: "object",
-	required: ["key", "module", "group", "type", "value", "default_value", "label_key", "options", "secret", "update_time"],
+	required: ["key", "module", "group", "type", "value", "default_value", "label_key", "group_label_key", "options", "secret", "update_time"],
 	properties: {
 		key: { type: "string" },
 		module: { type: "string" },
@@ -15,6 +15,7 @@ const settingItemSchema = {
 		value: { type: ["string", "null"] },
 		default_value: { type: ["string", "null"] },
 		label_key: { type: ["string", "null"] },
+		group_label_key: { type: ["string", "null"] },
 		options: { type: ["string", "null"] },
 		secret: { type: "boolean" },
 		update_time: { type: "number" },
@@ -35,9 +36,10 @@ get.response = {
 	type: "array",
 	items: {
 		type: "object",
-		required: ["group", "items"],
+		required: ["group", "label_key", "items"],
 		properties: {
 			group: { type: "string" },
+			label_key: { type: ["string", "null"] },
 			items: { type: "array", items: settingItemSchema },
 		},
 	},

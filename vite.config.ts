@@ -6,7 +6,6 @@ import process from "node:process";
 import { cleanupSVG, isEmptyColor, parseColors, runSVGO, SVG } from "@iconify/tools";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { codeInspectorPlugin } from "code-inspector-plugin";
 import dayjs from "dayjs";
 import { FileSystemIconLoader } from "unplugin-icons/loaders";
 import Icons from "unplugin-icons/vite";
@@ -15,11 +14,18 @@ import { checker } from "vite-plugin-checker";
 import { vitePluginFakeServer } from "vite-plugin-fake-server";
 import svgrPlugin from "vite-plugin-svgr";
 
-import { author, dependencies, license, name, version } from "./package.json";
+import pkg from "./package.json" with { type: "json" };
 // App 链生产形态与模块同源共享依赖（方案 A，见 docs/prd/202608312359-app-chain-importmap-plan.md）：
 // 共享表内说明符一律 external，经注入的 importmap（scripts/inject-importmap.mts）
 // 解析到 shell 已验证的单例资产（react/antd/runtime 单例，D5/D12）。
-import { isSharedDep } from "./packages/cli/src/shared-deps";
+import { isSharedDep } from "./packages/cli/src/shared-deps.ts";
+
+const { author, dependencies, license, name, version } = pkg;
+
+// 测试态完全不 import 该插件：其模块顶层副作用会读写 localStorage 并调 git（Node 25 下触发告警）
+const codeInspectorPlugin = process.env.VITEST
+	? null
+	: (await import("code-inspector-plugin")).codeInspectorPlugin;
 
 /**
  * shell-dist 里某个共享资产的真实路径。
@@ -122,14 +128,14 @@ export default defineConfig({
 		 * 与 vitest 的 oxc 转换不兼容（属性名被篡改导致 PARSE_ERROR），
 		 * 且测试不需要「点击定位源码」能力。
 		 */
-		...(process.env.VITEST
-			? []
-			: [
+		...(codeInspectorPlugin
+			? [
 				codeInspectorPlugin({
 					bundler: "vite",
 					// hideConsole: true,
 				}),
-			]),
+			]
+			: []),
 
 		/**
 		 * 按需加载图标

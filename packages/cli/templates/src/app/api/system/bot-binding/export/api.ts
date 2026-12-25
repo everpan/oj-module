@@ -1,3 +1,4 @@
+import { stringifyCsv } from "#/_platform/_shared/csv";
 import { failWith } from "#/_platform/_shared/respond";
 import { BINDING_COLS, bindingExportRows } from "#/_platform/_shared/service/domain/bot";
 import { assertSuperAdmin } from "#/_platform/_shared/service/infra/access";
@@ -16,9 +17,7 @@ async function get(): Promise<void> {
 		return;
 	}
 	const s = json.stream({ contentType: "text/csv", fileName: "bot-binding.csv", disposition: "attachment" });
-	s.write(`${BINDING_COLS.join(",")}\n`);
-	for (const r of rows)
-		s.write(`${r.provider},${r.external_sub},${r.user_id}\n`);
+	s.write(stringifyCsv([[...BINDING_COLS], ...rows.map(r => [r.provider, r.external_sub, r.user_id])]));
 	s.end();
 }
 

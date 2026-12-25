@@ -16,7 +16,7 @@ import type { ExecFace } from "#/_platform/_lifecycle/steps/extract";
 import { fsFace } from "#/_platform/_lifecycle/atomic";
 import { manifestOfUpload } from "#/_platform/_lifecycle/manifest-of-upload";
 
-import { clampManifest, packageCanonicalOf, parseSidecarSig, parseUploadFile } from "./cdn/shared";
+import { clampManifest, execOf, packageCanonicalOf, parseSidecarSig, parseUploadFile, sha256Of, verifyEd25519Of as verifyOf } from "./cdn/shared";
 
 export interface BackfillEnv {
 	/** cdn/ 字节仓库目录（扫描源） */
@@ -55,21 +55,6 @@ interface RowContent {
 	sig_public_key: string | null
 	sig_registry_id: string | null
 	manifest: string
-}
-
-function sha256Of(env: BackfillEnv): (data: Uint8Array) => string {
-	const g = globalThis as { crypto?: { sha256Hex?: (data: Uint8Array) => string } };
-	return env.sha256Hex ?? ((data: Uint8Array) => g.crypto!.sha256Hex!(data));
-}
-
-function verifyOf(env: BackfillEnv): (publicKey: string, msg: string, sigBase64: string) => boolean {
-	const g = globalThis as { crypto?: { verifyEd25519?: (pk: string, msg: string, sig: string) => boolean } };
-	return env.verifyEd25519 ?? ((pk, msg, sig) => g.crypto!.verifyEd25519!(pk, msg, sig));
-}
-
-function execOf(env: BackfillEnv): ExecFace {
-	const g = globalThis as { exec?: { run: ExecFace["run"] } };
-	return env.exec ?? { run: (argv, opts) => g.exec!.run(argv, opts) };
 }
 
 async function readFileOrNull(f: FsFace, path: string): Promise<Uint8Array | null> {

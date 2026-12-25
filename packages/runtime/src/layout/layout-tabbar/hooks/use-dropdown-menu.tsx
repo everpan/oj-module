@@ -15,7 +15,6 @@ import { useLocation, useNavigate } from "react-router";
 import { removeTrailingSlash } from "#src/router/utils/remove-trailing-slash";
 import { useTabsStore } from "#src/store/tabs";
 
-const homePath = import.meta.env.VITE_BASE_HOME_PATH;
 /**
  * 标签页操作的键值对象
  * @readonly
@@ -42,7 +41,7 @@ export type TabActionKey = typeof TabActionKeys[keyof typeof TabActionKeys];
  * 自定义钩子，用于处理标签页的下拉菜单
  * @returns {[Function, Function]} 返回一个元组，包含菜单项生成函数和菜单点击处理函数
  */
-export function useDropdownMenu() {
+export function useDropdownMenu(homePath: string) {
 	const { t } = useTranslation();
 	const {
 		openTabs,
@@ -104,7 +103,7 @@ export function useDropdownMenu() {
 				disabled: tabKey === homePath,
 			},
 		];
-	}, [t, activeKey, openTabs]);
+	}, [t, activeKey, openTabs, homePath]);
 
 	/**
 	 * 定义菜单操作与对应的处理函数
@@ -132,7 +131,7 @@ export function useDropdownMenu() {
 		// 页面标题退化为活动 tab（网盘）。改用 window.location.pathname（浏览器真实地址，
 		// 不受 React 渲染时序/KeepAlive 影响）判定，确保关掉当前页必导航到活动页签。
 		[TabActionKeys.CLOSE]: async (nodeKey: string) => {
-			await removeTab(nodeKey);
+			await removeTab(nodeKey, homePath);
 			// window.location.pathname 是 URL 编码的（中文路径如「商机」→ %E5%95%86%E6%9C%BA），
 			// 而 tab key（useLocation/react-router 口径）是解码后的——比较前必须 decodeURIComponent 归一，
 			// 否则中文路径的预览页签关闭时判断失败、不导航（用户「CSV 预览」场景正是中文名）。
@@ -154,10 +153,10 @@ export function useDropdownMenu() {
 			}
 		},
 		[TabActionKeys.CLOSE_RIGHT]: closeRightTabs,
-		[TabActionKeys.CLOSE_LEFT]: closeLeftTabs,
-		[TabActionKeys.CLOSE_OTHERS]: closeOtherTabs,
-		[TabActionKeys.CLOSE_ALL]: closeAllTabs,
-	}), [refresh, setIsRefresh, runBeforeClose, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs, pathname, navigate]);
+		[TabActionKeys.CLOSE_LEFT]: (nodeKey: string) => closeLeftTabs(nodeKey, homePath),
+		[TabActionKeys.CLOSE_OTHERS]: (nodeKey: string) => closeOtherTabs(nodeKey, homePath),
+		[TabActionKeys.CLOSE_ALL]: () => closeAllTabs(homePath),
+	}), [refresh, setIsRefresh, runBeforeClose, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs, pathname, navigate, homePath]);
 
 	/**
 	 * 处理菜单点击事件

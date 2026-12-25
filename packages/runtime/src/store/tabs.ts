@@ -3,6 +3,7 @@ import type { TabPaneProps } from "antd";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { useGlobalStore } from "#src/store/global";
 import { usePreferencesStore } from "#src/store/preferences";
 import { getAppNamespace } from "#src/utils/get-app-namespace";
 
@@ -84,11 +85,11 @@ interface TabsAction {
 	setIsRefresh: (state: boolean) => void
 	addTab: (routePath: string, tabProps: Partial<TabStateType>) => void
 	insertBeforeTab: (routePath: string, tabProps: TabStateType) => void
-	removeTab: (routePath: string) => Promise<void>
+	removeTab: (routePath: string, homePath?: string) => Promise<void>
 	closeRightTabs: (routePath: string) => Promise<void>
-	closeLeftTabs: (routePath: string) => Promise<void>
-	closeOtherTabs: (routePath: string) => Promise<void>
-	closeAllTabs: () => Promise<void>
+	closeLeftTabs: (routePath: string, homePath?: string) => Promise<void>
+	closeOtherTabs: (routePath: string, homePath?: string) => Promise<void>
+	closeAllTabs: (homePath?: string) => Promise<void>
 	/**
 	 * @zh 只运行页签的 beforeClose 守卫（不关闭页签）：供「丢弃页签页面状态但不关页签」
 	 *     的动作复用（如 tabbar「刷新」会丢 KeepAlive 缓存节点）。返回 false = 被守卫否决。
@@ -243,8 +244,8 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				 * @zh 移除标签页
 				 * @en Remove a tab.
 				 */
-				removeTab: async (routePath: string) => {
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+				removeTab: async (routePath: string, targetHomePath?: string) => {
+					const homePath = targetHomePath ?? useGlobalStore.getState().homePath;
 
 					// 如果是首页，不允许关闭
 					if (!routePath?.length || routePath === homePath || closingKeys.has(routePath))
@@ -273,10 +274,10 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				 * @zh 关闭左侧标签页
 				 * @en Close tabs on the left.
 				 */
-				closeLeftTabs: async (routePath: string) => {
+				closeLeftTabs: async (routePath: string, targetHomePath?: string) => {
 					if (closingKeys.has(routePath))
 						return;
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+					const homePath = targetHomePath ?? useGlobalStore.getState().homePath;
 					const keys = [...get().openTabs.keys()];
 					const idx = keys.indexOf(routePath);
 					if (idx < 0)
@@ -289,10 +290,10 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				 * @zh 关闭其他标签页
 				 * @en Close other tabs.
 				 */
-				closeOtherTabs: async (routePath: string) => {
+				closeOtherTabs: async (routePath: string, targetHomePath?: string) => {
 					if (closingKeys.has(routePath))
 						return;
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+					const homePath = targetHomePath ?? useGlobalStore.getState().homePath;
 					await guardAndClose(
 						[...get().openTabs.keys()].filter(k => k !== homePath && k !== routePath),
 						() => routePath,
@@ -303,8 +304,8 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				 * @zh 关闭所有标签页
 				 * @en Close all tabs.
 				 */
-				closeAllTabs: async () => {
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+				closeAllTabs: async (targetHomePath?: string) => {
+					const homePath = targetHomePath ?? useGlobalStore.getState().homePath;
 					await guardAndClose([...get().openTabs.keys()].filter(k => k !== homePath), () => homePath);
 				},
 

@@ -75,7 +75,17 @@ async function recordDeny(uid: number, code: string): Promise<void> {
 	const rows = await db.table("sys_oplog").select(["id", "detail"]).where({ field: "user_id", op: "eq", value: uid }).where({ field: "action", op: "eq", value: "auth.deny" }).where({ field: "target", op: "eq", value: code }).where({ field: "create_time", op: "gt", value: now - DENY_WINDOW_MS }).orderBy([{ field: "id", dir: "desc" }]).limit(1).all();
 	const hit = rows[0] as { id: number, detail: string } | undefined;
 	if (hit) {
-		const count = (JSON.parse(hit.detail) as { count: number }).count + 1;
+		let base = 0;
+		try {
+			const parsed = JSON.parse(hit.detail) as unknown;
+			const n = Number((parsed as { count?: unknown } | null)?.count);
+			if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) && Number.isFinite(n) && n > 0)
+				base = n;
+		}
+		catch {
+			// 脏 JSON 按基数 0 重算，直接覆盖规范化（不让异常被外层 catch 吞掉丢更新）
+		}
+		const count = base + 1;
 		await db.table("sys_oplog").update({ detail: JSON.stringify({ code, count }) }).where({ field: "id", op: "eq", value: hit.id }).run();
 		return;
 	}

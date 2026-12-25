@@ -34,10 +34,10 @@ export function errMsg(e: unknown): string {
  * 的 message 逐字匹配（users.ts 等 service 的 fail 文案）。
  */
 export function explainError(e: unknown, t: (key: string) => string): string {
-	if (isForbidden(e))
-		return t("system:err.forbidden");
 	if (isMustChange(e))
 		return t("system:err.mustChange.title");
+	if (isForbidden(e))
+		return t("system:err.forbidden");
 	const msg = errMsg(e);
 	if (msg.includes("yourself"))
 		return t("system:err.selfAction");

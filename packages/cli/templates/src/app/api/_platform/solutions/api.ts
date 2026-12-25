@@ -25,6 +25,7 @@ import {
 import { getLastReport, persistReport, verifyReportsDirOf } from "../_lifecycle/verify-report";
 import { respond } from "../_shared/respond";
 import { assertSystemAdmin } from "../_shared/service/infra/access";
+import { allRows } from "../_shared/service/infra/query";
 import { journalHeadOf, readCanonicalOrigin, siteOrigin } from "../_shared/site-facade";
 
 /** 线格式行（与 packages/runtime/src/api/rbac/types.ts 的 SolutionRouteRow 对齐） */
@@ -89,11 +90,10 @@ async function trustItemOf(env: SolutionsEnv, name: string): Promise<VerifyItem 
 /** 深检主体：四项检查编排 + 可信性项 + i18n 依赖项，组装 VerifyReport{ok,checks,advise}（persist 归端点） */
 async function verifyBody(env: SolutionsEnv, name: string): Promise<VerifyReport> {
 	// 已装校验：sys_solution_route 有该 module 行（未装 → 404，端点门之一）
-	const routeRows = await db.table("sys_solution_route")
+	const routeRows = await allRows(() => db.table("sys_solution_route")
 		.select(["path", "module", "category", "order", "title_key", "required_permission", "enabled"])
 		.where({ field: "deprecated", op: "eq", value: 0 })
-		.where({ field: "module", op: "eq", value: name })
-		.all() as Array<Record<string, unknown>>;
+		.where({ field: "module", op: "eq", value: name })) as Array<Record<string, unknown>>;
 	if (routeRows.length === 0)
 		throw Object.assign(new Error(`方案「${name}」未安装或无路由注册`), { status: 404 });
 
@@ -106,7 +106,7 @@ async function verifyBody(env: SolutionsEnv, name: string): Promise<VerifyReport
 
 	// ② RBAC 完整性：声明权限点 ↔ sys_permission 实有
 	const declaredPerms = [...new Set(routes.map(r => r.required_permission).filter((p): p is string => p != null))];
-	const permRows = await db.table("sys_permission").select(["code"]).all() as Array<{ code: string }>;
+	const permRows = await allRows(() => db.table("sys_permission").select(["code"])) as Array<{ code: string }>;
 	const rbac = diffPermRows(declaredPerms, new Set(permRows.map(r => r.code)));
 
 	// ③ 设置完整性：manifest 声明设置 key ↔ sys_setting 实有（永不含值）
@@ -176,11 +176,10 @@ export function createSolutionsApi(env: SolutionsEnv) {
 					return;
 				}
 				await respond(async () => {
-					const rows = await db.table("sys_solution_route")
+					const rows = await allRows(() => db.table("sys_solution_route")
 						.select(["path", "module", "category", "order", "title_key", "required_permission", "enabled"])
 						.where({ field: "deprecated", op: "eq", value: 0 })
-						.orderBy([{ field: "module" }, { field: "order" }, { field: "path" }])
-						.all() as Array<Record<string, unknown>>;
+						.orderBy([{ field: "module" }, { field: "order" }, { field: "path" }])) as Array<Record<string, unknown>>;
 					return rows.map(rowOf);
 				});
 			},

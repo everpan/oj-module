@@ -8,6 +8,7 @@
 // MB 级产物上不可接受）。K/IV 常量表不在代码里摊开：模块加载时由素数平方根/立方根小数
 // 部分推导（FIPS 180-4 定义式，一次性 <1ms，逐字等于手抄表）。
 
+import { bytesToBase64 as base64Encode } from "../_shared/base64";
 /** 前 count 个素数（2 起）——K/IV 的种子，N=80 时最坏几百次试除，加载期一次性 */
 function primes(count: number): bigint[] {
 	const out: bigint[] = [];
@@ -172,13 +173,9 @@ export function sha384Bytes(data: Uint8Array): Uint8Array {
 	return out;
 }
 
-/** bytes → base64（btoa 双端可用：oj isolate 全局 atob/btoa，Node 18+ 同名全局） */
+/** bytes → base64（统一走纯查表实现，避免逐字节字符串拼接） */
 export function bytesToBase64(bytes: Uint8Array): string {
-	let bin = "";
-	for (const b of bytes) {
-		bin += String.fromCharCode(b);
-	}
-	return btoa(bin);
+	return base64Encode(bytes);
 }
 
 /**

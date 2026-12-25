@@ -18,8 +18,6 @@
 //
 // 指纹口径：sha256(公钥 **32 字节**)，与 `ojm keygen`、站点信任库、registry 的 reg_key.fingerprint
 // 同源。按 hex 文本算会让同一把钥匙在三处显示三个值。
-import { Buffer } from "node:buffer";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -30,7 +28,7 @@ import { UsageError } from "./exit-codes";
 import { isValidKeyId } from "./keygen";
 import { readPrivateKeyPem } from "./lifecycle/keygen";
 import { exportRawPublicKeyHex, fingerprintOfPublicKey, SIG_ALG, signCanonical, verifyCanonical } from "./lifecycle/sign";
-import { indexCanonical, revocationCanonical, signIndex } from "./publish";
+import { asRecord, indexCanonical, revocationCanonical, sha256Hex, signIndex } from "./publish";
 
 export type RegistryIndexKind = "catalog" | "shard";
 
@@ -125,19 +123,17 @@ interface PendingFile {
 	sha256: string
 }
 
+function loadKeyPair(keyId: string, keyPath: string | undefined, cwd: string): { pem: string, publicHex: string, fingerprint: string } {
+	const pem = readPrivateKeyPem(keyPath === undefined
+		? path.join(os.homedir(), ".ojm", "keys", keyId, "private.pem")
+		: path.resolve(cwd, keyPath));
+	const publicHex = exportRawPublicKeyHex(pem);
+	return { pem, publicHex, fingerprint: fingerprintOfPublicKey(publicHex) };
+}
+
 interface DeclaredKey {
 	keyId: string
 	fingerprint: string
-}
-
-function sha256Hex(text: string): string {
-	return createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
-}
-
-function asRecord(v: unknown, what: string): Record<string, unknown> {
-	if (v === null || typeof v !== "object" || Array.isArray(v))
-		throw new UsageError(`[ojm] ${what} 必须是对象`);
-	return v as Record<string, unknown>;
 }
 
 /** 读入并校验导出体。形状错 = 用法问题（2）；内容与声明不符 = 业务失败（1，带码）。 */
@@ -213,11 +209,7 @@ export function registrySignCommand(opts: RegistrySignOptions): RegistrySignResu
 	if (!isValidKeyId(keyId))
 		throw new UsageError(`[ojm] key_id 命名空间非法（C2-37：<publisher>.<id> 全小写）：「${keyId}」`);
 
-	const pem = readPrivateKeyPem(opts.key === undefined
-		? path.join(os.homedir(), ".ojm", "keys", keyId, "private.pem")
-		: path.resolve(cwd, opts.key));
-	const publicHex = exportRawPublicKeyHex(pem);
-	const fingerprint = fingerprintOfPublicKey(publicHex);
+	const { pem, publicHex, fingerprint } = loadKeyPair(keyId, opts.key, cwd);
 
 	const declared = keys.find(k => k.keyId === keyId) ?? null;
 	if (declared === null)
@@ -301,11 +293,7 @@ export function registryRevocationSignCommand(opts: RegistrySignOptions): Regist
 	if (!isValidKeyId(keyId))
 		throw new UsageError(`[ojm] key_id 命名空间非法（C2-37：<publisher>.<id> 全小写）：「${keyId}」`);
 
-	const pem = readPrivateKeyPem(opts.key === undefined
-		? path.join(os.homedir(), ".ojm", "keys", keyId, "private.pem")
-		: path.resolve(cwd, opts.key));
-	const publicHex = exportRawPublicKeyHex(pem);
-	const fingerprint = fingerprintOfPublicKey(publicHex);
+	const { pem, publicHex, fingerprint } = loadKeyPair(keyId, opts.key, cwd);
 
 	const canon = revocationCanonical(seq, text);
 	const value = signCanonical(pem, canon);

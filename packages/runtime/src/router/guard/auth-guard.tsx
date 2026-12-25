@@ -17,7 +17,8 @@ import { useAuthStore } from "#src/store/auth";
 import { usePreferencesStore } from "#src/store/preferences";
 
 import { useUserStore } from "#src/store/user";
-import { getRedirectPath } from "#src/utils/get-redirect-path";
+import { getExplicitRedirectPath } from "#src/utils/get-redirect-path";
+import { useHomePath } from "#src/utils/resolve-home-path";
 
 import { removeDuplicateRoutes } from "./utils";
 
@@ -46,6 +47,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 	const userRoles = useUserStore(state => state.roles);
 	const { setAccessStore, isAccessChecked, routeList } = useAccessStore();
 	const { enableBackendAccess, enableFrontendAceess } = usePreferencesStore(state => state);
+	const homePath = useHomePath();
 
 	/**
 	 * 模块路由是经清单信任校验后加载的受信 bundle（P5.5/O5），与宿主用户体系
@@ -293,9 +295,10 @@ export function AuthGuard({ children }: AuthGuardProps) {
 	if (pathname === loginPath) {
 		/**
 		 * @example login?redirect=/system/user
-		 * redirect 解析统一走 getRedirectPath 出口（P3）：非法/外部地址回落首页
+		 * 显式 redirect 解析走 getExplicitRedirectPath：非法/缺失时跳 / 由根路径分支在信息就绪后回落首页
 		 */
-		const redirectPath = getRedirectPath(search);
+		// 无显式 redirect 时跳 /，由下方 pathname === "/" 分支在 userInfo/权限路由就绪后解析首页（避免登录瞬间旧 roles 快照误回落）
+		const redirectPath = getExplicitRedirectPath(search) ?? "/";
 		if (redirectPath !== pathname) {
 			return (
 				<Navigate
@@ -306,7 +309,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 		}
 		return (
 			<Navigate
-				to={import.meta.env.VITE_BASE_HOME_PATH}
+				to={homePath}
 				replace
 			/>
 		);
@@ -342,7 +345,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 	if (pathname === "/") {
 		return (
 			<Navigate
-				to={import.meta.env.VITE_BASE_HOME_PATH}
+				to={homePath}
 				replace
 			/>
 		);

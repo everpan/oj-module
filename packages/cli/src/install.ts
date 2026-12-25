@@ -18,11 +18,10 @@ import { callApi, isFutureSchema, login, pollTask, resolveSite, TASK_SCHEMA_VERS
  * 所以「目录键 → 物理名」的换算必须只在 CLI 完成一次，绝不分层；服务端是最后一道闸。
  *
  * 形态：`@scope/name[@version]` / `scope/name[@version]` → slug=`scope-name`；裸 `slug[@version]`
- * 视为已是物理名，原样透传。字符集与下游 `naming.ts` 的 `SEGMENT_RE`/`SLUG_RE` 同口径
+ * 视为已是物理名，原样透传。字符集与下游 `naming.ts` 的 `SEGMENT_RE` 同口径
  * （小写字母开头 + 小写字母/数字/连字符，slug 上限 64），保证 CLI 推导的 slug 与发布侧落盘名逐字一致。
  */
 const SEGMENT_RE = /^[a-z][a-z0-9-]{0,63}$/;
-const SLUG_RE = /^[a-z][a-z0-9-]{0,63}$/;
 
 export function parseRegistryTarget(raw: string): { slug: string, version: string | null } {
 	let rest = String(raw ?? "").trim().replace(/^@/, "");
@@ -42,12 +41,12 @@ export function parseRegistryTarget(raw: string): { slug: string, version: strin
 		if (!SEGMENT_RE.test(scope) || !SEGMENT_RE.test(name))
 			throw new UsageError(`[ojm] 目录键「${raw}」不合法：scope 与 name 都须匹配 ${SEGMENT_RE.source}（REG-R5）`);
 		const slug = `${scope}-${name}`;
-		if (!SLUG_RE.test(slug))
-			throw new UsageError(`[ojm] 物理名「${slug}」不合法：须匹配 ${SLUG_RE.source}（slug 上限 64 字符）`);
+		if (!SEGMENT_RE.test(slug))
+			throw new UsageError(`[ojm] 物理名「${slug}」不合法：须匹配 ${SEGMENT_RE.source}（slug 上限 64 字符）`);
 		return { slug, version: version === "" ? null : version };
 	}
-	if (!SLUG_RE.test(rest))
-		throw new UsageError(`[ojm] 物理名「${rest}」不合法：须匹配 ${SLUG_RE.source}（裸 slug 须为小写字母开头的小写字母/数字/连字符）`);
+	if (!SEGMENT_RE.test(rest))
+		throw new UsageError(`[ojm] 物理名「${rest}」不合法：须匹配 ${SEGMENT_RE.source}（裸 slug 须为小写字母开头的小写字母/数字/连字符）`);
 	return { slug: rest, version: version === "" ? null : version };
 }
 

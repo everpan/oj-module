@@ -15,8 +15,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parse as yamlParse } from "yaml";
-
 import { resolveConfigPath } from "../layout";
+
+import { isObj } from "../manifest-contract";
 
 /** 本地模拟 CDN 的挂载前缀（模板 api/config.yaml 随 Jinfirst 发布） */
 export const CDN_MOUNT_PREFIX = "/cdn";
@@ -62,10 +63,6 @@ export function resolveCdnLayoutFromConfig(configText: string, configPath: strin
 		prefix,
 		baseUrl: `http://${host}:${port}${prefix}`,
 	};
-}
-
-function isObj(v: unknown): v is Record<string, unknown> {
-	return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
 function mountsOf(doc: Record<string, unknown>): unknown[] {

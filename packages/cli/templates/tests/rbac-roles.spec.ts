@@ -2,10 +2,10 @@
 // AC 锚点：AC1-16/17（建角色）、AC1-18（声明角色绑定可调整）、AC1-19（builtin 无编辑入口）、
 //          AC1-20（占用禁删）、AC1-28（写审计三动作）、AC1-30（摘绑定下一次请求即 403）。
 /* eslint-disable test/prefer-lowercase-title -- AC 编号是验收锚点，保留大写 */
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createRole, deleteRole, listPermissions, listRoles, updateBindings } from "../src/app/api/_platform/_shared/service/domain/roles";
-import { assertPermission } from "../src/app/api/_platform/_shared/service/infra/access";
+import { assertPermission, invalidateAllUsers } from "../src/app/api/_platform/_shared/service/infra/access";
 import { installDb } from "./fixture";
 
 let dbo: ReturnType<typeof installDb>;
@@ -34,7 +34,15 @@ beforeAll(() => {
 	g.http = { user: { id: 1 } }; // admin 操作者（审计 username 解析用）
 });
 
+beforeEach(() => {
+	// service 层自定义角色写门禁要求 superadmin：既有 CRUD 用例统一以超管操作者身份执行
+	dbo.prepare("INSERT OR IGNORE INTO sys_user_role (user_id, role_name) VALUES (?, ?)").run(1, "superadmin");
+	g.http = { user: { id: 1 } };
+	invalidateAllUsers();
+});
+
 afterEach(() => {
+	invalidateAllUsers();
 	dbo.exec("DELETE FROM sys_role_permission");
 	dbo.exec("DELETE FROM sys_role");
 	dbo.exec("DELETE FROM sys_user_role");

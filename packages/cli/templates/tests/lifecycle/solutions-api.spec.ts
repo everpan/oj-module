@@ -95,4 +95,12 @@ describe("GET /api/_platform/solutions/routes", () => {
 		await api.routes.get();
 		expect((last?.data as Array<{ path: string }>).map(r => r.path)).toEqual(["/a/m", "/a/p", "/a/z", "/b/z"]);
 	});
+
+	it("超过 100 条未废弃路由时全量下发不被默认分页截断", async () => {
+		for (let i = 0; i < 105; i++)
+			seedRoute({ path: `/s/p${String(i).padStart(3, "0")}`, module: "s", order: i });
+		await api.routes.get();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toHaveLength(105);
+	});
 });

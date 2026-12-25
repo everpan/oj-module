@@ -19,6 +19,8 @@
 // （2026-11-01 生产日志：create_auth 因上游 502 失败 → 重推 400「nonce 重复」）。
 //
 // 两条都回调 400：它不是「本站要鉴权」的问题，401 会把排查带偏。
+import { fail } from "#/_platform/_shared/respond";
+
 const REPLAY_WINDOW_SECS = 5 * 60;
 /** 计数键存活时间：只要盖住重放窗口即可，避免 kv 无界增长 */
 const NONCE_TTL_SECS = 2 * REPLAY_WINDOW_SECS;
@@ -31,10 +33,6 @@ export interface ReplayGate {
 	set: (key: string, ttlSecs: number) => Promise<unknown>
 	del: (key: string) => Promise<unknown>
 	now: () => number
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 /** 运行时形态：计数走 kv（Redis 时跨实例），时钟取本机秒级时间戳 */

@@ -27,14 +27,14 @@ export function WeComPluginConfigPanel() {
 	// 插件须挂在该租户的企业域名下；此处用当前站点 origin 占位，部署时替换为企微企业域名。
 	const pluginUrl = `${origin}/api/wecom-bot/mcp`;
 	const authValue = selected
-		? "Bearer <已选凭据，复制时替换为明文>"
-		: "Bearer <在此粘贴本租户签发的服务凭据>";
+		? t("system:bot.plugin.authBearerSelected")
+		: t("system:bot.plugin.authBearerPending");
 
 	const block
-		= `插件类型:      MCP
-传输协议:      Streamable HTTP
-插件 URL:      ${pluginUrl}
-授权方式:      Service token（Header）
+		= `${t("system:bot.plugin.cfgType")}:      MCP
+${t("system:bot.plugin.cfgTransport")}:      Streamable HTTP
+${t("system:bot.plugin.cfgUrl")}:      ${pluginUrl}
+${t("system:bot.plugin.cfgAuth")}:      Service token (Header)
 Authorization: ${authValue}
 Content-Type:  application/json
 Accept:        application/json, text/event-stream`;

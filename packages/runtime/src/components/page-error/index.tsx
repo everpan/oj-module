@@ -18,8 +18,7 @@ import { useNavigate } from "react-router";
 // 的既有写法一致（runtime 源码里其余三处 SVG 导入都是 `?url`/`?inline`）。
 import BugFixingUrl from "#src/assets/svg/undraw-bug-fixing.svg?url";
 import { usePreferencesStore } from "#src/store/preferences";
-
-const { VITE_BASE_HOME_PATH } = import.meta.env;
+import { getHomePath } from "#src/utils/resolve-home-path";
 
 export function PageError({ error, resetErrorBoundary }: FallbackProps) {
 	const navigate = useNavigate();
@@ -28,7 +27,7 @@ export function PageError({ error, resetErrorBoundary }: FallbackProps) {
 
 	const goHome = () => {
 		resetErrorBoundary();
-		navigate(VITE_BASE_HOME_PATH);
+		navigate(getHomePath());
 	};
 	const refresh = () => {
 		location.reload();

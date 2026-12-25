@@ -1,3 +1,5 @@
+import type { PageResult } from "../infra/query";
+import type { Department } from "./org";
 // 组织架构共享读面（方案 A3 / §5.2）：给**别的模块**消费的只读面。
 // 与管理端 /api/system/departments 分家——那边是管理语义（出 origin / sync_visible / deleted /
 // 负责人，要管理员），这边是消费语义（只给「看与算」需要的最小集）。
@@ -15,8 +17,7 @@
 //
 // ⚡ includeSub 在 self 档只对「我所在部门」生效：祖先部门（也在可见范围内）一展开就是整棵子树，
 // 等于绕过了自身路径的限制。宁可 400 也不静默截断——截断会给出「看似正确其实少人」的结果。
-import type { PageResult } from "../infra/query";
-import type { Department } from "./org";
+import { fail } from "../../respond";
 import { assertPermission, assertTenantSelf } from "../infra/access";
 import { allRows, pageArgs } from "../infra/query";
 import { rateLimit } from "../infra/rate";
@@ -70,8 +71,60 @@ export interface PickerResult {
 	users: MemberItem[]
 }
 
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
+/** 部门平铺项契约 schema 工厂（每次返回新对象，供各入口 .response 组合；键序与契约基线一致） */
+export function deptItemSchema() {
+	return {
+
+		type: "object",
+
+		required: ["id", "parentId", "name", "orderNo", "memberCount"],
+
+		properties: {
+
+			id: { type: "number" },
+
+			parentId: { type: ["number", "null"] },
+
+			name: { type: ["string", "null"] },
+
+			nameEn: { type: ["string", "null"] },
+
+			orderNo: { type: "number" },
+
+			memberCount: { type: "number" },
+
+		},
+
+	} as const;
+}
+
+/** 部门成员项契约 schema 工厂（每次返回新对象，供各入口 .response 组合） */
+export function memberItemSchema() {
+	return {
+
+		type: "object",
+
+		required: ["userId", "username", "deptId", "deptPath", "isMain"],
+
+		properties: {
+
+			userId: { type: "number" },
+
+			username: { type: "string" },
+
+			displayName: { type: ["string", "null"] },
+
+			deptId: { type: "number" },
+
+			// 根在前的部门名路径（部门名缺失时退 `#id`）
+
+			deptPath: { type: "array", items: { type: "string" } },
+
+			isMain: { type: "boolean" },
+
+		},
+
+	} as const;
 }
 
 export function parseScope(raw: unknown): OrgScope {

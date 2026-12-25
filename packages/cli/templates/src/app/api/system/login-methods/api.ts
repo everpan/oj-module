@@ -14,10 +14,11 @@ get.schema = {
 
 get.response = {
 	type: "object",
-	required: ["methods", "site_title"],
+	required: ["methods", "site_title", "home_path"],
 	properties: {
 		methods: { type: "array", items: { type: "string" } },
 		site_title: { type: "string" },
+		home_path: { type: "string" },
 	},
 };
 

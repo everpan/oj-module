@@ -197,6 +197,12 @@ export function startOj(
 			return "\n可能原因：后端端口被占用（通常是上次 ojm dev 未正常退出留下的 oj 孤儿进程）。请先结束占用进程再重试。";
 		return "";
 	};
+	function stderrTailHintBlock(stderrTail: string, resolvedLogsDir: string): string {
+		const hint = portInUseHint(stderrTail);
+		// A' 失败提示不吞：stderr 空时读 logs/ 最新 server-*.log 兜底（评审 E-1）
+		const tail = stderrTail.trim() || readLatestLogError(resolvedLogsDir);
+		return `${hint}\nstderr 尾部：\n${tail || "（无输出）"}`;
+	}
 	const ready = new Promise<void>((resolve, reject) => {
 		const intervalMs = poll.intervalMs ?? 500;
 		const timeoutMs = poll.timeoutMs ?? 10_000;
@@ -217,13 +223,7 @@ export function startOj(
 		}, intervalMs);
 		pollTimer.unref();
 		child.once("exit", (code) => {
-			const hint = portInUseHint(stderrTail);
-			// A' 失败提示不吞：stderr 空时读 logs/ 最新 server-*.log 兜底（评审 E-1）
-			const tail = stderrTail.trim() || readLatestLogError(resolvedLogsDir);
-			finish(new Error(
-				`[ojm] oj 进程异常退出（code ${code}）。${hint}\n`
-				+ `stderr 尾部：\n${tail || "（无输出）"}`,
-			));
+			finish(new Error(`[ojm] oj 进程异常退出（code ${code}）。${stderrTailHintBlock(stderrTail, resolvedLogsDir)}`));
 		});
 		// spawn 本身失败（如 ENOENT）只发 error 不发 exit，必须单独兜住
 		child.once("error", (err) => {
@@ -232,12 +232,7 @@ export function startOj(
 			finish(new Error(`[ojm] 无法启动 oj（${binPath}）：${err.message}${hint}`));
 		});
 		const timeout = setTimeout(() => {
-			const hint = portInUseHint(stderrTail);
-			const tail = stderrTail.trim() || readLatestLogError(resolvedLogsDir);
-			finish(new Error(
-				`[ojm] oj 健康检查超时（${Math.round(timeoutMs / 1000)}s）：${healthUrl} 一直不可达。${hint}\n`
-				+ `stderr 尾部：\n${tail || "（无输出）"}`,
-			));
+			finish(new Error(`[ojm] oj 健康检查超时（${Math.round(timeoutMs / 1000)}s）：${healthUrl} 一直不可达。${stderrTailHintBlock(stderrTail, resolvedLogsDir)}`));
 		}, timeoutMs);
 		timeout.unref();
 	});

@@ -1,4 +1,5 @@
 import type { Session, TokenBundle } from "./session";
+import { fail } from "#/_platform/_shared/respond";
 // LDAP 登录领域服务（D1/AC1-12/PRD §4.5）：wiki 九步流程移植 + 本仓 D14/B5 语境。
 // gateway（axis("ldap") 面）与 session（签发出口）均注入——axis 是 oj 运行时全局，Node 侧无此面。
 // 错误两态红线：上游网络/协议错 → 502；凭据拒（0 条/多条/bind false）→ 401；未启用/缺配 → 400。
@@ -18,10 +19,6 @@ export function runtimeLdapGateway(): LdapGateway {
 		search: (base, opts) => axisLdap.search(base, opts),
 		bind: (dn, password) => axisLdap.bind(dn, password),
 	};
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 async function setting(key: string): Promise<string> {

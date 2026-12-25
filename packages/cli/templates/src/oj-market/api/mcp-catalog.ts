@@ -7,6 +7,7 @@
 
 import type { FetchInitFace } from "#/_platform/_shared/site-facade";
 
+import { isObj } from "./cdn/shared";
 /** 工具目录条目（上游 tools/list 元素归一视图；静态统计由前端据本面推导，§4.1） */
 export interface McpToolView {
 	name: string
@@ -74,10 +75,6 @@ export interface McpCatalogDeps {
 	 * 保持原「未挂载」文案。
 	 */
 	diskMcpEnabled?: () => Promise<boolean | undefined>
-}
-
-function isObj(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** 工具入参固定三键（F1）：提到循环外复用，避免逐工具新建字面量数组 */

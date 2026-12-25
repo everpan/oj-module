@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test } from "@playwright/test";
 
 import { enterTemplateApp } from "../fixtures/enter-template-app";
@@ -44,11 +46,13 @@ test.describe("MCP 服务页（templates）", () => {
 		await search.fill("zzz_no_such_tool_zzz");
 		await expect(page.getByText(/没有匹配/)).toBeVisible();
 
-		// 清空 → 回到全量（检索摘要回到「共 119 个工具」，该文本在折叠区外、不依赖展开态）
-		// 数量锚点 = 模板 openapi.json 操作数（2026-12-10 全量线实锤：模板长 5 个操作后
-		// 旧锚点 114 过期致本用例红；openapi 变更时同步此处）
+		// 清空 → 回到全量（检索摘要文本在折叠区外、不依赖展开态）
+		// 数量锚点动态取模板 openapi.json 的 HTTP 操作数，避免 openapi 扩编后硬编码过期
+		const spec = JSON.parse(readFileSync(new URL("../../../packages/cli/templates/openapi.json", import.meta.url), "utf8")) as { paths: Record<string, Record<string, unknown>> };
+		const methods = new Set(["get", "post", "put", "patch", "delete", "head", "options"]);
+		const expectedTools = Object.values(spec.paths).reduce((sum, item) => sum + Object.keys(item).filter(k => methods.has(k)).length, 0);
 		await search.fill("");
-		await expect(page.getByText(/共 119 个工具/)).toBeVisible();
+		await expect(page.getByText(new RegExp(`共 ${expectedTools} 个工具`))).toBeVisible();
 	});
 
 	test("P1: 工具多时分页——分组表出分页条且可翻页", async ({ page }) => {

@@ -81,4 +81,13 @@ describe("roleLabel：角色语言名解析", () => {
 		expect(roleLabel({ name: "custom.crm", title: "CRM 专员", title_key: null, builtin: false }, t)).toBe("CRM 专员");
 		expect(roleLabel({ name: "custom.crm", title: null, title_key: null, builtin: false }, t)).toBe("custom.crm");
 	});
+
+	it.each([
+		["custom 空串 title", { name: "custom.crm", title: "", title_key: null, builtin: false }],
+		["custom 纯空白 title", { name: "custom.crm", title: "   ", title_key: null, builtin: false }],
+		["内置 locale 未命中空串 title", { name: "custom.crm", title: "", title_key: null, builtin: true }],
+		["title_key 未命中纯空白 title", { name: "custom.crm", title: "  ", title_key: "k:missing", builtin: false }],
+	])("given %s when roleLabel then 回退 name", (_label, row) => {
+		expect(roleLabel(row, makeT({}))).toBe("custom.crm");
+	});
 });

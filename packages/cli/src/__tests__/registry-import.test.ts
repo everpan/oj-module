@@ -334,3 +334,56 @@ describe("registry import：CLI 接线与信封", () => {
 		expect(typo.exitCode).toBe(2);
 	});
 });
+
+describe("registry import 的 YAML 挂载解析与账本损坏判定", () => {
+	it("config.yaml 中 prefix 带双引号、web 带引号与行尾注释及相对路径时识别 /cdn 并按 config 目录解析绝对目录", () => {
+		const key = generateKeyPair();
+		const dir = buildPackage({ key, revocationSeq: 5 });
+		const keys = writeKeys(key);
+		const site = fs.mkdtempSync(path.join(tmpRoot, "yaml-site-"));
+		fs.writeFileSync(path.join(site, "config.yaml"), [
+			"mounts:",
+			"  - prefix: /api",
+			"    api: src",
+			"  - prefix: \"/cdn\" # 市场静态挂载",
+			"    web: \"../cdn-data\" # 相对本配置文件目录",
+			"other:",
+			"  prefix: \"/not-cdn\"",
+			"",
+		].join("\n"));
+		const expectedTarget = path.resolve(path.dirname(path.join(site, "config.yaml")), "../cdn-data", "registry");
+
+		const result = registryImportCommand({ dir, site, keys, home: tmpHome, cwd, dryRun: true });
+		expect(result.ok).toBe(true);
+		expect(result.written.length).toBeGreaterThan(0);
+		for (const w of result.written)
+			expect(w.dest).toBe(path.join(expectedTarget, w.rel));
+	});
+
+	it.each([
+		["[]", "空数组"],
+		["null", "null"],
+		["\"oops\"", "字符串"],
+		["123", "数字"],
+		["{\"max_seq\":\"3\"}", "字符串 max_seq"],
+		["{\"max_seq\":1.5}", "小数 max_seq"],
+	])("账本内容为非法形态（%s：%s）时按损坏处理报 revocations_not_monotonic 而非 UsageError", (content) => {
+		const key = generateKeyPair();
+		const dir = buildPackage({ key, revocationSeq: 5 });
+		const site = buildSite(true);
+		const keys = writeKeys(key);
+		const ledgerDir = path.join(tmpHome, ".ojm", "registry", "origin-bad");
+		fs.mkdirSync(ledgerDir, { recursive: true });
+		fs.writeFileSync(path.join(ledgerDir, "revocation-seq.json"), content);
+
+		let caught: unknown;
+		try {
+			registryImportCommand({ dir, site, keys, registry: "origin-bad", home: tmpHome, cwd, dryRun: true });
+		}
+		catch (e) {
+			caught = e;
+		}
+		expect(caught).toBeInstanceOf(RegistryImportError);
+		expect((caught as InstanceType<typeof RegistryImportError>).code).toBe("revocations_not_monotonic");
+	});
+});

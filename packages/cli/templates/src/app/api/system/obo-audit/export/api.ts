@@ -1,4 +1,5 @@
 import type { AuditRow } from "#/_platform/_shared/service/domain/bot";
+import { stringifyCsv } from "#/_platform/_shared/csv";
 import { failWith } from "#/_platform/_shared/respond";
 import { auditExportRows } from "#/_platform/_shared/service/domain/bot";
 import { assertSuperAdmin } from "#/_platform/_shared/service/infra/access";
@@ -16,9 +17,10 @@ async function get(): Promise<void> {
 		return;
 	}
 	const s = json.stream({ contentType: "text/csv", fileName: "obo-audit.csv", disposition: "attachment" });
-	s.write("id,svc,provider,external_sub,user_id,ok,reason,ts\n");
-	for (const r of rows)
-		s.write(`${r.id},${r.svc},${r.provider},${r.external_sub},${r.user_id},${r.ok},"${r.reason.replace(/"/g, "\"\"")}",${r.ts}\n`);
+	s.write(stringifyCsv([
+		["id", "svc", "provider", "external_sub", "user_id", "ok", "reason", "ts"],
+		...rows.map(r => [String(r.id), r.svc, r.provider, r.external_sub, r.user_id, String(r.ok), r.reason, String(r.ts)]),
+	]));
 	s.end();
 }
 

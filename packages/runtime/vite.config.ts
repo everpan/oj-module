@@ -7,7 +7,9 @@ import { FileSystemIconLoader } from "unplugin-icons/loaders";
 import Icons from "unplugin-icons/vite";
 import { defineConfig, loadEnv } from "vite";
 
-import { license, name, version } from "./package.json";
+import pkg from "./package.json" with { type: "json" };
+
+const { license, name, version } = pkg;
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 

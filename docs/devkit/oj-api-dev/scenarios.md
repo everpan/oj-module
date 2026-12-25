@@ -2734,6 +2734,14 @@ curl -s -X POST http://localhost:9778/v1/platform/ojm-installer/install/ \
 > 本轮 oj-bin 只交付 CLI 能力、未改下游，端到端闭环留待 `oj-module` 单独交付。运维 / CI
 > 想立即做到「装完即就绪」，直接跑 `oj migrate --with-seed` 即可——照抄见 **场景 73**。
 
+> **supervisor 形态的换代兑现（v0.2.8）**：本场景步骤 8 的 `server.reloadConfig` 在
+> `oj serve` 默认的 supervisor/worker 形态下走 **N+1 滚动换代**——新 worker 继承监听
+> socket 起来 → Ready → 排空旧 worker，零停机；响应 `applied` 含 `±name@ver`（升级成对
+> `-旧@v`+`+新@v`）即模块生效凭证，**无需手动重启**。安装器纪律不变：**全部文件落盘、
+> 迁移成功后才触发热更**——锁解析失败 = 预检 400（不换代）；模块树不完整 = 500 整代
+> 回滚（旧代码续服务）。非 force reload 也因锁 diff 判 changed；`unchanged` 仍是幂等
+> 成功（config 与锁双双未变时），收到它正常收尾即可。
+
 ---
 
 
@@ -5963,24 +5971,30 @@ chrome:
 
 ```ts
 export async function get() {
-  // 四原语均 Promise；隐式作用于当前活跃实例（无实例懒启动，崩溃自动退避重拉）
+  // 六原语均 Promise；隐式作用于当前活跃实例（无实例懒启动，崩溃自动退避重拉）
   await chrome.navigate("https://example.com/report?date=today");
   // 脚本开关是会话级、跨导航保持的——渲染型页面显式恢复执行（false = 允许页面脚本）
   await chrome.setScriptExecutionDisabled(false);
+  // v0.2.7：视口覆盖（width/height 必填 CSS 像素，deviceScaleFactor 2 = 2x 高清截图）
+  await chrome.setViewport({ width: 794, height: 1123, deviceScaleFactor: 2, mobile: false });
   const total = await chrome.evaluate("document.querySelectorAll('tr').length");
   // 页面脚本异常会 reject（信封 {error:true,kind:"chrome",message}），按需 try/catch
   // A4 用英寸尺寸——format 不是 CDP 参数，透传下被 Chrome 静默忽略（落默认 Letter）
   const pdf = await chrome.printToPDF({ paperWidth: 8.27, paperHeight: 11.69, printBackground: true });
-  // printToPDF resolve 的是 Uint8Array——直接 blob.put，无需 base64/转码
+  // printToPDF / screenshot resolve 的都是 Uint8Array——直接 blob.put，无需 base64/转码
   await blob.put("reports/today.pdf", pdf, "application/pdf");
+  // v0.2.7：视口截图；captureBeyondViewport + clip 可截整页/视口外元素（>256MiB 拒）
+  const png = await chrome.screenshot({ format: "png", captureBeyondViewport: true });
+  await blob.put("reports/today.png", png, "image/png");
   // 抓取只关心 DOM 时可 setScriptExecutionDisabled(true) 再导航（页面脚本失效，
   // evaluate 仍可用）；用完恢复 false，同一实例后续导航不再受影响
-  return { total, bytes: pdf.length, url: await blob.url("reports/today.pdf") };
+  return { total, bytes: pdf.length, pngBytes: png.length,
+    url: await blob.url("reports/today.pdf"), pngUrl: await blob.url("reports/today.png") };
 }
 ```
 
 **陷阱**：chrome.* 无内置排队——并发调用隐式作用于同一活跃实例的同一 tab，
-navigate/evaluate/printToPDF 交错会串页产出**错误结果**（不是排队而是坏产出），
+navigate/evaluate/printToPDF/screenshot/setViewport 交错会串页产出**错误结果**（不是排队而是坏产出），
 **消费方必须单飞**（常驻 Worker 单发派发，pdfium 单飞模式即此；多实例经 Rust API）；
 `chrome:` 段以进程内首次装配为准（改段须重启）；reject 的 message 形态表见
 api-manual §6「chrome」。
@@ -6281,13 +6295,22 @@ curl -X PUT -H "Authorization: Bearer $SA" -d @masked.json http://127.0.0.1:9778
 curl -X DELETE -H "Authorization: Bearer $SA" 'http://127.0.0.1:9778/v1/api/_system/config?section=db&confirm=reset-db'
 curl -X POST -H "Authorization: Bearer $SA" 'http://127.0.0.1:9778/v1/api/_system/config?rollback=1'
 
-# 7) 备份导出
+# 7) 服务端审计流水（v0.2.3，superadmin）：上面每步写动作都留痕——actor 取 JWT sub，
+#    action ∈ put/delete/stage/revert/rollback/reload/import，patch 落库已脱敏，
+#    sha256 与 GET 同口径可直接对账；CLI（oj config init 导入）同样落 import 行
+curl -H "Authorization: Bearer $SA" \
+  'http://127.0.0.1:9778/v1/api/_system/config/audit?limit=50'
+
+# 8) 备份导出
 ./bin/oj config export --dsn "mysql://user:pw@host:3306/oj" --include-pending -o backup.json
 ```
 
-**验收点**：PUT 回包 `restart_pending` 含 `platform`/`fs` 时这两段**不**随换代生效
-（supervisor 重启才生效）；换代期间连续请求零失败、进程数 ≤ `worker_processes+1`；
-`GET` 对密钥类字段恒 `******`。
+**验收点**：PUT 回包 `restart_pending` 含 `fs` 时该段**不**随换代生效（supervisor 重启才
+生效）；`platform` 为表管理段，superadmin PUT 修改随滚动换代生效（坏段由装配期形状校验
+回滚兜底）；换代期间连续请求零失败、进程数 ≤ `worker_processes+1`；
+`GET` 对密钥类字段恒 `******`；普通用户 `GET` 无 `workers`/`leader_status` 键
+（v0.2.3 元数据读门禁，仅 superadmin 可见）；写后 `audit` 流水立即可查到对应
+`action` 行、`generation` 与 GET 回包一致。
 
 **写门禁的角色契约（v0.2.2 显性化，踩坑必读）**：写端点判 superadmin 读的是
 **JWT payload 顶层的 `roles` 数组**。签发必须经 `jwt.sign` 的 `roles` 一等参数携带：
@@ -6309,3 +6332,29 @@ const token = jwt.sign({ sub: user.id, roles: user.roles, ttl_secs: 7200 });
 看到这条文案 = token 签发侧没带 roles（而不是账号权限问题）；读端点（GET doc/workers）
 不受影响。角色撤销即时性 = access TTL；更细的动态判权在业务 handler 内自行查库。
 
+
+## 场景 96：release 启动只重放活跃版本 seed——升级/重装权限不回弹（v0.2.9）
+
+问题：`dist/api` 保留多个历史版本目录时，旧版 `seed.sql` 会在每次冷启动/升级后被重放，
+把已清理的旧角色权限重新写回（且旧目录名字典序可能排在活跃版本之后）。
+
+```sh
+# 1) 看活跃锁与目录
+cat dist/api/manifests.yaml           # 例如 wiz-pm: 0.6.283
+ls -1d dist/api/wiz-pm-*              # 可能还含 wiz-pm-0.6.55 等历史目录
+
+# 2) 停服 → 备份 dist/api、manifests.yaml 与数据库 → oj build 刷新锁 → 移出非锁历史目录
+mkdir -p ../wiz-pm-rollback
+mv dist/api/wiz-pm-0.6.55 ../wiz-pm-rollback/   # 保留供回滚，不得留在 API 根
+
+# 3) 重启后核对落盘日志：每条 seed ok 的 version 都等于 manifests.yaml 锁版本
+grep 'seed ok' logs/*.log             # seed ok module=wiz-pm version=0.6.283 file=wiz-pm-0.6.283/seed.sql ...
+```
+
+要点（v0.2.9 起）：
+- release 启动与 `oj migrate --with-seed` 都只按 `manifests.yaml` 活跃版本锁重放 seed，
+  历史版本目录残留不会再触发旧 seed；dev(TS) 树无锁：`--module-root` 有索引覆盖时按索引模块根，否则按首层模块目录扫描。
+- 空锁 `{}` / 坏锁 / 锁指向缺失或软链的版本目录 → fail-closed（退出码 1，错误文案形如
+  ``release mode: <dir>/manifests.yaml missing or empty — run oj build first``），不回退扫
+  历史；热更复用空锁放行；dev 树无 `manifests.yaml`：有 `ModuleIndex` 覆盖按索引模块根，否则按首层模块目录扫描（日志 `version=""`）。
+- 活跃版本目录不得是软链；回滚时还原旧锁与旧 oj 二进制，数据库权限需靠 DB 备份恢复。

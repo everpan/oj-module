@@ -7,6 +7,7 @@
 // 仍走 DB 每请求查询（access.ts），故撤销时效上限 = access TTL（模板默认 2h）。
 // B3：refresh = 不透明随机串 + DB 存 SHA-256 哈希（sys_refresh_token，迁移 0008）；
 //     轮换作旧 + 滑动窗口（绝对 TTL 封顶 min(旧 exp, now+30d)）；reuse 检测全族吊销 + 审计。
+import { fail } from "#/_platform/_shared/respond";
 import { invalidateUser } from "#/_platform/_shared/service/infra/access";
 import { recordOp } from "#/_platform/_shared/service/infra/audit";
 
@@ -54,10 +55,6 @@ export interface TokenBundle {
 	/** AC1-27：must_change 悬挂期签发的限权标记（改密成功才换发正式 token） */
 	restricted: boolean
 	user: SessionUser
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 export function createSession(deps: SessionDeps = runtimeDeps()) {

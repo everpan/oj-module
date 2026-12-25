@@ -242,8 +242,11 @@ fs.writeFileSync(path.join(bin,${JSON.stringify(ojBin)}),"#!/bin/sh\\necho oj\\n
 	describe("最低 oj 版本门禁（MIN_OJ_VERSION）", () => {
 		it(`isSupportedOjVersion：${MIN_OJ_VERSION} 及以上通过，以下拒绝（数值比较非字符串）`, () => {
 			expect(isSupportedOjVersion(MIN_OJ_VERSION)).toBe(true);
-			expect(isSupportedOjVersion("v0.2.2")).toBe(true);
-			// 0.2.1 低于 0.2.2 底线：其 POST 触发未收紧进 superadmin 门禁（普通用户可触发 superadmin 暂存包）
+			expect(isSupportedOjVersion("v0.2.10")).toBe(true);
+			// 0.2.9 在 --module-root dev 冷启动丢 ModuleIndex 漏灌 seed（新库 users 空、登录 401），一律拒绝
+			expect(isSupportedOjVersion("0.2.9")).toBe(false);
+			expect(isSupportedOjVersion("v0.2.8")).toBe(false);
+			expect(isSupportedOjVersion("0.2.2")).toBe(false);
 			expect(isSupportedOjVersion("v0.2.1")).toBe(false);
 			expect(isSupportedOjVersion("0.2.0")).toBe(false);
 			expect(isSupportedOjVersion("0.1.158")).toBe(false);
@@ -303,12 +306,12 @@ fs.writeFileSync(path.join(bin,${JSON.stringify(ojBin)}),"#!/bin/sh\\necho oj\\n
 			expect(isSupportedOjVersion("0.1.129")).toBe(false);
 		});
 
-		it("0.1.134 是死版本（MCP 保留前缀致 oj-market 整站拒启）→ 门禁必须拒绝；当前发布底线 0.2.2", () => {
+		it("0.1.134 是死版本（MCP 保留前缀致 oj-market 整站拒启）→ 门禁必须拒绝；当前发布底线 0.2.10", () => {
 			// oj v0.1.134 把「MCP tool 净化名以 oj_ 开头」判为撞元工具并启动 fail-fast，
 			// 模板内建 oj-market 的 24 个 oj_market_* 工具全部撞线；该版本无逃生口
 			// （server.mcp.modules 白名单与 expose 三态均不豁免，只能关 mcp.enabled）。
 			// 0.1.135 按 migration/oj-requirement-mcp-reserved-prefix.md §5 落地 A+B 解除，
-			// 但当前 MIN_OJ_VERSION 已随 0.2.2 发布抬到最新发布版，0.1.x 一律低于底线。
+			// 但当前 MIN_OJ_VERSION 已随 0.2.10 抬到修复版，0.1.x 一律低于底线。
 			// 若有人把门禁降回 0.1.134，下游 ojm init 会装出一个起不来的工程。
 			expect(isSupportedOjVersion("0.1.134")).toBe(false);
 			expect(isSupportedOjVersion("0.1.135")).toBe(false);

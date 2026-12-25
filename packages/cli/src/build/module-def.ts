@@ -118,6 +118,9 @@ export const useAccessStore = _fn;
 export const useAuthStore = _fn;
 // 站点标题（宿主启动 / 站点设置页注入 DB framework.site_title）
 export const useGlobalStore = _fn;
+// 站点首页路由（DB framework.home_path → globalStore.homePath，可达性解析）
+export const getHomePath = _fn;
+export const useHomePath = _fn;
 // 方案路由归并 store（token 就绪自动重拉，R21）
 export const useSolutionRoutes = _fn;
 export const useUserStore = _fn;
@@ -162,6 +165,7 @@ export const mapTree = _fn;
 export const getAllExpandedKeys = _fn;
 export const getAppInfo = _fn;
 export const getRedirectPath = _fn;
+export const getExplicitRedirectPath = _fn;
 // UC-1/UC-2（202612091640）：登录错误文案 + 菜单覆盖表拉取
 export const loginErrorText = _fn;
 export const fetchMenuOverrides = _fn;
@@ -257,7 +261,7 @@ const dynamicImportStubPlugin: EsbuildPlugin = {
  * 解析不到的形状（多行、注释包裹等）只会让该名字未被种子，运行时落到 get
  * 陷阱兜底；扫到未使用的名字也无害。
  */
-function collectBareImportedNames(...roots: string[]): Map<string, string[]> {
+export function collectBareImportedNames(...roots: string[]): Map<string, string[]> {
 	const found = new Map<string, Set<string>>();
 	const record = (spec: string, clause: string) => {
 		if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("#"))
@@ -382,14 +386,19 @@ function makeBareImportStubPlugin(namesBySpec: Map<string, string[]>): EsbuildPl
  *
  * P3.4 起同时供主仓库 `scripts/build-modules.ts` 复用（经 exports `./build`）。
  */
-export async function readModuleDefinition(entryFile: string, projectRoot: string) {
+export async function readModuleDefinition(entryFile: string, projectRoot: string, precomputedBareNames?: Map<string, string[]>) {
 	// 必须落在工程目录内（而非 os.tmpdir），否则 bundle 外部化的共享依赖
 	// （react / antd …）在 import() 时无法从 /tmp 解析到 node_modules。
 	const outDir = fs.mkdtempSync(path.join(projectRoot, ".ojm-tmp-"));
 	try {
 		// entry 可能登记在 modulesSrc 之外（playground 登记仓库级模块），
 		// entry 所在目录同样入扫，保证其相对导入图的具名导入都被种子
-		const bareNames = collectBareImportedNames(resolveLayout(projectRoot).modulesSrc, path.dirname(entryFile));
+		const modulesSrc = resolveLayout(projectRoot).modulesSrc;
+		const entryDir = path.dirname(entryFile);
+		const rel = path.relative(modulesSrc, entryDir);
+		const bareNames = precomputedBareNames !== undefined && !rel.startsWith("..") && !path.isAbsolute(rel)
+			? precomputedBareNames
+			: collectBareImportedNames(modulesSrc, entryDir);
 		await esbuild({
 			entryPoints: [entryFile],
 			// 固定输出名 entry.js：esbuild 默认取 entry 文件 basename，

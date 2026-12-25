@@ -25,7 +25,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { ImportType, initSync, parse as lexModule } from "es-module-lexer";
+import { ImportType } from "es-module-lexer";
+import { lexEsm as lex } from "./esm-lexer";
 
 /** 一个 ESM 文件的导出面 */
 export interface EsmExports {
@@ -75,16 +76,6 @@ function importedNamesFromClause(clause: string): string[] {
 		.filter(Boolean)
 		.map(part => part.split(/\s+as\s+/)[0]!.trim())
 		.filter(name => name !== "default");
-}
-
-/** wasm 实例化只需一次；按需初始化，避免「只是 import 一下」的消费方付启动开销 */
-let lexReady = false;
-function lex(source: string): ReturnType<typeof lexModule> {
-	if (!lexReady) {
-		initSync();
-		lexReady = true;
-	}
-	return lexModule(source);
 }
 
 /** 语句文本；`ss`/`se` 是 lexer 给出的整条语句区间（含分号） */

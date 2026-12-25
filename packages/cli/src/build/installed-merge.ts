@@ -13,6 +13,7 @@
 
 import type { OverlayEntry } from "./materialize";
 import type { BuiltModule } from "./module-build";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -116,28 +117,40 @@ function readFaceSidecar(faceDir: string, name: string, version: string): Record
 /**
  * 确保 face 旁车在场：缺失/损坏（两类正当形态——release 从版本目录重物化的 face
  * （旁车只落站点 face 目录，不进包/版本目录）+ 旁车特性引入前的旧安装）→ entry.js
- * 在盘则重建最小条目（entry 路径按布局推导、css 顶层扫描；integrity 不可知缺省省略，
- * 宿主无 SRI 加载）并落回 face 目录，告警有痕。在场且合法 → 原样返回。entry.js 也缺 → null。
+ * 在盘则重建最小条目（entry 路径按布局推导、css 顶层扫描；integrity 按 entry.js 字节
+ * 本地重算 sha384，与 installer R10 口径一致）并落回 face 目录，告警有痕。在场且合法 → 原样返回。entry.js 也缺 → null。
  */
 function ensureFaceSidecar(faceDir: string, name: string, version: string): Record<string, unknown> | null {
-	// 在场且合法 → 原样返回（二次重物化旁车随版本目录同行，不重建不告警）
-	const existing = parseFaceSidecar(faceDir, name);
-	if (existing !== null)
-		return existing;
+	// 在场且含 integrity → 原样返回；历史最小旁车缺 integrity → 补算回填自愈
 	const entryFile = path.join(faceDir, "entry.js");
+	const existing = parseFaceSidecar(faceDir, name);
+	if (existing !== null && typeof existing.integrity === "string" && existing.integrity !== "")
+		return existing;
 	if (!fs.existsSync(entryFile))
 		return null;
+	const integrity = `sha384-${createHash("sha384").update(fs.readFileSync(entryFile)).digest("base64")}`;
+	if (existing !== null) {
+		const healed = { ...existing, integrity };
+		try {
+			fs.writeFileSync(path.join(faceDir, ".ojm-module.json"), `${JSON.stringify(healed, null, 2)}\n`);
+		}
+		catch {
+			// 写不进不阻断合并
+		}
+		return healed;
+	}
 	const css = fs.readdirSync(faceDir)
 		.filter(f => f.endsWith(".css"))
 		.sort()
 		.map(f => `/modules/${name}/${version}/${f}`); // 根绝对路径：浏览器裸 import 契约
-	console.warn(`[ojm] ⚠️ 已装方案「${name}@${version}」缺条目旁车 .ojm-module.json，重建最小条目并入（extras/integrity 失，重装可恢复完整形状）`);
+	console.warn(`[ojm] ⚠️ 已装方案「${name}@${version}」缺条目旁车 .ojm-module.json，重建最小条目并入（extras 失、integrity 按 entry.js 重算）`);
 	const minimal: Record<string, unknown> = {
 		name,
 		entry: `/modules/${name}/${version}/entry.js`,
 		enabled: true,
 		version,
 		chunks: [],
+		integrity,
 		...(css.length > 0 ? { css } : {}),
 	};
 	// 重建结果落回旁车：dist/web 是擦除重建产物，不写则每次 release build 重复告警

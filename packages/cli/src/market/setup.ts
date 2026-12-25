@@ -15,7 +15,7 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
 
-import { DEFAULT_TENANT, resolveSite, tenantHeaders } from "../site";
+import { DEFAULT_TENANT, resolveSite, tenantHeaders, unwrapEnvelope } from "../site";
 import { resolveCdnLayout } from "./cdn-layout";
 
 export const MARKET_CDN_URL_SETTING = "framework.market_cdn_url";
@@ -47,11 +47,11 @@ export async function setupMarketUrl(opts: SetupOptions = {}): Promise<SetupResu
 	const site = resolveSite({ siteUrl: opts.siteUrl, user: opts.user, pass: opts.pass });
 	const fetchFn = opts.fetchFn ?? fetch;
 
-	const token = await obtainToken(fetchFn, site.base, site.user, site.pass, opts.newPass, projectRoot);
+	const token = await obtainToken(fetchFn, site.base, site.user, site.pass, opts.newPass);
 
 	await putSetting(fetchFn, site.base, token.value, MARKET_CDN_URL_SETTING, layout.baseUrl);
 	console.log(`[ojm] 市场地址已设置：${layout.baseUrl}`);
-	console.log(`[ojm] 市场页刷新后即可看到 ${pathOf(layout.dir)} 里的方案卡片`);
+	console.log(`[ojm] 市场页刷新后即可看到 ${layout.dir} 里的方案卡片`);
 	return {
 		siteUrl: site.base,
 		cdnBaseUrl: layout.baseUrl,
@@ -69,7 +69,7 @@ export function loginPasswordAfterSetup(result: SetupResult, newPass: string, or
 }
 
 /** 登录并在必要时走改密闭环，返回可用 token */
-async function obtainToken(fetchFn: typeof fetch, base: string, user: string, pass: string, newPass: string | undefined, projectRoot: string): Promise<{ value: string, changedPassword: boolean, generatedPassword?: string }> {
+async function obtainToken(fetchFn: typeof fetch, base: string, user: string, pass: string, newPass: string | undefined): Promise<{ value: string, changedPassword: boolean, generatedPassword?: string }> {
 	let login: { access_token?: string, restricted?: boolean };
 	try {
 		login = await postJson(fetchFn, `${base}/api/auth/login`, { username: user, password: pass, tenant: DEFAULT_TENANT });
@@ -99,7 +99,6 @@ async function obtainToken(fetchFn: typeof fetch, base: string, user: string, pa
 	console.log(`[ojm] 账号处于首次改密期，已改密并换取全权 token（新口令：${newPass === undefined ? next : "<由 --new-pass 指定>"}）`);
 	if (newPass === undefined)
 		console.log("[ojm] 该口令仅此一次显示，不入日志不入盘——请自行留存");
-	void projectRoot;
 	return { value: full, changedPassword: true, generatedPassword: newPass === undefined ? next : undefined };
 }
 
@@ -124,7 +123,7 @@ async function postJson(fetchFn: typeof fetch, url: string, body: unknown): Prom
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify(body),
 	});
-	return (await unwrap(res)) as Record<string, unknown>;
+	return (await unwrapEnvelope(res)) as Record<string, unknown>;
 }
 
 async function putJson(fetchFn: typeof fetch, url: string, token: string, body: unknown): Promise<Record<string, unknown>> {
@@ -133,26 +132,5 @@ async function putJson(fetchFn: typeof fetch, url: string, token: string, body: 
 		headers: { "content-type": "application/json", "authorization": `Bearer ${token}`, ...tenantHeaders() },
 		body: JSON.stringify(body),
 	});
-	return (await unwrap(res)) as Record<string, unknown>;
-}
-
-/** oj 信封解包（{code,msg,data}，code=0 为成） */
-async function unwrap(res: Response): Promise<unknown> {
-	const text = await res.text();
-	let env: { code?: number, msg?: string, data?: unknown } | null = null;
-	try {
-		env = JSON.parse(text) as { code?: number, msg?: string, data?: unknown };
-	}
-	catch {
-		throw new Error(`[ojm] 站点响应不可解析（HTTP ${res.status}）：${text.slice(0, 200)}`);
-	}
-	if (env === null || typeof env.code !== "number")
-		throw new Error(`[ojm] 站点响应缺 code 字段：${text.slice(0, 200)}`);
-	if (env.code !== 0)
-		throw new Error(`code=${env.code}：${env.msg ?? "未知错误"}`);
-	return env.data;
-}
-
-function pathOf(dir: string): string {
-	return dir;
+	return (await unwrapEnvelope(res)) as Record<string, unknown>;
 }

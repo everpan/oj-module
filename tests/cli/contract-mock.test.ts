@@ -44,13 +44,18 @@ describe("exampleFromJsonSchema（确定性示例值）", () => {
 		const value = exampleFromJsonSchema({
 			type: "object",
 			properties: {
-				small: { type: "number", maximum: 5 },
+				small: { type: "number", maximum: 0 },
+				intSmall: { type: "integer", maximum: 0 },
+				negativeRange: { type: "integer", minimum: -10, maximum: -5 },
 				ranged: { type: "number", minimum: 10, maximum: 20 },
 				long: { type: "string", minLength: 10 },
 			},
-			required: ["small", "ranged", "long"],
+			required: ["small", "intSmall", "negativeRange", "ranged", "long"],
 		}) as Record<string, number | string>;
-		expect(value.small).toBeLessThanOrEqual(5);
+		expect(value.small).toBeLessThanOrEqual(0);
+		expect(value.intSmall).toBeLessThanOrEqual(0);
+		expect(value.negativeRange as number).toBeGreaterThanOrEqual(-10);
+		expect(value.negativeRange as number).toBeLessThanOrEqual(-5);
 		expect(value.ranged).toBeGreaterThanOrEqual(10);
 		expect(value.ranged).toBeLessThanOrEqual(20);
 		expect((value.long as string).length).toBeGreaterThanOrEqual(10);

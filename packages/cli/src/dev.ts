@@ -286,8 +286,7 @@ export async function devServer(projectRoot: string, opts: DevOptions = {}): Pro
 		const convergeToken = resolveConvergeToken(projectRoot, dsn);
 		const effectiveConfigPath = mergeConfigForDev(projectRoot, configPath, { extraVars: { ojm_converge_token: convergeToken } });
 		await ensureDevCert(effectiveConfigPath);
-		const fallbackStarter = (cfg: string, b: string, apiSrc: string | string[], poll?: StartOjPoll, extraArgs?: string[], logsDir?: string, serveOverride?: string) => startOj(cfg, b, apiSrc, poll, extraArgs, logsDir, serveOverride);
-		const starter: NonNullable<DevOptions["ojStarter"]> = opts.ojStarter ?? fallbackStarter;
+		const starter: NonNullable<DevOptions["ojStarter"]> = opts.ojStarter ?? startOj;
 		// 配置表（DSN）模式（设计稿 20261216-0038）：tmp yaml 派生链照常（端口预检/健康
 		// 检查/初始 doc 来源都读它），只把 oj serve 的 -c 实参换成 DSN。首启导入每次跑
 		// （oj config init 幂等），失败仅告警不阻断。

@@ -275,8 +275,15 @@ version: "0.1.0"
   `OR IGNORE` / `OR REPLACE` / `ON CONFLICT`；mysql 件：`INSERT IGNORE` /
   `ON DUPLICATE KEY`；pg 件：`ON CONFLICT`），S006 按文件所属方言判定，
   不会把 mysql 写法拿到 pg 件上误判。
-- 成功日志打印实际执行的文件与方言：
-  `seed ok module=… file=… dialect=mysql stmts=N`。
+- 成功日志打印实际执行的模块、锁版本、相对路径与方言：
+  `seed ok module=… version=… file=… dialect=mysql stmts=N`。
+- **release 模式（v0.2.9 起）只重放 `manifests.yaml` 锁定的活跃版本目录**：历史版本目录
+  残留不再触发旧 seed（避免升级/重启后旧角色权限回弹）；`oj migrate --with-seed` 同口径。
+  空锁 `{}` / 坏锁 / 锁指向缺失或软链的版本目录 → **fail-closed**（退出码 1，错误文案形如
+  ``release mode: <dir>/manifests.yaml missing or empty — run oj build first``），绝不回退
+  扫描历史版本；活跃版本目录不得是软链。热更复用（空锁 = 卸载全部）不重放 seed。
+  dev(TS) 树无锁（`manifests.yaml` 整个文件不存在即判 dev，`--module-root` 有索引覆盖按索引模块根、否则按首层模块目录扫描；此时日志
+  `version=` 为空串 `""`，因 dev 模块目录名不含 `-<version>` 后缀）。
 - `oj build` 不执行 seed（构建零磁盘副作用，db 用内存库）。
 
 ### dist 产物布局（预览）
@@ -1166,7 +1173,7 @@ const n = await db.exec("update user set name = ? where id = ?", ["b", 1]);
 | `exec.run(argv, opts?)` | 外部命令执行（v0.1.75，`platform.exec` 段授权）：argv 模板白名单 + 路径占位符校验，无 shell；未配置/未授权抛 `NotCapable`，见下「exec」 |
 | `yaml.parse(text)` / `yaml.stringify(value)` | YAML 读写原语（v0.1.75，无特权，始终可用）：三预算防炸弹解析（1 MiB 输入 / 10 万节点含 alias 展开 / 深度 128）+ Rust 阻塞池执行不卡 isolate；stringify 仅承诺机器产物往返，见下「yaml」 |
 | `sql.parse(sqlText, opts?)` | 一等 SQL 解析服务（v0.1.143，v0.1.159 增 duckdb + 递归血缘；无特权，始终可用）：多方言结构化 `{dialect,tables,columns,ctes,lineage,sourcesRecursive,ast}`（vendored node-sql-parser，纯函数无副作用），列级血缘直接供查询历史摄入等场景替换掩码正则；见下「sql.parse」 |
-| `server.reloadConfig(force?)` | 进程内触发热更（v0.1.75，`platform.modules` 特权；v0.1.123 起 `force` 参）：与 `POST {base}/_system/config` 同一 executor 与串行锁，返回恒定形状（`generation` + 三清单 `applied`/`restart_pending`/`kept_listener`，`unchanged` 时三清单空）；`force=true` 跳过幂等闸门强制换代（`unchanged` 恒 false、`applied` 可空）；`oj test` / 嵌入式抛 `reload not available`，见下「server」 |
+| `server.reloadConfig(force?)` | 进程内触发热更（v0.1.75，`platform.modules` 特权；v0.1.123 起 `force` 参）：与 `POST {base}/_system/config` 同一 executor 与串行锁，返回恒定形状（`generation` + 三清单 `applied`/`restart_pending`/`kept_listener`，`unchanged` 时三清单空）；`force=true` 跳过幂等闸门强制换代（`unchanged` 恒 false、`applied` 可空）；v0.2.8 起 supervisor 形态 force = **恒物理换代**且 `applied` 含 manifests `±name@ver`（装模块免手动重启，见第 10 章）；`oj test` / 嵌入式抛 `reload not available`，见下「server」 |
 | `bus.publish / subscribe / kind` | 主题广播（HTTP 发布、WS 订阅） |
 | `es.search / index / del` | Elasticsearch 薄客户端（`es:` 段启用） |
 | `Mail(key)` / `mail` | 邮件投递（`smtp:` 段 + `oj-mail` 插件启用）：`send / sendSync / enqueue / result / sendRaw`，见下「mail」 |
@@ -1177,7 +1184,7 @@ const n = await db.exec("update user set name = ? where id = ?", ["b", 1]);
 | `vector.createCollection / upsert / search / migrate / progress` | 向量检索合规网关（v0.1.159，REQ-HNSW；`vector:` 段 + 泛型轴后端插件启用）：核心不内嵌 HNSW，后端接 pgvector/外部服务/内存；collection 白名单 fail-closed（`OJ_VECTOR_SCOPE`）、维度/数量/metric 上限 fail-loud（`OJ_VECTOR_DIM`）；后端轴装配期**收编**出 `axis()` 公开面——只可经网关触达；`migrate` 返 ticket 立返、`progress(ticket)` 轮询长任务进度，见下「vector.*」 |
 | `jobs.acquire / check / renew / release / audit / auditQuery` | 模块 jobs 的 DB 租约 + fencing 网关（v0.1.159，REQ-CQ-01；需 `config.db.default`）：每实例投递、DB 租约去重，多租户每轮「至多一次 + 可恢复」；fencing token 持久化单调、副作用前 `check` 比对拒绝迟到重放；`overlap=skip\|queue`（queue 入 `oj_job_queue` 串行化）；审计落 `oj_job_audit` 可按 job/tenant 检索。无 DB / DB 故障 fail-fast（`OJ_JOB_DB`），见下「jobs.*」 |
 | `new Worker(spec, opts?)` | **worker isolate 执行体**（v0.1.149 P0 契约；**v0.1.150 起 serve/exec/test 接线可用**）：独立 OS 线程 + 独立 isolate 承载重计算/可能崩溃/超时的作业，拉取式消息（`post` resolve 首条回报 / `recv` 拉缓冲 / `terminate` / `onerror` 死亡类），错误信封按 `kind` 分流。`work:` 配置段生效（嵌套 worker 计入同配额），见下「Worker」 |
-| `chrome.navigate / evaluate / printToPDF / setScriptExecutionDisabled` | **headless Chrome/Chromium 原语**（v0.1.153 P4，REQ-U7a；serve/exec/test 可用）：CDP over `--remote-debugging-pipe`（unix 主路径）或 `port_mode` WS；错误信封 kind=`chrome`。`chrome:` 段未配也**自动探测系统 Chrome**（`CHROME_PATH` → 平台候选），全落空 reject 冻结文案，见下「chrome」 |
+| `chrome.navigate / evaluate / printToPDF / screenshot / setViewport / setScriptExecutionDisabled` | **headless Chrome/Chromium 原语**（v0.1.153 P4，REQ-U7a；v0.2.7 增截图与视口；serve/exec/test 可用）：CDP over `--remote-debugging-pipe`（unix 主路径）或 `port_mode` WS；错误信封 kind=`chrome`。`chrome:` 段未配也**自动探测系统 Chrome**（`CHROME_PATH` → 平台候选），全落空 reject 冻结文案，见下「chrome」 |
 | `LDAP(key)` / `ldap` | LDAP 目录查询与鉴证（`ldap:` 段 + oj-ldap 插件启用）。**v0.1.54 起 oj-ldap 迁移泛型轴**：JS 调用面为 `axis("ldap").bind/search/search_paged/whoami/compare`（见下「ldap」与「axis(name)」）；类型化 `ldap`/`LDAP` 全局为遗留双轨面 |
 | `Kafka(name)` / `RabbitMQ(name)` | 命名 MQ 客户端（`kafkas:`/`rabbits:` 段；未配置的名 → `undefined`；消费方法仅任务上下文，见下「命名 MQ 客户端与长任务」） |
 | `tasks.stopping() / tasks.sleep(ms)` | 长任务上下文：停机信号 + 等待原语（见下「命名 MQ 客户端与长任务」） |
@@ -1840,8 +1847,7 @@ server.reloadConfig(force?: boolean): Promise<{
 - **特权**：仅 `platform.modules` 名单内的模块可调（特权是请求级归属，见 `platform:`
   段说明）；tasks/WS 上下文无归属恒 `NotCapable`。
 - **返回形状恒定**：`unchanged=true` 时三清单为空数组，JS 无需分支。
-- **`force`（v0.1.123）**：`force=true` 跳过 unchanged 幂等闸门，零差异也照常影子装配
-  换代（`unchanged` 恒 false；无段 diff 时 `applied=[]`）。与 HTTP `?force=1` 同源；
+- **`force`（v0.1.123；v0.2.8 supervisor 形态语义统一）**：`force=true` 跳过 unchanged 幂等闸门强制换代（`unchanged` 恒 false）。单进程形态零差异照常影子装配（无段 diff 且锁未变时 `applied=[]`）；**supervisor 形态（`oj serve` 默认）恒执行物理换代**——config 与 manifests 锁双双未变也滚新一代 worker（「重启业务子进程」语义）。与 HTTP `?force=1` 同源；
   busy（并发 409）与空 body 校验（HTTP 侧 400）**不豁免**；force 不改变闸门基线
   （强制换代后，无 force 调用仍按幂等判定）。缺省/非布尔 = 未强制，行为与旧版一致。
 - **不可用形态**：`oj test` / 嵌入式（无热更执行器）抛 `reload not available`。
@@ -1860,6 +1866,8 @@ server.reloadConfig(force?: boolean): Promise<{
 | `server.reloadConfig: HTTP 400: platform module '<name>' must not be hot-installed …`（v0.1.122） | 热装 `platform.modules` 特权名被抢注拦截——特权模块只能放入 `platform.root` 后重启（失败零副作用，代际不动） |
 | `server.reloadConfig: HTTP 500: old task pool did not stop within 10s — reload aborted`（v0.1.123） | 旧代任务池停滞超时——reload 拒绝、代际不动；已闭门装配的新代任务**就地收场**（置位换代 flag + 停池 join，不泄漏空转线程），旧代继续服务 |
 | `server.reloadConfig: HTTP 500: spawn cron-driver: …`（v0.1.123） | cron driver 线程拉起失败（线程资源耗尽）——装配中止、旧代继续服务（**不静默降级**为无 cron 运行） |
+| `server.reloadConfig: HTTP 400: manifests: …`（v0.2.8） | 锁解析失败/类型错（`manifests: parse <path>: …`）或挂载解析失败（目录缺失/前缀重复，`manifests: mounts[i]: …`）——supervisor 换代预检 fail-fast，**不换代**、旧代码续服务；修复后重调（对照：能解析但模块树不完整走 500 回滚腿，见下）。注意：挂载目录在 boot 后被删的站会**每次 reload 都 400**，直到目录恢复 |
+| `server.reloadConfig: HTTP 500: slot <n> failed to restart after 3 attempts`（v0.2.8） | 锁可解析但模块树不完整（版本目录缺 `manifest.yaml`/`routes.js` 等）——新 worker 装配失败 3 次重试后**整代回滚**：旧 worker 恢复、旧代码续服务；文件落盘完整后重调 |
 
 ### bus —— 订阅发布
 
@@ -2610,9 +2618,14 @@ await sheet.close({ sessionId: s.sessionId });                // 会话/handle �
   `error.message`，`e.code` = `error.code`——`unknown_op` / `payload_too_large` /
   `invalid_request` / `invalid_json` 等）。非信封形态的返回值原样透传（容忍手写轴）。
 - **字节面（S2 约定）**：args 顶层 `Uint8Array`/`ArrayBuffer` 字段由绑定自动 base64
-  编码进 JSON（仅一层字段，嵌套不转）；内联 JSON 上限 **256 KiB**，超限 →
+  编码进 JSON（仅一层字段，嵌套不转）；内联 JSON 上限 **256 KiB**（`open` 放宽至
+  **64 MiB**，约装 48 MiB 原始工作簿），超限 →
   `payload_too_large`。更大字节按约定走 blob 键（`blob.writeChunks`）传递，不内联进
   JSON 消息。响应侧不自动解码——base64 字段由 handler 自行 `atob` 还原。
+- **第一方引擎插件 `oj-xlsx-sheet`（v0.2.7 迁入上游）**：仓内 `xlsx-sidecar` 引擎 +
+  `oj-sheet-framework` 骨架，19 op 同步内联执行；inline `open` 落
+  `sheet-stage-<pid>-*` 临时目录，**用毕必须 `sheet.close`**（或等 1h 孤儿清扫）。
+  部署/限额/对拍见 [`plugins/oj-xlsx-sheet.md`](plugins/oj-xlsx-sheet.md)。
 - **缺插件 fail loud**：调用抛 `unknown generic axis 'sheet' (available: [...])`——与
   旧抛错桩同哲学，handler 引用 sheet 不得静默得 undefined；属性**访问**不抛（懒派发，
   返回派发函数）；`sheet.then === undefined`（不可 thenable，`await sheet` 不误派发）。
@@ -3128,10 +3141,12 @@ CDP（DevTools 协议）直连一个 **headless Chrome/Chromium**：unix 主路�
 （`kill(-pgid)` 收敛含孙进程），profile 目录按实例隔离（`<config_dir>/.oj-chrome/p<pid>/chrome-profile/inst-<id>`），spawn 前自动清残留；重启换 pid 后无主的兄弟 `p<pid>` 目录在单例创建时 kill 探活清扫（best-effort）。
 
 ```js
-// 四原语（均 Promise；隐式作用于「当前活跃实例」，无实例先懒启动）
+// 六原语（均 Promise；隐式作用于「当前活跃实例」，无实例先懒启动）
 await chrome.navigate("https://example.com/report");      // 就绪等待 = document.readyState
 const v = await chrome.evaluate("1+1");                    // 2 —— JSON 值；页面异常 → reject 带异常文本
 const pdf = await chrome.printToPDF({ paperWidth: 8.27, paperHeight: 11.69 }); // A4 英寸；Uint8Array（opts 原样透传 Page.printToPDF——format 不是 CDP 参数，透传下被静默忽略）
+await chrome.setViewport({ width: 794, height: 1123, deviceScaleFactor: 2, mobile: false }); // v0.2.7：opts 原样透传 Emulation.setDeviceMetricsOverride；resolve undefined
+const png = await chrome.screenshot({ format: "png", captureBeyondViewport: true }); // v0.2.7：opts 原样透传 Page.captureScreenshot；resolve PNG/JPEG Uint8Array（>256MiB 拒）
 await chrome.setScriptExecutionDisabled(true);             // 会话级页面脚本开关（导航间保持）
 ```
 
@@ -3143,8 +3158,9 @@ await chrome.setScriptExecutionDisabled(true);             // 会话级页面脚
 | `chrome: no Chrome/Chromium found (set chrome.path or CHROME_PATH)`（冻结文案） | `chrome.path` 未配且 `CHROME_PATH`/系统候选全落空 | 配 `chrome.path` 或装 Chrome |
 | `chrome launch: …` | spawn 失败 / 实例数满 / 退避重拉熔断（3 次） | 看 message 细节（含路径与 last stderr） |
 | `chrome transport: …` | 通道断开 / RPC 报错 / 管道帧损坏 | 重试；持续出现查 Chrome 版本 |
-| `chrome: operation timed out` | 单 RPC 超时（导航 15s / PDF 60s / 其余 15s） | 页面过重或 Chrome 卡死，重试 |
-| `chrome: payload exceeds <n>MiB limit`（冻结文案） | evaluate 返回 > 10MiB / printToPDF > 256MiB | 分块或调小产物 |
+| `chrome: operation timed out` | 单 RPC 超时（导航 15s / PDF、截图 60s / 其余 15s） | 页面过重或 Chrome 卡死，重试 |
+| `chrome: payload exceeds <n>MiB limit`（冻结文案） | evaluate 返回 > 10MiB / printToPDF、screenshot > 256MiB | 分块或调小产物（截图可调小 clip/视口或改 jpeg） |
+| `chrome: screenshot missing data` / `chrome: screenshot base64: …` | Chrome 截图回包缺 `data` 字段或 base64 非法 | 检查 `format`/`clip` 参数并重试 |
 | `chrome: target closed` | 实例死亡 / 目标 tab 被外部关闭 | 下一次调用自动重拉 |
 | `chrome: blocking pool: {e}` | `spawn_blocking` JoinError（manager 线程 panic / 池已关闭时可达） | 重试；持续出现查 oj 日志（内部故障，非 Chrome 侧） |
 | 页面异常裸文本（如 `Uncaught ReferenceError: x is not defined`——**非 `chrome:` 前缀**） | `chrome.evaluate` 页面脚本抛异常（exceptionDetails 文本透传，值归 Null） | 修页面/表达式；判别仍看 `kind:"chrome"`，勿按 message 前缀分流 |
@@ -3729,6 +3745,15 @@ mounts:
 - **换代原子性**：registry/modules 白名单每请求钉住单一快照（卸载模块的在途请求按旧代语义 drain，不混代）；cron 任务跨换代**仍触发且恰一次**（换代闸：新代任务池 hold 到旧代收场统一放闸）。
 - **可观测**：`GET {base}/_system/config` 新增 **`modules`** 键——当前生效代挂载模块清单（`["a@0.1.0","b@1.0.0"]` 按名排序）；`ojInfo()` / `oj info` 的 `build` 段新增 **`capabilities`**：`reload.assemble_modules`（锁热装配）、`reload.anon_per_reload`（匿名清单随换代生效）、`reload.cron_survives`（cron 换代存活）——客户端按位探测再依赖。
 
+**supervisor 形态换代语义（v0.2.8）**：`oj serve` 以 supervisor/worker 形态运行时（默认；`OJ_SUPERVISOR=off` 回退单进程热更形态），reload 触发由 worker 经控制通道转发 supervisor 执行 **N+1 滚动换代**——起新一代 worker 继承同一监听 socket → Ready → 排空旧 worker（零停机，存活 worker ≤ N+1，调用方槽先答完本次响应再排空；换代最坏时长 ≈ N×(装配 Ready + `drain_timeout`)）。与单进程形态的差异与对齐点：
+
+- **manifests 锁 diff 并入换代判定**：装/卸/升级模块（只改 `dist/manifests.yaml` 与版本目录，config 未动）在 supervisor 形态同样判 changed——`applied` 含 `±name@ver`（升级 = `-旧@v` + `+新@v` 成对），**非 force reload 亦生效**（v0.2.7 及此前 supervisor 形态锁 diff 缺席、装模块误报 `unchanged` 须手动重启——已修复）。
+- **`?force=1` = 「重启业务子进程」接口**：config 与锁双双未变也恒执行物理换代（新 worker 从盘上 manifests 重新装配；YAML supervisor 模式此前 force 零变更只推代际号不换代——现与 DSN/单进程对齐）。装完模块调一次即生效，无需手动重启。
+- **锁快照口径**：URL api 挂载**不进锁快照**（resolve 需 materialize 整包下载/re-hash，不得进换代临界区；URL 内容重发布且 config 未变不自动检测，需显式 force）；dev(TS) 挂载不进锁快照（TS 按 mtime 逐请求失效 + notify 热重载，本不需换代）。
+- **失败两腿**：`manifests.yaml` 解析失败/类型错 → **预检 400**、不换代、旧代码续服务；锁可解析但模块树不完整（版本目录缺 `manifest.yaml`/`routes.js`）→ 换代启动、新 worker 装配失败 → 3 次重试 → **整代回滚 500**、旧 worker 恢复、旧代码续服务。调用方契约：**文件全部落盘后再调 reload**（安装中途触发会命中失败腿）。
+- **差异登记**：supervisor 形态 `GET _system/config` 无单进程形态的 `modules` 键（代际与 worker 清单看 `workers[]`）；`restart_pending` 段（`db`/`plugins` 等）在 supervisor 形态随滚动换代由新 worker 重建生效——报告语义不变，兑现方式由「重启进程」变为「滚动换代」。staged CAS 段随 reload/force 连带提交（既有契约，显性化）。
+- **崩溃补员的基线漂移（无害，自愈）**：worker 崩溃补员直接按盘上 manifests 重装配、**不刷新换代基线**——补员可能把新模块代码带上线而基线仍旧；下一次非 force reload 会把已在跑的模块**再报一遍 `±name@ver` 并多滚一代**（无害；该次 reload 成功后基线同步，force reload 亦兜底）。运维读到「重复 applied 条目」先查最近是否发生过 worker 崩溃，不必怀疑安装器。
+
 **守卫**：`server.reload_api` 开启后 `_system/config` 受保护——`auth:` 配置了 → 需 Bearer 验签（401 详情在响应体）；未配 `auth:` → 仅**回环地址**（loopback）可调，非回环 403（响应体 `"reload_api requires loopback or auth"`）。`GET` 同样受此守卫。**v0.2.2 收紧**：写/触发端点（PUT/DELETE/POST 全部形态）在验签之上还要求 payload `roles` 含 `superadmin`（普通用户 403，文案带 roles 自诊）——此前仅 POST 触发不设 superadmin 门禁；读端点（GET）维持验签即可。远程调度器若以服务令牌 POST 触发热更，令牌须携 `roles:["superadmin"]`。
 
 **并发**：同一时刻只允许一个热更（HTTP POST 与 JS `server.reloadConfig()` 共享同一把串行锁）；第二个并发触发在拿不到锁时返回 **409 `reload in progress`**（JS 侧抛 `server.reloadConfig: reload in progress (busy)`）。
@@ -3741,12 +3766,22 @@ mounts:
 
 | 动词 | 语义 | 成功 | 失败 |
 |---|---|---|---|
-| `GET` | 脱敏 `doc` + 元数据（`sha256`/`apply_status`/`generation`/`workers[]`/`leader_status`） | 200 | 匿名 401（即使命中 `anonymous_paths`）；非回环且无 `auth:` 403 |
+| `GET` | 脱敏 `doc` + 元数据（`sha256`/`apply_status`/`generation`/`workers[]`/`leader_status`）。**v0.2.3 元数据读门禁**：`workers[]`（含 pid）/`leader_status` 与 `platform` 段（`doc.platform` 与暂存态 `pending.platform`）仅 `superadmin` 可见——普通认证用户**字段省略**（`doc`（脱敏）/ `pending`（脱敏）/ `sha256`/`generation` 保留，只读视图不受影响） | 200 | 匿名 401（即使命中 `anonymous_paths`）；非回环且无 `auth:` 403 |
 | `PUT` | `{"patch": {段: 值\|null}}` 或整份**脱敏 doc 回写**（`******` 占位按 masked 路径自动还原为库存原值） | 200（同步换代完成）/ `202` + `rollout_id`（`?wait=0` 仅暂存） | 匿名 401；无 `superadmin` 角色 403；YAML 模式恒 409；body 非 doc/patch 400 |
 | `DELETE ?section=<名>` | 段置空墓碑（等同 patch 值 `null`） | 200 | `auth`/`db`/`server` 保护段缺 `&confirm=reset-<名>` → 400 |
 | `POST ?revert=1` | 清除未提交暂存 | 200 | — |
 | `POST ?rollback=1` | 回滚到上一代 doc（supervisor 内存） | 200（换代执行） | 无上一代 409 |
 | `POST`（空 body） | v1 触发语义；DSN 模式下合并已暂存段一并换代（**v0.2.2 起进 superadmin 门禁**——触发与写入同权，防止普通用户使暂存段生效/强制换代） | 200 `{unchanged/applied/restart_pending/kept_listener/generation}` | 匿名 401；无 `superadmin` 角色 403；非回环且无 `auth:` 403；body 非空 400 |
+| `GET /audit?limit=N`（v0.2.3） | **服务端配置审计流水**（`_oj_config_audit` 表，行新→旧）：`{id,ts,actor,action,sections,generation,sha256_before,sha256_after,patch}`；`action` ∈ `put`/`delete`/`stage`/`revert`/`rollback`/`reload`/`import`；`patch` 落库前过统一脱敏（审计表无明文密钥）；`sha256` 与 GET 同口径（脱敏 sha），可互相对账 | 200 `{code:0,data:[行…]}` | 非 `superadmin` 403（与写门禁同源）；YAML 模式 409 |
+
+**服务端审计（v0.2.3）**：全部写动词（PUT/DELETE/`?wait=0` 暂存/revert/rollback/POST 触发）
+成功后由 supervisor 落一行审计，操作者 `actor` 取 JWT `sub`（`<verb>:<sub>`；回环豁免记
+`loopback`；POST 触发与 JS `server.reloadConfig` 走同一 `reload` 路径，记 `reload_api`，
+其 `sections` 为本次 `applied` 清单）——**CLI（`oj config init` 导入记 `import` 行）、
+curl 直调不再绕过留痕**；`oj config export` 只读不记。仅 **SQL 直写** `_oj_config` 表无法
+审计（绕开了 oj，属部署纪律）。rollback 先清在途 staged 账再写表回滚（表/内存同步、不
+撒谎 200），且 `previous_doc` 轮转以支持连续回滚。页面侧 `system/config-audit` 保留为
+老站点兼容层，服务端端点可用时优先。
 
 **写门禁**：`auth:` 已配 → 必须验签通过且 `roles` 含 `superadmin`（匿名 401、普通用户
 403，先于任何写副作用）；未配 `auth:` → 仅回环可写（运维自举）。**角色契约（v0.2.2 显性化）**：
@@ -3755,13 +3790,17 @@ mounts:
 不进 payload」口径签发的生态方将**恒 403**，且 403 文案自带自诊线索：
 `role superadmin required (token payload roles=[...], expected ["superadmin"] in JWT payload; sign via jwt.sign roles)`。
 （角色撤销即时性 = access token TTL；更细的动态判权请在业务 handler 内自行查库。）
-**冻结契约**：`platform`/`fs` 段变更只报 `restart_pending` 且**不随换代生效**（自提权封堵）——
-supervisor 重启后才生效；其余 `restart_pending` 段（vars/db/…）随滚动换代生效。
+**特权面段语义（v0.2.3 起分化）**：`platform` 已转为**表管理段**——superadmin 可经
+`PUT {base}/_system/config` 在线维护特权面拓扑（modules/root/trusted_paths/exec），修改
+**随滚动换代生效**（非 superadmin 的 GET 摘除 `doc.platform`/`pending.platform`，坏段由
+装配期形状校验 + reload 3 连败自动回滚兜底）；`fs` 仍为 LOCAL_ONLY 本机禁改段——YAML
+修改只报 `restart_pending` 且**不随换代生效**，supervisor 重启后才生效。YAML 热更模式下
+`platform` 变更仍按受保护特权段对待（不随换代生效），表配置修改走 DSN 表管理路径生效。
 `oj config init --dsn <DSN> [--from config.yaml] [--dry-run]` 离线初始化配置表
 （无 `--from` 用内置最小配置，无需额外文件）；`oj config export --dsn <DSN>
 [--include-pending] [-o file]` 导出。
 
-**代际与可观测**：`GET {base}/_system/config` 返回 `{config_path, sha256, loaded_at, generation, modules}`（`modules` v0.1.122 起；`loaded_at` 为数值 epoch 秒，v0.1.127 起由字符串改为数值——按字符串解析该字段的消费方需适配）；`GET {base}/_system/health` 返回 `{status:"OK", generation, config_path, cfg_sha256, loaded_at, config_age_secs, uptime_secs, pid, cpus, modules}`（诊断字段：进程/运行时信息 + 热更代际指纹，均为低敏无凭据；首次启动 `cfg_sha256` 为空，首次热更后填入；旧路径 `{base}/health` 仍可用，但会告警建议改用 `_system/health`）。
+**代际与可观测**：`GET {base}/_system/config` 返回 `{config_path, sha256, loaded_at, generation, modules}`（`modules` v0.1.122 起；`loaded_at` 为数值 epoch 秒，v0.1.127 起由字符串改为数值——按字符串解析该字段的消费方需适配；YAML 模式摘要；**DSN 模式**则返回 `{doc, pending, sha256, apply_status, generation, dsn_mode, …}`，`workers[]`/`leader_status`/`platform` 仅 superadmin——见上表 v0.2.3 门禁；**`platform`（表管理段）**：`doc.platform` 逐字段展示/可写（superadmin PUT 维护特权面拓扑，非 superadmin 的 `doc` 与暂存态 `pending` 内该段省略；upgrade 站点由 supervisor 启动期自本机 config.yaml 播种基线，表值优先；写表失败只打 error 日志且不把表里没有的段塞进运行时 doc））；`GET {base}/_system/health` 返回 `{status:"OK", generation, config_path, cfg_sha256, loaded_at, config_age_secs, uptime_secs, pid, cpus, modules}`（诊断字段：进程/运行时信息 + 热更代际指纹，均为低敏无凭据；首次启动 `cfg_sha256` 为空，首次热更后填入；旧路径 `{base}/health` 仍可用，但会告警建议改用 `_system/health`）。**v0.2.3 `config_path` 打码**：`-c` 为 DB DSN 时，`config_path` 恒为 `scheme://user:******@host/…` 形态（health 端点匿名可访问，绝不回显明文口令；YAML 路径原样）。
 
 **限制（v1 边界）**：
 - 热更**复用首代已建立的连接池与插件后端**——不重建后端、不二次 `init` 插件、迁移强制 `verify`-only（dev 默认 `auto` 会打生产库，故热更路径强制 `verify`）、不重放 seed。需要新后端/新迁移的改动请走 `restart_pending` 提示并**重启进程**。
@@ -4254,6 +4293,7 @@ ldap:                            # 不透明段里的 bind_pw 同样支持
 | `illegal module name '<n>'` / `illegal version '<v>'` | （v0.1.85）`--module-root` 递归发现期白名单（name：`[A-Za-z0-9_-]`；version：`[A-Za-z0-9._-]`、拒连续点）——它们要进产物目录名与路由 pattern，不留给运行期 |
 | `--module-root` 下嵌套 manifest.yaml | （v0.1.85）S008：模块根之下再出现 `manifest.yaml` 即报（嵌套会改写别名锚点）；`too many module roots (> 上限)` 同理——确认指向的是模块树而非仓库根 |
 
+| release 启动 `manifests.yaml missing or empty` / `lock points to missing version dir` / `lock points to symlinked version dir` | （v0.2.9）seed 重放与路由同口径 fail-closed（退出码 1）：只重放锁定的活跃版本目录，不回退扫描历史版本目录；先 `oj build` 刷新锁与活跃目录，活跃目录不得是软链；热更复用空锁放行 |
 | `server.html_meta_handler` 未命中 GET 路由 | `server.html_meta_handler: "…" 不在路由表（拼错了？）` / `未映射 GET 方法` 退出（v0.1.25；后果只在爬虫侧可见，故不留到运行期） |
 | config 里有 `ENC[…]` 但找不到私钥 / 解密失败 | `config has ENC[...] sealed values but …` 退出（v0.1.33；**不静默把密文当明文用**） |
 | `vars:` 段值不是标量（嵌套 map/list） | 解析期报错（值只能是字符串/数字/布尔） |
@@ -4736,6 +4776,9 @@ await db.query("select id from account where id = " + id, []);   // 禁止
 | npm 依赖不打包进 tgz | 发布物需自带 `node_modules/` |
 | 旧版本目录不自动回收 | 锁不指向即为死数据，手工删 |
 | 端口 <1024（如 778）属特权端口 | 需 root 才能 bind，用 ≥1024（默认 `9778`） |
+| `_system/config` 审计只覆盖 oj 通道的写动词（v0.2.3） | PUT/DELETE/暂存/revert/rollback/触发（含 POST 与 JS `server.reloadConfig`，记 `reload` 行）与 `oj config init` 导入均落 `_oj_config_audit` 服务端流水；**SQL 直写配置表不产生流水**（绕开 oj 的路径审计不到——表级写权限只给 oj 服务账号，属部署纪律）；审计 `patch` 已脱敏（无明文密钥），需要明文取证走库表 `value_json` 侧的 DB 备份链路 |
+| `_system/config` 元数据读门禁（v0.2.3） | `workers[]`（含 pid）/`leader_status` 与 `platform` 段（`doc.platform`/`pending.platform`）仅 `superadmin`；普通认证用户**字段省略**（非 403）——只读 `doc`/`generation` 的消费方无感，按字段存在性判断拓扑的脚本须用 superadmin 凭据 |
+| `config_path` 回显对 `-c DSN` 恒打码（v0.2.3） | `GET {base}/_system/health`（匿名可访问）与 `GET {base}/_system/config` 摘要回显的 `config_path` 对 DSN 形参数恒为 `scheme://user:******@host/…`——按它定位配置文件的运维路径请改用 YAML 模式或部署清单 |
 | `.tsx` / `.mts` 不转译 | 直通 V8；统一用 `.ts` |
 | 本地导入目标必须是 `.ts` | `./x.js`、`./d.json` 在产物里没有对应文件（只转译 `.ts`）→ `oj build` 直接失败 |
 | 别名只能在**模块内**用 | 模块外的文件（`tests/` 用例、`src/tasks/` 任务池）没有模块根可锚定 → 继续用相对路径 |
@@ -4872,6 +4915,10 @@ await db.query("select id from account where id = " + id, []);   // 禁止
 | `enforce: deny` 被当成「拒所有人」（v0.1.93 校正） | `deny` = **拒绝违规**：写了 `allow` 就是白名单（命中放行），没写 `allow` 则主体全放行但策略位（`read_only` / DDL / 危险写 / `unknown`）照常执行。要「拒所有人」用动态库未声明或 `allow: {roles: []}` |
 | `db.access.revoke` 回落 config，非删 config（v0.1.93） | 撤销的是运行期表项，别名回到 config 兜底；对纯 config 兜底项 `revoke` 显式报错（不静默），防越权/DoS 撤销他人静态授权 |
 | 改 `db_access` / `db_client` 段须重启（v0.1.93） | 两段纳入热更 diff 的 `restart_pending`（不再误标 `applied` 静默盲区）；运行期零重启改授权请用 `db.access.grant/revoke` |
+| supervisor 形态装完模块仍手动重启（v0.2.8 已消） | 装模块 = manifests 锁变 → reload 判 changed 触发 N+1 滚动换代（`applied` 含 `±name@ver`）；`?force=1` 零变更也恒换代（「重启业务子进程」接口）。**契约：文件全部落盘后再调**——锁/挂载解析失败=预检 400 不换代；模块树不完整=500 整代回滚（旧代码续服务）。**同版本号重建不产生锁 diff**：改代码不升版本 → 锁内容不变 → 非 force 判 `unchanged`，需升版本号或显式 force；跨挂载移动同名同版本同理（per-file 判变但 merged diff 空，报 unchanged，下次真实变更/force 自愈） |
+| URL api 挂载不进 manifests 锁快照（v0.2.8） | supervisor 换代判定基于锁 diff，URL 挂载 resolve 须整包下载/re-hash（不得进换代临界区）——URL 内容重发布且 config doc 未变**不自动检测**，需显式 `?force=1`；doc 的 sha256 锚定变化仍正常触发 |
+| dev(TS) api 挂载不进 manifests 锁快照（v0.2.8） | TS 源码树走 per-request mtime 失效 + notify 热重载，改代码本就即时生效，无需换代——锁 diff 只覆盖 release 树 |
+| supervisor 形态 `GET _system/config` 无 `modules` 键（v0.2.8 登记） | 单进程形态的 `modules`（挂载模块清单）在 supervisor 形态缺席——代际与 worker 清单看 `workers[]`（superadmin），模块生效凭证看 reload 响应的 `applied` 条目 |
 | `db.epoch` 仅优化 JS 缓存新鲜度，正确性不依赖它（v0.1.93） | 查询 op 始终按名从 host registry 重解析 accessor；即便 JS 覆写缓存 epoch 跳过失效，也拿不到已删连接（host 直接报未登记） |
 | svc scopes 三档与 POST 档位（v0.1.130；R6 豁免 v0.1.132） | `claims.scopes` 三档按**动词**映射：get→read、post/put/patch→**write**（含按 POST 发查询的业务路由——POST 一律 write 档）、delete/del→destructive；缺席=全量随 roles（旧 token 零破坏）、`[]`=全拒、未知档=拒（`missing scope: <tier>`，MCP/RPC 面 `[code=403] ` 前缀）。绕行：查询路由改 GET+query，或签发时纳入 write。三面对 `/mcp`、`/rpc`、直连 REST 同规则（tools/list 只是展示裁剪，调用面不裁——被裁 tool 直呼得 403 非 -32601）；`/ws` 升级与线路 A 静态快照不经 scopes 门。**v0.1.132 豁免**：`/system/service-token/rotate`·`/current`（svc 自轮换端点，凭 bearer 自身认证；jti 门照常） |
 | `jwt.sign` 的 `ttl_secs` 上限 90 天（v0.1.130） | `claims` 平铺进 JWT 顶层（保留键 `{sub,roles,iat,exp}` 报错）；`ttl_secs` 越界按 90d 上限钳（不报错）——长时效凭据要可控吊销用 admin service-token（jti 在册核销，吊销 ≤30s 生效滞后；新签发 jti 即时可见——miss 穿透重查） |

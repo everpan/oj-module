@@ -5,7 +5,12 @@
 // 为什么在这里而非 _platform：文件名/旁车/钳制的消费方全在 oj-market 模块内
 // （_platform 内核不经手发布文件名），归模块私有。
 
-import { isValidKeyId } from "#/_platform/_lifecycle/trust";
+import type { ExecFace } from "#/_platform/_lifecycle/steps/extract";
+import { atomicWriteBytes, fsFace } from "#/_platform/_lifecycle/atomic";
+import { isValidKeyId, PUBLIC_KEY_HEX, publicKeyBytes32 } from "#/_platform/_lifecycle/trust";
+import { fail } from "#/_platform/_shared/respond";
+
+export { fail };
 
 // ── 文件名白名单（fail-closed：正则不匹配即 400/跳过，路径逃逸/绝对路径/反斜杠无处通过）──
 // name：C2-01（^[a-z][a-z0-9-]{0,63}$，全小写锚）；version：数字开头（semver 生态实况，
@@ -39,7 +44,6 @@ export function parseUploadFile(raw: string): ParsedUploadFile | null {
 }
 
 // ── .sig 旁车五字段（契约 §2.11 / C2-35，canon 恒 "v2"）───────────────────────────────────
-const PUBLIC_KEY_HEX = /^[0-9a-f]{64}$/;
 const SIG_B64 = /^[A-Z0-9+/]+={0,2}$/i;
 
 export interface SidecarSig {
@@ -52,8 +56,52 @@ export interface SidecarSig {
 	registry_id: string
 }
 
-function isObj(v: unknown): v is Record<string, unknown> {
+export function isObj(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** 注入面缺省惰性回落 globalThis.exec（每次 run 时再读全局，与既有闭包口径一致） */
+export function execOf(env: { exec?: ExecFace }): ExecFace {
+	const g = globalThis as { exec?: { run: ExecFace["run"] } };
+	return env.exec ?? { run: (argv, opts) => g.exec!.run(argv, opts) };
+}
+
+export function sha256Of(env: { sha256Hex?: (data: Uint8Array) => string }): (data: Uint8Array) => string {
+	const g = globalThis as { crypto?: { sha256Hex?: (data: Uint8Array) => string } };
+	return env.sha256Hex ?? ((data: Uint8Array) => g.crypto!.sha256Hex!(data));
+}
+
+export function verifyEd25519Of(env: { verifyEd25519?: (publicKey: string, msg: string, sigBase64: string) => boolean }): (publicKey: string, msg: string, sigBase64: string) => boolean {
+	const g = globalThis as { crypto?: { verifyEd25519?: (pk: string, msg: string, sig: string) => boolean } };
+	return env.verifyEd25519 ?? ((pk, msg, sig) => g.crypto!.verifyEd25519!(pk, msg, sig));
+}
+
+export function nowOf(env: { now?: () => number }): number {
+	return env.now?.() ?? Math.floor(Date.now() / 1000);
+}
+
+export async function readFileOrNull(path: string): Promise<Uint8Array | null> {
+	try {
+		return await fsFace().readFile(path);
+	}
+	catch {
+		return null;
+	}
+}
+
+/** 幂等自愈：盘上缺失才补写（存在即不动——绝不改写既有字节） */
+export async function healIfMissing(path: string, bytes: Uint8Array): Promise<void> {
+	if (await readFileOrNull(path) === null)
+		await atomicWriteBytes(path, bytes);
+}
+
+/** http.files 第 index 个文件字节（key 走 blob.get，否则 h.file(index)；越界/无 files → null） */
+export async function uploadFileBytesAt(index: number): Promise<Uint8Array | null> {
+	const h = http as { files?: Array<{ key?: string }>, file?: (i: number) => Promise<Uint8Array> };
+	if (!Array.isArray(h.files) || h.files.length <= index)
+		return null;
+	const meta = h.files[index]!;
+	return meta.key ? await blob.get(meta.key) : await h.file!(index);
 }
 
 /** 五字段结构校验（400 人话分流；加密学校验在 install verify 段——此处不重复） */
@@ -98,24 +146,11 @@ export function clampManifest(m: Record<string, unknown>): Record<string, unknow
 	return out;
 }
 
-/** 带 status 的可读失败（respond 收口成 json.fail，D14/B5 同通道） */
-export function fail(status: number, msg: string): never {
-	throw Object.assign(new Error(msg), { status });
-}
-
 /**
  * 公钥指纹工厂（64hex → 32B raw → sha256）：POST /market/trust 混淆代理防线与离线包上传
  * 响应共用——TOFU「指纹逐字核对」不变式的单源实现，勿在调用点各抄一遍 parseInt 循环。
  * sha256 面由调用方注入（env.sha256Hex 回落运行时全局，与 verify 段同口径）。
  */
 export function fingerprintOf(sha256Hex: (data: Uint8Array) => string): (publicKeyHex: string) => string {
-	return publicKeyHex => sha256Hex(hexToBytes32(publicKeyHex));
-}
-
-/** 64hex → 32B raw（Ed25519 公钥；输入非 64hex 时越界字节为 NaN——调用方已过结构校验） */
-function hexToBytes32(hex: string): Uint8Array {
-	const raw = new Uint8Array(32);
-	for (let i = 0; i < 32; i++)
-		raw[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-	return raw;
+	return publicKeyHex => sha256Hex(publicKeyBytes32(publicKeyHex));
 }

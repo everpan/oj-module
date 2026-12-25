@@ -27,7 +27,18 @@ export const NPM_PKG = "@oj-bin/oj";
  * 0.1.128 / 0.1.129，含实测依据）见 docs/devkit/sql-builder-missing-capabilities-pr.md。
  * 此处只留当前底线，不再逐档复述（多份历史必然漂移）。
  *
- * 当前底线 0.2.2（= 上游最新发布版，按「门禁钉最新发布版」策略同步抬高；oj 每发新版即抬此常量）：
+ * 当前底线 0.2.10（= 上游修复发布版；oj 每发新版即抬此常量）：
+ * **0.2.9 跳过不可回升**：其 `module_roots` dev 分支丢失 `ModuleIndex`，`--module-root` 工程
+ * （含模板 `src/app/api/<mod>` 聚合布局）`ojm dev` 冷启动扫 `src/` 首层找不到 `seed.sql`，
+ * 种子静默零重放 → 全新 dev 库 `users` 为空、登录恒 401。0.2.10 恢复 dev 按索引模块根重放
+ * （上游 oj-bin 分支 `fix/dev-seed-module-root-index` / commit `5e42c51c`，npm 发 0.2.10 前
+ * 本地经 `../oj-bin/bin` 预置闭环，见 `tests/integration/uni-dev-smoke.test.ts`）。
+ * 更早底线事实：
+ * 0.2.4 `platform` 段转可写并补 reload 审计；0.2.7 增 chrome.screenshot/setViewport 与 oj-xlsx-sheet；
+ * 0.2.8 supervisor manifests 锁 diff 纳入 reload 换代判定、`?force=1` 统一为恒物理换代；
+ * 0.2.9 release 冷启动 seed 只重放 manifests.yaml 活跃版本并 fail-closed（缺锁/空锁/坏锁拒启），
+ * 修 bootstrap 漏导入 4 个 ws 二进制 op 与 MySQL job_lease fencing token 取号。
+ * 更早仍成立的底线事实：
  * 0.2.0 引入 `_system/config` CRUD（DSN 模式；YAML 模式写路径仍走 POST 热更，语义不变），
  * 0.2.1 仅含 Windows CI 探针与构建缓存修复，无用户可见 API 变更；
  * 0.2.2 修 supervisor 空闲 2s 静默自退（U11，长驻站点必死级）+ 写门禁契约（403 自诊文案、
@@ -43,7 +54,7 @@ export const NPM_PKG = "@oj-bin/oj";
  * （回归守卫 packages/cli/templates/tests/sql-builder-guard.spec.ts）。
  * 门禁须盖住 `ojm vendor` 分发链：允许 0.1.134（及更旧死版本）进来等于发一个起不来的工程。
  */
-export const MIN_OJ_VERSION = "0.2.2";
+export const MIN_OJ_VERSION = "0.2.10";
 
 /** 按段数值比较（字符串比较会把 0.1.9 判成大于 0.1.69）；非数字段按 0 处理 */
 export function isSupportedOjVersion(version: string): boolean {
@@ -182,6 +193,15 @@ export function readLocalVersion(binDir: string, platform: NodeJS.Platform = pro
 	return fs.readFileSync(marker, "utf-8").trim() || null;
 }
 
+export function readPkgVersionOrUnknown(pkgJsonPath: string): string {
+	try {
+		return JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8")).version ?? "unknown";
+	}
+	catch {
+		return "unknown";
+	}
+}
+
 /**
  * REQ-UPG-02b：build/dev 前置提示——本地 oj 低于 MIN_OJ_VERSION 时打印
  * cli / runtime / oj 三元组与 `ojm vendor` 指引（只提示不阻断，防旧工程升级 cli 后沉默带病跑）。
@@ -191,14 +211,7 @@ export function warnIfOjOutdated(projectRoot: string, log: (msg: string) => void
 	const version = local?.replace(/^v/, "");
 	if (!version || isSupportedOjVersion(version))
 		return;
-	const pkgVersion = (name: string): string => {
-		try {
-			return JSON.parse(fs.readFileSync(path.join(projectRoot, "node_modules", "@oj-module", name, "package.json"), "utf-8")).version ?? "unknown";
-		}
-		catch {
-			return "unknown";
-		}
-	};
+	const pkgVersion = (name: string): string => readPkgVersionOrUnknown(path.join(projectRoot, "node_modules", "@oj-module", name, "package.json"));
 	log(`[ojm] ⚠️ 工具链版本：cli ${pkgVersion("cli")} / runtime ${pkgVersion("runtime")} / oj ${local}（要求 oj >= v${MIN_OJ_VERSION}）——建议执行 \`ojm vendor\` 升级 oj`);
 }
 

@@ -1,3 +1,4 @@
+import type { SyncView } from "./sync-requests";
 // 组织架构页顶部的企微同步状态条（方案 §5.4 / §6.4 / §7）。
 //
 // 一条纪律：**状态条只在「本租户装了企微」时才出现**。没装企微的站点（纯 CRUD 用户）看到的
@@ -5,87 +6,21 @@
 //
 // 交互形态由后端的分片设计决定：一次 start 只推一片，调用方轮询。这里把它包成「一次点击 =
 // 一直推到 done/failed」，中间按限速配额留最小间隔；暂停/失败后按钮变「继续同步」，进度不丢。
-import { request } from "@oj-module/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Popconfirm, Progress, Space, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 
+import { useTranslation } from "react-i18next";
 import { errMsg, statusOf } from "../errors";
 
-/** 与后端 `auth/wecom/sync/api.ts` 的 VIEW 契约同形（跨模块调用，走全局 request 而非生成本模块 client） */
-interface SyncView {
-	connected: boolean
-	authMode: number
-	profileStatus: "active" | "disabled" | null
-	/** 已解析到的应用 id：多应用/共存企业的分辨锚点，start / cancel 要原样回传 */
-	agentId: string | null
-	/** suite=代开发 / corp=企业内部应用（自建）：自建应用没有「授权模式」这回事 */
-	credentialKind: "suite" | "corp" | null
-	status: "idle" | "running" | "done" | "failed" | "cancelled"
-	phase: "departments" | "members" | "reconcile"
-	stats: { departments: number, members: number, skipped: number, reconciled: boolean }
-	progress: { done: number, total: number }
-	errCode: string | null
-	errDetail: { errcode?: number, phase: string, deptId?: string, at: number } | null
-	startedAt: number
-	finishedAt: number
-	updateTime: number
-}
+import { cancelSync, fetchStatus, pushSlice } from "./sync-requests";
 
 const KEY = ["system", "wecom-sync"] as const;
 
 /** 单片推完到下一次 start 的最小间隔：后端限速 10 次/分，串行驱动别自己撞 429 */
 const MIN_GAP_MS = 6000;
-/**
- * 同步请求超时：单条 `sync/start` 处理一片（预算 12s + 单次上游软超时 5s，最坏 ~17s），
- * 远长于运行时 `request` 的默认 10s。不单独放宽，前端必然在「片还没推完」时先抛
- * `Request timed out`。30s 与服务器默认路由超时对齐，留足余量。
- */
-const SYNC_TIMEOUT_MS = 30_000;
 /** 一轮点击最多推多少片（12 秒/片 ≈ 12 分钟）：兜底防呆，正常企业两三次就到底 */
 const MAX_SLICES = 60;
-
-/**
- * 已解析到的应用 id。同一家企业有两行档案（代开发 + 自建，迁移期常见）时后端要求带 agent，
- * 而这个值只有后端知道：首次 status 不带（后端按「本站自建应用优先」解析），拿到后记住，
- * 后续 start / cancel 原样回传。放模块级是为了跨组件实例复用，不参与渲染。
- */
-let agentParam: string | null = null;
-
-function withAgent(url: string): string {
-	return agentParam ? `${url}?agent=${encodeURIComponent(agentParam)}` : url;
-}
-
-function agentBody(): { agent?: string } {
-	return agentParam ? { agent: agentParam } : {};
-}
-
-function remember(view: SyncView): SyncView {
-	agentParam = view.agentId ?? agentParam;
-	return view;
-}
-
-async function fetchStatus(): Promise<SyncView> {
-	const env = await request.get(withAgent("auth/wecom/sync/status"), { timeout: SYNC_TIMEOUT_MS }).json<{ code: number, data?: SyncView }>();
-	if (!env.data)
-		throw new Error("企业微信同步状态读取失败");
-	return remember(env.data);
-}
-
-async function pushSlice(): Promise<SyncView> {
-	const env = await request.post("auth/wecom/sync/start", { json: agentBody(), timeout: SYNC_TIMEOUT_MS }).json<{ code: number, data?: SyncView }>();
-	if (!env.data)
-		throw new Error("企业微信同步未能启动");
-	return remember(env.data);
-}
-
-async function cancelSync(): Promise<SyncView> {
-	const env = await request.post("auth/wecom/sync/cancel", { json: agentBody(), timeout: SYNC_TIMEOUT_MS }).json<{ code: number, data?: SyncView }>();
-	if (!env.data)
-		throw new Error("取消同步失败");
-	return remember(env.data);
-}
 
 function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => {
@@ -141,7 +76,7 @@ export function WecomSyncBar({ onFinished }: { onFinished: () => void }) {
 
 	const query = useQuery({
 		queryKey: KEY,
-		queryFn: fetchStatus,
+		queryFn: () => fetchStatus(t),
 		retry: false,
 		// 只有「别人在推」（另一标签页 / 上次未收尾）时才轮询；自己在推时每一片都带最新状态
 		refetchInterval: q => (!driving && q.state.data?.status === "running" ? 2000 : false),
@@ -155,7 +90,7 @@ export function WecomSyncBar({ onFinished }: { onFinished: () => void }) {
 		try {
 			for (let i = 0; i < MAX_SLICES; i++) {
 				const startedAt = Date.now();
-				const view = await pushSlice();
+				const view = await pushSlice(t);
 				if (!aliveRef.current)
 					return;
 				last = view;
@@ -189,7 +124,7 @@ export function WecomSyncBar({ onFinished }: { onFinished: () => void }) {
 	const stop = async () => {
 		setCancelling(true);
 		try {
-			setView(await cancelSync());
+			setView(await cancelSync(t));
 			message.success(t("system:wecom.sync.cancelled"));
 		}
 		catch (e) {

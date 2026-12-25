@@ -13,10 +13,33 @@ import { enterTemplateApp } from "../fixtures/enter-template-app";
  *
  * 断言口径：段列表 Menu 以 `min-h-0 flex-1 overflow-auto` 类簇区别于侧边栏菜单，
  * 暗黑下必须带 ant-menu-dark 类且背景为深色（非白）。
+ *
+ * 前置说明：段列表仅 DSN 模式（cfg.dsn_mode 为真）渲染；templates e2e webServer 起的是
+ * YAML 模式站点（按设计渲染 yamlModeHint Empty），故本用例拦截 `_system/config` 注入
+ * dsn_mode: true 使段列表按真实 doc 渲染，仅测 Menu 主题切换、不改生产分支逻辑。
  */
 test.describe("配置管理段列表主题适配", () => {
 	test("暗黑模式下段列表 Menu 使用深色背景（不再白底）", async ({ page }) => {
 		await enterTemplateApp(page, { username: "superadmin" });
+		await page.route("**/_system/config", async (route) => {
+			if (route.request().method() !== "GET")
+				return route.continue();
+			const resp = await route.fetch();
+			const body = await resp.json().catch(() => null) as { data?: Record<string, unknown> } | null;
+			if (body?.data && typeof body.data.doc === "object" && body.data.doc !== null) {
+				body.data.dsn_mode = true;
+				return route.fulfill({ response: resp, body: JSON.stringify(body) });
+			}
+			return route.fulfill({
+				status: 200,
+				contentType: "application/json",
+				body: JSON.stringify({
+					code: 0,
+					message: "ok",
+					data: { dsn_mode: true, generation: 1, apply_status: "idle", doc: { server: { host: "127.0.0.1" }, database: { pool_size: 10 } } },
+				}),
+			});
+		});
 		await page.goto("/system/framework/config");
 		const sectionMenu = page.locator(".ant-menu-root.min-h-0.flex-1.overflow-auto").first();
 		await expect(sectionMenu).toBeVisible({ timeout: 15_000 });

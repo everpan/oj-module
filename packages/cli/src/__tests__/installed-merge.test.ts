@@ -14,6 +14,7 @@
 //   - 无 state.yaml / 损坏 / 无已装方案 → 原样返回（纯源码工程零动作）。
 
 import type { BuiltModule } from "../build/module-build";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -165,6 +166,35 @@ describe("mergeInstalledModules", () => {
 		expect(fs.existsSync(join(dist, "modules", "oj-market", "0.2.0", ".ojm-module.json"))).toBe(true);
 	});
 
+	it("release build 整树擦除重物化缺旁车时，按 entry.js 重算 integrity 并持久化到根旁车（跨两次擦除不丢）", () => {
+		const { root, dist, apiDist } = tempRoot();
+		writeState(root, { "oj-market": { version: "0.2.10", enabled: true } });
+		const versionWebDir = join(apiDist, "oj-market-0.2.10", "web", "modules", "oj-market", "0.2.10");
+		fs.mkdirSync(versionWebDir, { recursive: true });
+		fs.writeFileSync(join(versionWebDir, "entry.js"), "console.log(1);\n");
+		const expectedIntegrity = `sha384-${createHash("sha384").update("console.log(1);\n").digest("base64")}`;
+
+		for (let cycle = 1; cycle <= 2; cycle++) {
+			// 模拟 release ojm build 擦除整个 dist/web 后重物化（dist/api 保留）
+			fs.rmSync(dist, { recursive: true, force: true });
+			expect(restoreInstalledFaces(root, dist, apiDist)).toContain("oj-market");
+			const merged = mergeInstalledModules(root, dist, BUILT);
+			const inst = merged.find(x => x.name === "oj-market") as unknown as Record<string, unknown>;
+			expect(inst.integrity, `cycle ${cycle}`).toBe(expectedIntegrity);
+			const rootSidecar = JSON.parse(fs.readFileSync(join(apiDist, "oj-market-0.2.10", ".ojm-module.json"), "utf8"));
+			expect(rootSidecar.integrity).toBe(expectedIntegrity);
+		}
+		// 存量已被旧版写入的无 integrity 最小旁车也应自愈补算
+		fs.writeFileSync(
+			join(apiDist, "oj-market-0.2.10", ".ojm-module.json"),
+			JSON.stringify({ name: "oj-market", entry: "/modules/oj-market/0.2.10/entry.js", enabled: true, version: "0.2.10", chunks: [] }),
+		);
+		fs.rmSync(dist, { recursive: true, force: true });
+		restoreInstalledFaces(root, dist, apiDist);
+		const healed = mergeInstalledModules(root, dist, BUILT).find(x => x.name === "oj-market") as unknown as Record<string, unknown>;
+		expect(healed.integrity).toBe(expectedIntegrity);
+	});
+
 	it("无 state.yaml：原样返回（纯源码工程零动作）", () => {
 		const { root, dist } = tempRoot();
 		expect(mergeInstalledModules(root, dist, BUILT)).toEqual(BUILT);
@@ -265,7 +295,7 @@ describe("restoreInstalledFaces", () => {
 		fs.mkdirSync(versionDir, { recursive: true });
 		fs.writeFileSync(join(versionDir, "entry.js"), "console.log(1);\n");
 		// 版本目录根旁车带 extras 标记：验证重物化走的是「根旁车随行」而非最小条目重建
-		const fullSidecar = { name: "oj-market", entry: "modules/oj-market/0.2.0/entry.js", enabled: true, version: "0.2.0", chunks: [], peerRuntime: ">=0.0.0" };
+		const fullSidecar = { name: "oj-market", entry: "modules/oj-market/0.2.0/entry.js", enabled: true, version: "0.2.0", chunks: [], integrity: "sha384-existing", peerRuntime: ">=0.0.0" };
 		fs.writeFileSync(join(apiDist, "oj-market-0.2.0", ".ojm-module.json"), `${JSON.stringify(fullSidecar)}\n`);
 
 		const restored = restoreInstalledFaces(root, dist, apiDist);

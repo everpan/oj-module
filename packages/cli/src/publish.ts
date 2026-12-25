@@ -60,6 +60,16 @@ export type IndexKind = "catalog" | "shard";
  * 7 天的理由：索引是内容分发不是安全裁决，窗口要够「源方休假回来重建」；真出事靠
  * `seq` 回退即拒与吊销通道兜底，不靠把 TTL 压到小时级。
  */
+export function sha256Hex(text: string): string {
+	return createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
+}
+
+export function asRecord(v: unknown, what: string): Record<string, unknown> {
+	if (v === null || typeof v !== "object" || Array.isArray(v))
+		throw new UsageError(`[ojm] ${what} 必须是对象`);
+	return v as Record<string, unknown>;
+}
+
 export const INDEX_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 /** 索引元字段（代次 + 时效），盖进 catalog.yaml 顶层并由签名锁定 */
@@ -78,7 +88,7 @@ export interface IndexMeta {
  * 读者能把两代拼起来用（红队 F2）。进串之后签名即锁定「第几代」，不同代拼不起来。
  */
 export function indexCanonical(kind: IndexKind, seq: number, text: string): string {
-	const sha256 = createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
+	const sha256 = sha256Hex(text);
 	return `index:${kind}:${seq}:${sha256}`;
 }
 
@@ -87,7 +97,7 @@ export function indexCanonical(kind: IndexKind, seq: number, text: string): stri
  * `revocationCanonical` 逐字一致。offline import 复用 `verifyCanonical` 验签时，canon 必须同源。
  */
 export function revocationCanonical(seq: number, text: string): string {
-	const sha256 = createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
+	const sha256 = sha256Hex(text);
 	return `revocations:${seq}:${sha256}`;
 }
 

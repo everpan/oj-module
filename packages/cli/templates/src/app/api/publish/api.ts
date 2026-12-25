@@ -11,7 +11,8 @@
 // 为什么是工厂（createPublishApi）而不是裸 handler：随机数与时钟必须可注入，
 // 否则「过期」这类用例只能靠 sleep，「并发双花」也无法稳定构造。
 // 与 market/api.ts 的 createMarketApi(marketEnv()) 同一形态。
-import { respond } from "#/_platform/_shared/respond";
+import { clientIpFromHeaders } from "#/_platform/_shared/client-ip";
+import { fail, respond } from "#/_platform/_shared/respond";
 import { currentAccess } from "#/_platform/_shared/service/infra/access";
 import { pagedFactory } from "#/_platform/_shared/service/infra/query";
 import { rateLimit } from "#/_platform/_shared/service/infra/rate";
@@ -31,14 +32,9 @@ export interface PublishDeps {
 	sha256Hex: (input: string) => string
 }
 
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
-}
-
-/** 客户端 IP：反代场景读 x-forwarded-for 首段（与 login-throttle 同口径） */
-function clientIp(): string {
-	const headers = (http.headers ?? {}) as Record<string, string>;
-	return String(headers["x-forwarded-for"] ?? headers["x-real-ip"] ?? "unknown").split(",")[0].trim();
+/** 客户端 IP：XFF 最右非空段（与 login-throttle 共用 clientIpFromHeaders 同一提取规则） */
+export function clientIp(): string {
+	return clientIpFromHeaders(http.headers);
 }
 
 /** 运行时依赖：oj isolate 的 crypto 增补面（无 randomUUID/sha256 时需要显式报缺，不静默降级） */

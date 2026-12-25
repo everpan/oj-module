@@ -12,18 +12,22 @@
 import fs from "node:fs";
 import { parse } from "yaml";
 
-/** 取 `server:` 段；缺失/非对象 → 空对象（调用方按 miss 处理） */
-function readServerBlock(configPath: string): Record<string, unknown> {
-	let doc: unknown;
+/**
+ * 解析 YAML 并把读文件/YAML 语法错误统一包装为人话提示。
+ * 注意（现状保留）：readFileSync 在 try 内，文件不存在 ENOENT 也走该提示而非原生 ENOENT。
+ */
+export function parseOjYamlWithHint(readText: () => string, configPath: string): unknown {
 	try {
-		doc = parse(fs.readFileSync(configPath, "utf-8"));
+		return parse(readText());
 	}
 	catch (error) {
-		throw new Error(
-			`[ojm] ${configPath} 解析失败（不是合法 YAML）：${(error as Error).message}\n`
-			+ "该文件由 ojm init 生成，改动后请用 YAML 语法检查确认缩进与引号。",
-		);
+		throw new Error(`[ojm] ${configPath} 解析失败（不是合法 YAML）：${(error as Error).message}\n该文件由 ojm init 生成，改动后请用 YAML 语法检查确认缩进与引号。`);
 	}
+}
+
+/** 取 `server:` 段；缺失/非对象 → 空对象（调用方按 miss 处理） */
+function readServerBlock(configPath: string): Record<string, unknown> {
+	const doc = parseOjYamlWithHint(() => fs.readFileSync(configPath, "utf-8"), configPath);
 	const server = (doc as { server?: unknown } | null | undefined)?.server;
 	return server && typeof server === "object" ? server as Record<string, unknown> : {};
 }
@@ -45,16 +49,7 @@ export function readOjServerField(configPath: string, field: string): string | u
  * CLI 折叠 upsert 同名挂载，与配置文件一致）。
  */
 export function readOjApiPrefix(configPath: string): string {
-	let doc: unknown;
-	try {
-		doc = parse(fs.readFileSync(configPath, "utf-8"));
-	}
-	catch (error) {
-		throw new Error(
-			`[ojm] ${configPath} 解析失败（不是合法 YAML）：${(error as Error).message}\n`
-			+ "该文件由 ojm init 生成，改动后请用 YAML 语法检查确认缩进与引号。",
-		);
-	}
+	const doc = parseOjYamlWithHint(() => fs.readFileSync(configPath, "utf-8"), configPath);
 	const mounts = (doc as { mounts?: unknown } | null | undefined)?.mounts;
 	if (Array.isArray(mounts)) {
 		for (const entry of mounts) {
