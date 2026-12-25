@@ -18,7 +18,7 @@ export const API_PREFIX = "/oj-market";
 export const MODULE_PREFIX = "/oj-market";
 
 /**
- * 模块 entry 的 onInit 里一行创建（构造即 install）：完成 apiPrefix 登记 +
+ * 模块 entry 的 lifecycle.onInit(ctx) 里一行创建（构造即 install）：完成 apiPrefix 登记 +
  * scoped request 绑定，返回绑好前缀的端点函数集合。一模块一 client；
  * 重复构造幂等安全（前缀重复登记同值、request 重绑同值）。
  */
