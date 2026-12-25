@@ -9,10 +9,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
-import { initSync, parse as lexModule } from "es-module-lexer";
 import { build } from "vite";
 import { parse as parseYaml } from "yaml";
 import { assertModuleList, loadSiteConfig, mergeModuleList, resolveModuleEntry } from "../config";
+import { lexEsm as lexForScan } from "../esm-lexer";
 import { moduleDir, resolveLayout, scanModules } from "../layout";
 import { isPrebuiltDep, isSharedDep, SHARED_DEPS } from "../shared-deps";
 import { checkSharedVersions, resolveShellDist } from "../versions";
@@ -94,15 +94,6 @@ function warnUnsharedDeps(projectRoot: string) {
 			+ "     若它应与宿主共用，请加入 SHARED_DEPS 并在宿主 importmap 中映射（设计文档 C8）",
 		);
 	}
-}
-
-let lexReady = false;
-function lexForScan(source: string): ReturnType<typeof lexModule> {
-	if (!lexReady) {
-		initSync();
-		lexReady = true;
-	}
-	return lexModule(source);
 }
 
 /**

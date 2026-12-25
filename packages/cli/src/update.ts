@@ -30,8 +30,10 @@ import {
 	BACKUP_KEEP,
 	currentCliVersion,
 	fmtDrift,
+	installAndVendorStage,
+	makeUpgradeRollback,
+	refreshBundledCdn,
 	resolveContext,
-	restoreBackup,
 	SCOPE_CLI,
 	SCOPE_RT,
 	takeBackup,
@@ -39,7 +41,6 @@ import {
 	withStageCleanup,
 } from "./deploy";
 import { UsageError } from "./exit-codes";
-import { placeBundledSolutions } from "./init";
 import { collectDefaultModuleDrift } from "./scaffold-guard";
 import { readLocalVersion } from "./vendor";
 
@@ -107,37 +108,10 @@ async function runUpdateProject(ctx: Ctx, projectRoot: string, opts: UpdateOptio
 		throw new Error(`[ojm] 备份失败（升级已中止，工程未改动）：${(e as Error).message}`);
 	}
 
-	const rollback = (stageNo: string, error: unknown): never => {
-		const msg = error instanceof Error ? error.message : String(error);
-		log(`升级失败（阶段 ${stageNo}）：${msg}——正在回滚备份…`);
-		try {
-			restoreBackup(projectRoot, backupDir);
-			runCmd("pnpm", ["install"], projectRoot);
-		}
-		catch (rb) {
-			throw new Error(`[ojm] 升级失败（阶段 ${stageNo}）：${msg}\n⚠️ 自动回滚也失败：${(rb as Error).message}——请从备份手动恢复：${backupDir}`);
-		}
-		throw new Error(`[ojm] 升级失败（阶段 ${stageNo}）：${msg}\n已回滚至升级前状态（备份保留在 ${backupDir}）`);
-	};
+	const rollback = makeUpgradeRollback(projectRoot, backupDir, log, runCmd);
 
-	// S3 换版（显式 --registry 时转发给 pnpm add：用户的 registry 意图必须贯穿全链路）
-	try {
-		log(`安装 ${SCOPE_CLI}@${target} + ${SCOPE_RT}@${runtimeVersion}…`);
-		runCmd("pnpm", addArgs, projectRoot);
-	}
-	catch (e) {
-		rollback("S3 pnpm add", e);
-	}
-
-	// S4 二进制覆盖：vendor 先行，否则 init 的能力闸门会拒低于门禁的旧 bin/oj
-	try {
-		log("以新版本 CLI 跑 ojm vendor（覆盖升级 bin/ 二进制）…");
-		spawnOjm(ojmBin, ["vendor"], projectRoot, childEnv);
-	}
-	catch (e) {
-		log("bin/ 不在回滚面：vendor 已装的新二进制与旧框架可共存（能力闸门保证兼容）");
-		rollback("S4 vendor", e);
-	}
+	// S3 换版 + S4 二进制覆盖（共用 deploy.ts installAndVendorStage；注释保留 S4 先于 init 的约束）
+	installAndVendorStage(projectRoot, { log, runCmd, spawnOjm, ojmBin, childEnv, addArgs, target, runtimeVersion }, rollback);
 
 	// S5 源码同步：新 CLI init --yes 覆盖 src/app、src/oj-market 为上游版本
 	try {
@@ -158,13 +132,7 @@ async function runUpdateProject(ctx: Ctx, projectRoot: string, opts: UpdateOptio
 	}
 
 	// S7 随站 bundle 刷新（派生数据，best-effort）
-	try {
-		const placed = placeBundledSolutions(projectRoot, path.join(projectRoot, "node_modules", "@oj-module", "cli", "shell-dist", "bundles"));
-		log(placed ? `cdn/ 随站 bundle 已刷新 ${placed.files.length} 个（bundles.json 意图标记已重写）` : "新 CLI 未内置随站 bundle，跳过 cdn/ 刷新");
-	}
-	catch (e) {
-		log(`⚠️ cdn/ 随站 bundle 刷新失败（不影响升级结果）：${(e as Error).message}——可重跑 ojm init --yes 或手动放置 bundle 补齐`);
-	}
+	refreshBundledCdn(projectRoot, log);
 
 	log(`脚手架升级完成：${SCOPE_CLI} ${current} → ${target}（源码已同步，dist/ 已重编译）。如需回退，可用备份：${backupDir}`);
 	return { status: "updated", to: target, backupDir };
