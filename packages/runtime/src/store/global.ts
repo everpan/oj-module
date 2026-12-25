@@ -29,6 +29,16 @@ const initialState = {
 
 const defaultHomePath = import.meta.env.VITE_BASE_HOME_PATH || "/home";
 
+/** 首页路径前端统一校验与归一：非法返回 null，空串/纯空白返回 ""（调用方决定回落目标），合法去尾斜杠 */
+export function normalizeHomePathInput(path: string | null | undefined): string | null {
+	const trimmed = (path ?? "").trim();
+	if (!trimmed)
+		return "";
+	if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /[\s\\?#]/.test(trimmed))
+		return null;
+	return trimmed.replace(/\/+$/, "") || "/";
+}
+
 type GlobalState = typeof initialState;
 
 interface GlobalAction {
@@ -62,12 +72,10 @@ export const useGlobalStore = create<GlobalState & GlobalAction>(set => ({
 	},
 
 	setHomePath: (path: string) => {
-		const trimmed = (path ?? "").trim();
-		if (!trimmed)
-			return set({ homePath: defaultHomePath });
-		if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /[\s\\?#]/.test(trimmed))
+		const normalized = normalizeHomePathInput(path);
+		if (normalized === null)
 			return;
-		return set({ homePath: trimmed.replace(/\/+$/, "") || "/" });
+		return set({ homePath: normalized || defaultHomePath });
 	},
 
 }));

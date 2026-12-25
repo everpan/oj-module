@@ -18,7 +18,7 @@ import { usePreferencesStore } from "#src/store/preferences";
 
 import { useUserStore } from "#src/store/user";
 import { getExplicitRedirectPath } from "#src/utils/get-redirect-path";
-import { getHomePath } from "#src/utils/resolve-home-path";
+import { useHomePath } from "#src/utils/resolve-home-path";
 
 import { removeDuplicateRoutes } from "./utils";
 
@@ -47,6 +47,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 	const userRoles = useUserStore(state => state.roles);
 	const { setAccessStore, isAccessChecked, routeList } = useAccessStore();
 	const { enableBackendAccess, enableFrontendAceess } = usePreferencesStore(state => state);
+	const homePath = useHomePath();
 
 	/**
 	 * 模块路由是经清单信任校验后加载的受信 bundle（P5.5/O5），与宿主用户体系
@@ -308,7 +309,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 		}
 		return (
 			<Navigate
-				to={getHomePath()}
+				to={homePath}
 				replace
 			/>
 		);
@@ -344,7 +345,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 	if (pathname === "/") {
 		return (
 			<Navigate
-				to={getHomePath()}
+				to={homePath}
 				replace
 			/>
 		);

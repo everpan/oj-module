@@ -76,3 +76,33 @@
 - S5（模板 `login.tsx` 同步 `home_path` 入 `globalStore`）与 App `AuthGuard` `/login` 分支跳转改动，未单建重组件测试（需桩整套 router/请求层，成本高于收益），由 `typecheck`、两套模板/运行时全量回归与代码核对覆盖。
 - 全栈评审报告末尾（M3 测试建议之后极少量文字）因消息平台截断未完整收齐，已用其余三位专家的交叉项覆盖同一批问题面，未阻断修复。
 - 已知非阻断外观项：改首页后旧的默认页签在 `openTabs` 中保留历史 `closable:false`（右键菜单仍可关），刻意不做全局 `closable` 重算以免覆盖业务自定义。
+
+---
+
+## 5. 迟到评审尾报核对与补遗（2026-12-25 09:06–09:12）
+
+背景：四位专家的 idle 尾报（含此前截断的全栈 M3–L3 段）在 Round2 提交 `44e47264` 后才送达。逐项核对源码后，绝大多数项（H1 契约、H2 tabs 对齐、M1 shell 首路由、M3 `login.tsx`/`web/exception`、M4 重复订阅部分、`/` 与 `/login` 自指、L1 `home_path` 注释）已在 Round2 覆盖。剩余增量处置如下：
+
+| 尾报项 | 处置 | 说明 |
+| --- | --- | --- |
+| 全栈 M4 / 站点 3：`tabItems` 映射非首页 `closable:true` | **不采纳（维持 Round2 结论）** | 业务路由可显式声明 `closable:false`（经 `addTab` 写入 `openTabs`），映射层一刀切覆写为 `true` 会破坏业务页不可关语义，违反「不改变原有功能」。旧默认页签仅在未再次访问前残留无 X 按钮，右键菜单仍可关，属可接受外观项 |
+| 全栈 M4 附带：`setHomePath` 与 `resolveAccessibleHome` 校验/去尾斜杠规则两处复制（加上后端共三处） | **补（DRY）** | 前端抽 `normalizeHomePathInput` 放在 `store/global.ts` 导出（`resolve-home-path.ts` 已依赖 `global.ts`，反向导出零循环依赖）；空串返回 `""` 由调用方各自决定「重置默认」还是「回落 fallback」，非法返回 `null`。后端跨包不强行共享 |
+| 全栈 L2：`AuthGuard` 渲染期用非响应式 `getHomePath()` | **补** | 改在 `AuthGuard` 顶部 hook 区调 `useHomePath()`，两处 `<Navigate to={homePath}>` 共用；`home_path` 晚于守卫首帧加载完成（Boot 匿名请求后返回）时能自动更新跳转目标，且 `useHomePath` 已排除 `/login` 自指 |
+| 全栈 L3：`home-path.test.tsx` 改 store 无 `afterEach` 恢复，且 `setHomePath("/wiki")` 后未断言已挂载 hook 的 `result.current` 更新 | **补（测试先行）** | 补 `afterEach` 复位 `homePath`/`routeList`/`roles`，补 `expect(result.current).toBe("/wiki")` 验证 hook 响应式，补 `normalizeHomePathInput` 用例 |
+| 全栈 L3：`seed.pg.sql` 新增行 `ON CONFLICT (key) DO NOTHING` 与全文件 `ON CONFLICT DO NOTHING` 风格不一 | **补** | 去掉冲突列 `(key)`（`key` 为主键，PG 语义完全等价，统一文件风格） |
+| 全栈 L1：`LoginMethods.home_path?: string` 可选 vs 后端 `required` | **不采纳改必填** | runtime 包可能对接未升级的旧后端（其 `login-methods` 不返 `home_path`），保留可选 + 注释说明「空串=默认首页」更安全 |
+
+### 补遗 BDD 用例与任务
+
+- 用例 N1：`normalizeHomePathInput(" /wiki/ ")` → `"/wiki"`、`normalizeHomePathInput("   ")` → `""`、`normalizeHomePathInput("//evil")` / `("a b")` → `null`。
+- 用例 N2：`useHomePath()` 挂载在 `homePath="/home"` 时 `result.current === "/home"`，调用 `setHomePath("/wiki")` 后不重挂载即更新为 `"/wiki"`（先跑 RED：新函数未导出时测试失败）。
+
+- [x] R-T7 迟到尾报核对、补遗文档落盘
+- [x] R-T8 先写 N1/N2 与 `afterEach` 测试看 RED → 实现 `normalizeHomePathInput` 收敛 + `AuthGuard` 用 `useHomePath()` + PG seed 风格统一
+- [x] R-T9 回归（eslint、两套 tsc、home-path/shell/模板后端/parity）、重建 `shell-dist`/`runtime/dist`、提交并回填本节总结
+
+### 补遗实施总结（耗时约 8 分钟，09:06–09:14）
+
+- TDD 执行：先补 `normalizeHomePathInput` 7 行参数表与 `result.current` 响应式断言跑出 RED（新导出不存在 + 外部 store 更新未经 `act` 不触发重渲染，测试用 `act` 修正后跑产品代码）。
+- 编码发现并修正一处新用例预期偏差：`"///"` 在既有实现里因 `startsWith("//")` 本就判为非法（协议相对地址前缀），并非归一成 `"/"`；为恪守「不改变原有功能」，保留原判定、修正测试预期，未顺手放宽规则。
+- 验证：`home-path`（32 用例）+ shell 静态断言 + `runtime-exports` + 登录/异常路由相关测试全过；根 `tsc` 通过；eslint 0 error；三方言迁移 parity 8/8 通过；已执行 `pnpm --filter @oj-module/cli build:shell` 同步 `runtime/dist` 与 `shell-dist`。

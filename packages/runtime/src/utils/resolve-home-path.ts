@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { matchRoutes } from "react-router";
 import { exceptionPath, loginPath } from "#src/router/extra-info";
 import { useAccessStore } from "#src/store/access";
-import { useGlobalStore } from "#src/store/global";
+import { normalizeHomePathInput, useGlobalStore } from "#src/store/global";
 import { useUserStore } from "#src/store/user";
 
 /** 配置首页不可达时的兜底：真实内置首页 `/home` */
@@ -22,10 +22,9 @@ export function resolveAccessibleHome(
 	roles: string[],
 	fallback: string = FALLBACK_HOME_PATH,
 ): string {
-	const trimmed = (homePath ?? "").trim();
-	if (!trimmed || !trimmed.startsWith("/") || trimmed.startsWith("//") || /[\s\\?#]/.test(trimmed))
+	const target = normalizeHomePathInput(homePath);
+	if (!target)
 		return fallback;
-	const target = trimmed.replace(/\/+$/, "") || "/";
 	if (target === "/" || target === loginPath || target.startsWith(`${exceptionPath}/`))
 		return fallback;
 	if (!routeList?.length)

@@ -1,10 +1,10 @@
 import type { AppRouteRecordRaw } from "#src/router/types";
 
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useAccessStore } from "#src/store/access";
-import { useGlobalStore } from "#src/store/global";
+import { normalizeHomePathInput, useGlobalStore } from "#src/store/global";
 import { useTabsStore } from "#src/store/tabs";
 import { useUserStore } from "#src/store/user";
 import { getExplicitRedirectPath, getRedirectPath } from "#src/utils/get-redirect-path";
@@ -130,9 +130,30 @@ describe("resolveAccessibleHome / getHomePath（可达性回落真实 /home）",
 		const { result } = renderHook(() => useHomePath());
 		expect(result.current).toBe("/home");
 
-		useGlobalStore.getState().setHomePath("/wiki");
+		act(() => useGlobalStore.getState().setHomePath("/wiki"));
 		expect(getHomePath()).toBe("/wiki");
 		expect(getRedirectPath("")).toBe("/wiki");
+		expect(result.current).toBe("/wiki");
+	});
+});
+
+afterEach(() => {
+	useGlobalStore.setState({ homePath: "/home" });
+	useAccessStore.setState({ routeList: [] });
+	useUserStore.setState({ roles: [] });
+});
+
+describe("normalizeHomePathInput（前端首页路径校验与归一单一口径）", () => {
+	it.each([
+		["去空白与尾斜杠", " /wiki/ ", "/wiki"],
+		["根路径归一", "/", "/"],
+		["全斜杠仍属 // 开头按协议相对拒绝", "///", null],
+		["空串或纯空白返回空标记", "   ", ""],
+		["协议相对拒绝", "//evil.com", null],
+		["非 / 开头拒绝", "wiki", null],
+		["含 query/hash/空白/反斜杠拒绝", "/a?b", null],
+	])("%s", (_label, input, expected) => {
+		expect(normalizeHomePathInput(input)).toBe(expected);
 	});
 });
 
