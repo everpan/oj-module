@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { assertSolutionFileContract } from "../bundle";
 import { deriveManifestRoutes } from "../manifest-routes-derive";
 import { createSolution } from "../new";
 
@@ -84,4 +85,22 @@ describe("ojm new --api 骨架可路由（BDD）", () => {
 		expect(derived.length).toBe(1);
 		expect(derived[0]!.category).toBe("main");
 	});
+
+	it("给定 createSolution(api: true, layout: container)，health 指向匿名 ping 且过 C2-33 与严格 smoke 门禁（2026-12-25 演练）", async () => {
+		const root = projectRoot();
+		const result = createSolution(root, "crm", { api: true, layout: "container" });
+		const { parse: yamlParse } = await import("yaml");
+		const doc = yamlParse(fs.readFileSync(path.join(result.dir, "solution.yaml"), "utf8")) as Record<string, unknown>;
+		expect(doc.health).toBe("/crm/ping");
+		const prev = process.env.OJM_READINESS_STRICT;
+		process.env.OJM_READINESS_STRICT = "1";
+		try {
+			await expect(assertSolutionFileContract(root)).resolves.toBeUndefined();
+		}
+		finally {
+			if (prev === undefined)
+				delete process.env.OJM_READINESS_STRICT;
+			else process.env.OJM_READINESS_STRICT = prev;
+		}
+	}, 60_000);
 });

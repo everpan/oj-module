@@ -143,6 +143,9 @@ function solutionYaml(name: string, withApi: boolean | undefined): string {
 			// ping 匿名可达必须在契约声明（fixture.ts 同形状）；漏声明安装预检 anonymous_residual 拒装
 			`  anonymous: ["${name}/ping"]`,
 			"",
+			// 冒烟探针指向匿名 ping（页面 routes 会被 smoke 当 API 探而 404 回滚；子路径过 C2-33）
+			`health: /${name}/ping`,
+			"",
 		].join("\n")
 		: "";
 	return `# 方案契约：ojm build --bundle 的入口（字段规范见 devkit 手册 §11.1；
