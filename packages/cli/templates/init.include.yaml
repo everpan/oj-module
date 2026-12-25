@@ -131,6 +131,8 @@ include:
   # home 只列 routes/locales/pages：其 api 模块是 demo-only 不进脚手架，__client
   # 留着会指向不存在的端点（见顶部说明），故逐子路径收录而不是整棵 src/app/web。
   - src/app/web/entry.ts
+  # 根部 CSS 模块声明（config 页副作用 import css 的 tsc 类型，漏收会让新工程报 TS2882）
+  - src/app/web/css-modules.d.ts
   - src/app/web/home/routes.ts
   - src/app/web/home/locales
   - src/app/web/home/pages

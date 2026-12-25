@@ -158,6 +158,32 @@ describe("保护集与不变量", () => {
 			expect(f.startsWith("src/app/") || f.startsWith("src/oj-market/"), f).toBe(true);
 	});
 
+	it("保护集 .d.ts 覆盖 src/app/web 根部 CSS 声明，fresh init 不会因 TS2882 挂 tsc（行为级）", async () => {
+		const { spawnSync } = await import("node:child_process");
+		const tDir = templatesRoot();
+		const files = protectedTemplateFiles(tDir, readInitInclude(tDir));
+		// src/app/web 整目录未入清单（home/__client 须排除），根部 css-modules.d.ts 须单独在保护集
+		expect(files).toContain("src/app/web/css-modules.d.ts");
+		// 用保护集内实际下发的 .d.ts 搭最小 tsc 工程编译 CSS 副作用导入
+		const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "ojm-css-tsc-"));
+		try {
+			for (const rel of files.filter(f => f.endsWith(".d.ts")))
+				put(sandbox, rel, fs.readFileSync(path.join(tDir, rel), "utf-8"));
+			put(sandbox, "config-styles.css", ".x { color: red; }\n");
+			put(sandbox, "main.ts", "import \"./config-styles.css\";\nexport default 1;\n");
+			put(sandbox, "tsconfig.json", JSON.stringify({
+				compilerOptions: { target: "ESNext", moduleResolution: "bundler", strict: true, noEmit: true },
+				include: ["main.ts", ...files.filter(f => f.endsWith(".d.ts"))],
+			}));
+			const tscBin = path.resolve(import.meta.dirname, "../../node_modules/typescript/bin/tsc");
+			const r = spawnSync(process.execPath, [tscBin, "-p", sandbox], { encoding: "utf-8" });
+			expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+		}
+		finally {
+			fs.rmSync(sandbox, { recursive: true, force: true });
+		}
+	}, 60_000);
+
 	it("不变量：保护集内模板文件不得含占位符与 demo-only 区间（init 拷贝时会改写这些，留着必造成门禁假阳性）", () => {
 		const templatesDir = templatesRoot();
 		for (const rel of protectedTemplateFiles(templatesDir, readInitInclude(templatesDir))) {
