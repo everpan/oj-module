@@ -1,5 +1,6 @@
 import { AppstoreOutlined, ArrowLeftOutlined } from "@ant-design/icons";
 
+import { getHomePath } from "@oj-module/runtime";
 import { Button, Result, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -25,7 +26,7 @@ export default function UnknownComponent() {
 						icon={<ArrowLeftOutlined />}
 						type="primary"
 						onClick={() => {
-							navigate(import.meta.env.VITE_BASE_HOME_PATH);
+							navigate(getHomePath());
 						}}
 					>
 						{t("common.backHome")}

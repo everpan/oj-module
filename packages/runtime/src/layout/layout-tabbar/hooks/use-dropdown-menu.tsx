@@ -14,8 +14,8 @@ import { useLocation, useNavigate } from "react-router";
 
 import { removeTrailingSlash } from "#src/router/utils/remove-trailing-slash";
 import { useTabsStore } from "#src/store/tabs";
+import { useHomePath } from "#src/utils/resolve-home-path";
 
-const homePath = import.meta.env.VITE_BASE_HOME_PATH;
 /**
  * 标签页操作的键值对象
  * @readonly
@@ -56,6 +56,7 @@ export function useDropdownMenu() {
 		setIsRefresh,
 	} = useTabsStore();
 	const { refresh } = useKeepAliveContext();
+	const homePath = useHomePath();
 	/**
 	 * 生成菜单项
 	 * @param {string} tabKey - 当前标签页的键
@@ -104,7 +105,7 @@ export function useDropdownMenu() {
 				disabled: tabKey === homePath,
 			},
 		];
-	}, [t, activeKey, openTabs]);
+	}, [t, activeKey, openTabs, homePath]);
 
 	/**
 	 * 定义菜单操作与对应的处理函数
@@ -157,7 +158,7 @@ export function useDropdownMenu() {
 		[TabActionKeys.CLOSE_LEFT]: closeLeftTabs,
 		[TabActionKeys.CLOSE_OTHERS]: closeOtherTabs,
 		[TabActionKeys.CLOSE_ALL]: closeAllTabs,
-	}), [refresh, setIsRefresh, runBeforeClose, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs, pathname, navigate]);
+	}), [refresh, setIsRefresh, runBeforeClose, removeTab, closeRightTabs, closeLeftTabs, closeOtherTabs, closeAllTabs, pathname, navigate, homePath]);
 
 	/**
 	 * 处理菜单点击事件

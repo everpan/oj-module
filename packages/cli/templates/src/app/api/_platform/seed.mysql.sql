@@ -30,3 +30,4 @@ INSERT IGNORE INTO sys_setting (`key`, module, `group`, type, value, default_val
 INSERT IGNORE INTO sys_setting (`key`, module, `group`, type, value, default_value, label_key, secret, update_time) VALUES ('ldap_base_dn', 'ldap', 'ldap', 'string', '', '', 'system:setting.ldap_base_dn', 0, 0);
 INSERT IGNORE INTO sys_setting (`key`, module, `group`, type, value, default_value, label_key, secret, update_time) VALUES ('ldap_uid_attr', 'ldap', 'ldap', 'string', 'uid', 'uid', 'system:setting.ldap_uid_attr', 0, 0);
 INSERT IGNORE INTO sys_setting (`key`, module, `group`, type, value, default_value, label_key, secret, update_time) VALUES ('ldap_email_attr', 'ldap', 'ldap', 'string', 'mail', 'mail', 'system:setting.ldap_email_attr', 0, 0);
+INSERT IGNORE INTO sys_setting (`key`, module, `group`, type, value, default_value, label_key, secret, update_time) VALUES ('framework.home_path', 'framework', 'general', 'string', '/home', '/home', 'system:setting.home_path', 0, 0);

@@ -36,6 +36,7 @@ import {
 	useAccessStore,
 	useAuthStore,
 	useGlobalStore,
+	useHomePath,
 	usePreferences,
 	useUserStore,
 } from "@oj-module/runtime";
@@ -178,10 +179,15 @@ let shellRouter: ReturnType<typeof createBrowserRouter> | null = null;
  * 宿主路由表 children：index 重定向 + 模块路由（getHostRoutes 同源重写）+
  * catch-all 兜底。Boot 建表与登录后重登记共用同一构建口，保证两处同源。
  */
+function ShellHomeRedirect() {
+	const homePath = useHomePath();
+	return <Navigate to={homePath} replace />;
+}
+
 function buildShellChildren() {
 	const hostRoutes = getHostRoutes();
 	return [
-		{ index: true, element: <Navigate to={hostRoutes[0]?.path ?? "/"} replace /> },
+		{ index: true, element: <ShellHomeRedirect /> },
 		...hostRoutes,
 		// 风险项 §9.1：非管理员直达角色受限路由（如 /system/*）时，
 		// B16 过滤后该路由不在 getRoutes() 内 → React Router 无匹配。
@@ -333,10 +339,13 @@ function Boot() {
 				]);
 				if (siteRes?.ok) {
 					try {
-						const env = await siteRes.json() as { data?: { site_title?: unknown } };
+						const env = await siteRes.json() as { data?: { site_title?: unknown, home_path?: unknown } };
 						const title = env?.data?.site_title;
 						if (typeof title === "string" && title.trim())
 							useGlobalStore.getState().setSiteTitle(title);
+						const homePath = env?.data?.home_path;
+						if (typeof homePath === "string")
+							useGlobalStore.getState().setHomePath(homePath);
 					}
 					catch { /* 站点标题是增强面，解析失败不阻断启动 */ }
 				}

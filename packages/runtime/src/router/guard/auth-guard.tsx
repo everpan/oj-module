@@ -18,6 +18,7 @@ import { usePreferencesStore } from "#src/store/preferences";
 
 import { useUserStore } from "#src/store/user";
 import { getRedirectPath } from "#src/utils/get-redirect-path";
+import { getHomePath } from "#src/utils/resolve-home-path";
 
 import { removeDuplicateRoutes } from "./utils";
 
@@ -306,7 +307,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 		}
 		return (
 			<Navigate
-				to={import.meta.env.VITE_BASE_HOME_PATH}
+				to={getHomePath()}
 				replace
 			/>
 		);
@@ -342,7 +343,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 	if (pathname === "/") {
 		return (
 			<Navigate
-				to={import.meta.env.VITE_BASE_HOME_PATH}
+				to={getHomePath()}
 				replace
 			/>
 		);

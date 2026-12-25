@@ -6,7 +6,7 @@
 		"userRoles": "成员资格",
 		"roles": "角色权限",
 		"oplog": "操作日志",
-		"settings": "站点设置",
+		"settings": "站点管理",
 		"wecom": "企微集成",
 		"mcp": "MCP 服务",
 		"bot": "机器人接入",
@@ -285,7 +285,8 @@
 		"wecom_enabled": "启用企业微信登录",
 		"ldap_base_dn": "LDAP Base DN",
 		"ldap_uid_attr": "LDAP UID 属性",
-		"ldap_email_attr": "LDAP 邮箱属性"
+		"ldap_email_attr": "LDAP 邮箱属性",
+		"home_path": "首页路由"
 	},
 	"perm": {
 		"platform_org_read_all": "组织架构全量读权限",

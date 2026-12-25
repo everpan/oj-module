@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import logo from "#src/assets/svg/logo.svg?url";
 
 import { useGlobalStore } from "../../../store/global";
+import { getHomePath } from "../../../utils/resolve-home-path";
 import { headerHeight } from "../../constants";
 
 const { Title } = Typography;
@@ -26,7 +27,7 @@ export function Logo({ sidebarCollapsed, className }: LogoProps) {
 		<div
 			style={{ height: headerHeight }}
 			className={clsx("flex items-center justify-center gap-2 cursor-pointer", className)}
-			onClick={() => navigate(import.meta.env.VITE_BASE_HOME_PATH)}
+			onClick={() => navigate(getHomePath())}
 		>
 			<img
 				src={logo}

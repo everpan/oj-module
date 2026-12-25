@@ -6,7 +6,7 @@
 		"userRoles": "Membership",
 		"roles": "Roles & Permissions",
 		"oplog": "Audit Log",
-		"settings": "Site Settings",
+		"settings": "Site Management",
 		"wecom": "WeCom Integration",
 		"mcp": "MCP Services",
 		"bot": "Bot Access",
@@ -285,7 +285,8 @@
 		"wecom_enabled": "Enable WeCom login",
 		"ldap_base_dn": "LDAP Base DN",
 		"ldap_uid_attr": "LDAP UID Attribute",
-		"ldap_email_attr": "LDAP Email Attribute"
+		"ldap_email_attr": "LDAP Email Attribute",
+		"home_path": "Home Route"
 	},
 	"perm": {
 		"platform_org_read_all": "Org directory: read all",

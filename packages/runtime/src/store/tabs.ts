@@ -3,6 +3,7 @@ import type { TabPaneProps } from "antd";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { useGlobalStore } from "#src/store/global";
 import { usePreferencesStore } from "#src/store/preferences";
 import { getAppNamespace } from "#src/utils/get-app-namespace";
 
@@ -244,7 +245,7 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				 * @en Remove a tab.
 				 */
 				removeTab: async (routePath: string) => {
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+					const homePath = useGlobalStore.getState().homePath;
 
 					// 如果是首页，不允许关闭
 					if (!routePath?.length || routePath === homePath || closingKeys.has(routePath))
@@ -276,7 +277,7 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				closeLeftTabs: async (routePath: string) => {
 					if (closingKeys.has(routePath))
 						return;
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+					const homePath = useGlobalStore.getState().homePath;
 					const keys = [...get().openTabs.keys()];
 					const idx = keys.indexOf(routePath);
 					if (idx < 0)
@@ -292,7 +293,7 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				closeOtherTabs: async (routePath: string) => {
 					if (closingKeys.has(routePath))
 						return;
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+					const homePath = useGlobalStore.getState().homePath;
 					await guardAndClose(
 						[...get().openTabs.keys()].filter(k => k !== homePath && k !== routePath),
 						() => routePath,
@@ -304,7 +305,7 @@ export const useTabsStore = create<TabsState & TabsAction>()(
 				 * @en Close all tabs.
 				 */
 				closeAllTabs: async () => {
-					const homePath = import.meta.env.VITE_BASE_HOME_PATH;
+					const homePath = useGlobalStore.getState().homePath;
 					await guardAndClose([...get().openTabs.keys()].filter(k => k !== homePath), () => homePath);
 				},
 

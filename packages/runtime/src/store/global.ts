@@ -19,7 +19,15 @@ const initialState = {
 	 * 回传）调用 setSiteTitle 覆盖；站点设置页保存后即时覆盖。**DB 为权威，env 仅为兜底**。
 	 */
 	siteTitle: import.meta.env.VITE_GLOB_APP_TITLE || "Omni Solutions",
+
+	/**
+	 * 站点首页路由：初值取构建期 `VITE_BASE_HOME_PATH`（宿主预构建为 `/home`），
+	 * 运行期由宿主启动读匿名端点回传的 `framework.home_path` 覆盖，站点管理页保存即覆盖。
+	 */
+	homePath: import.meta.env.VITE_BASE_HOME_PATH || "/home",
 };
+
+const defaultHomePath = import.meta.env.VITE_BASE_HOME_PATH || "/home";
 
 type GlobalState = typeof initialState;
 
@@ -28,6 +36,8 @@ interface GlobalAction {
 	closeGlobalSpin: () => void
 	/** 注入运行期站点标题；空值忽略，保留兜底值 */
 	setSiteTitle: (title: string) => void
+	/** 注入运行期首页路由；空串恢复默认，非站内路径忽略 */
+	setHomePath: (path: string) => void
 };
 
 export const useGlobalStore = create<GlobalState & GlobalAction>(set => ({
@@ -49,6 +59,15 @@ export const useGlobalStore = create<GlobalState & GlobalAction>(set => ({
 		const next = title.trim();
 		if (next)
 			return set({ siteTitle: next });
+	},
+
+	setHomePath: (path: string) => {
+		const trimmed = (path ?? "").trim();
+		if (!trimmed)
+			return set({ homePath: defaultHomePath });
+		if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /[\s\\?#]/.test(trimmed))
+			return;
+		return set({ homePath: trimmed.replace(/\/+$/, "") || "/" });
 	},
 
 }));

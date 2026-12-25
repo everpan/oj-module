@@ -69,7 +69,7 @@ test.describe("system 模块路由登录后重登记（templates）", () => {
 		// 三级菜单（2026-11-08）：站点设置/企微集成 下沉到「框架管理」分组，先展开分组
 		await page.getByText("基础管理", { exact: true }).first().click();
 
-		const settings = page.getByText("站点设置", { exact: true }).first();
+		const settings = page.getByText("站点管理", { exact: true }).first();
 		await expect(settings).toBeVisible({ timeout: 10_000 });
 		await settings.click();
 		await expect(page.locator("body")).toContainText("站点标题", { timeout: 10_000 });

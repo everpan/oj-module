@@ -55,6 +55,7 @@ function SettingRow({ item, t, onSave }: { item: SettingItem, t: TFunction, onSa
 		<Space>
 			<Input
 				style={{ width: 320 }}
+				placeholder={item.key === "framework.home_path" ? "/home" : undefined}
 				value={draft ?? item.value ?? ""}
 				onChange={e => setDraft(e.target.value)}
 				onPressEnter={() => draft !== null && save(draft)}
@@ -88,6 +89,10 @@ export default function SettingsPage() {
 			// 三处立刻刷新，无需刷新页面（其他用户下次启动由 host 的匿名端点注入）。
 			if (vars.key === "framework.site_title")
 				useGlobalStore.getState().setSiteTitle(vars.value);
+			// 首页路由即时生效：写入 runtime globalStore 后 tabbar / 后续跳转立即使用；
+			// 空串由 setHomePath 重置回默认 /home（当前已停在不合法首页上时不强拽，下次访问 / 或登录跳转生效）。
+			if (vars.key === "framework.home_path")
+				useGlobalStore.getState().setHomePath(vars.value);
 		},
 		onError: e => message.error(explainError(e, t)),
 	});
