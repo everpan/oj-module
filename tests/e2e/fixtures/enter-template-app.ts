@@ -47,6 +47,8 @@ export async function enterTemplateApp(
 ): Promise<void> {
 	const username = account.username ?? "admin";
 	const password = account.password ?? "aA123456";
+	// 全量套件同 IP 密集登录会撞 login:ip:<ip> 30 次/60s 窗口（login-throttle.ts）致 429 偶发失败；无 e2e 断言登录 429，窄清该前缀
+	execFileSync("sqlite3", [DB_PATH, "DELETE FROM sys_rate_window WHERE rate_key LIKE 'login:ip:%';"]);
 	await page.goto("/");
 	const submit = page.locator("form button[type=\"submit\"]").first();
 	await expect(submit).toBeVisible({ timeout: 15_000 });
