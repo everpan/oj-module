@@ -33,7 +33,7 @@ import { createStateStore } from "#/_platform/_lifecycle/state";
 import { getTask, readTasks } from "#/_platform/_lifecycle/tasks";
 import { createTrustStore, isValidKeyId } from "#/_platform/_lifecycle/trust";
 import { computeUninstallImpact, runUninstall } from "#/_platform/_lifecycle/uninstall";
-import { respond } from "#/_platform/_shared/respond";
+import { fail, respond } from "#/_platform/_shared/respond";
 import { assertSuperAdmin, currentAccess } from "#/_platform/_shared/service/infra/access";
 import { auditOp } from "#/_platform/_shared/service/infra/audit";
 import { allRows, pageArgs } from "#/_platform/_shared/service/infra/query";
@@ -194,10 +194,6 @@ function isObj(v: unknown): v is Record<string, unknown> {
 }
 
 /** 带 status 的可读失败（respond 收口成 json.fail，与 D14/B5 同一通道） */
-function fail(status: number, msg: string): never {
-	throw Object.assign(new Error(msg), { status });
-}
-
 /**
  * canonical origin 惰性解析（REG-CS6）：env.canonicalOrigin 若已由测试/部署注入则直接用，
  * 否则读 `vars.canonical_origin`（优先 config 文件名无关的 vars 全局，回落旧 readCanonicalOrigin

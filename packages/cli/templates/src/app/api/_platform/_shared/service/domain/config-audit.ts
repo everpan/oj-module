@@ -1,5 +1,6 @@
 // 配置审计域（计划 20261215-1540 §6）：页面侧写动作留痕 + 脱敏 doc 全量快照。
 // 共享表 sys_config_audit（仅 superadmin 经 handler 读写）；JSON 列在 service 边界序列化/还原。
+import { fail } from "../../respond";
 import { allRows, pageArgs } from "../infra/query";
 
 export const CONFIG_AUDIT_ACTIONS = ["stage", "reload", "rollback", "revert", "restore"] as const;
@@ -25,10 +26,6 @@ export interface AuditRow {
 	patch_keys: string[]
 	doc_snapshot: unknown
 	created_at: number
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 export async function recordConfigAudit(entry: ConfigAuditEntry): Promise<void> {

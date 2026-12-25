@@ -5,9 +5,12 @@
 // 判权 → respond(() => 域函数) → .schema/.response。表归属清晰，且全部 db.table 落在 _platform
 // 模块上下文（三表本就归 _platform），不依赖各消费模块的 deps 门禁。
 
+import { allRows } from "#/_platform/_shared/service/infra/query";
 // 顶层 select 未写 limit() 会被 db_query.default_limit（默认 100）静默截断：审计表随换签线性
 // 增长，名单也可能破百，故所有全量读一律经 allRows 分批取全（见 infra/query.ts）。
-import { allRows } from "#/_platform/_shared/service/infra/query";
+import { fail as botFail } from "../../respond";
+
+export { botFail };
 
 /**
  * 构造器 where 条件结构（对齐 global.d.ts 的 WhereCond）。本文件是 ES module，而模板
@@ -56,11 +59,6 @@ export interface OboActor {
 /** 秒级时间戳（模板无 nowSecs 全局，统一走这里；三方言无关）。 */
 export function nowSecs(): number {
 	return Math.floor(Date.now() / 1000);
-}
-
-/** respond 风格端点用：抛 Error & {status}，由 failWith 收口成 json.fail（不进则被抹成 500）。 */
-export function botFail(status: number, msg: string): never {
-	throw Object.assign(new Error(msg), { status });
 }
 
 /** 每次换签（成败均）写一行审计；system/obo-audit 端点只读消费此表。 */

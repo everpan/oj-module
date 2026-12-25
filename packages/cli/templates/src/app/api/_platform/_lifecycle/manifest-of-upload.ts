@@ -5,15 +5,12 @@
 // 两侧共用。错误口径：带 status 的可读失败（respond 收口成 json.fail，D14/B5 同通道）。
 
 import type { ExecFace } from "./steps/extract";
+import { fail } from "../_shared/respond";
 import { fsFace } from "./atomic";
 import { flattenBundleRoot } from "./steps/extract";
 import { checkTarVolumeLimits, validateTarListing } from "./tgz-guard";
 
 /** 带 status 的可读失败（respond 收口：err.status → json.fail） */
-function fail(status: number, msg: string): never {
-	throw Object.assign(new Error(msg), { status });
-}
-
 export interface ManifestOfUploadInput {
 	/** 暂存目录（与安装器 staging 同纪律：包体落 upload.tgz 后解包，文件名常量无用户输入） */
 	stagingDir: string

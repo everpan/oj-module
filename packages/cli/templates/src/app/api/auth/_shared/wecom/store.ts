@@ -1,3 +1,4 @@
+import type { WecomBase, WecomKind } from "./config";
 // 企微三张表 + 租户上下文的持久化面（全部走构造器，交给 sql_guard 管租户）。
 //
 // 表定性（与 schema.yaml / config.shared_allow 三处一致）：
@@ -7,7 +8,7 @@
 //
 // permanent_code（= 代开发应用的 secret，全 corp 数据权限）只以 AES-GCM 密文落库（§7.5），
 // 加解密经 deps 注入：Node 侧测试用假实现，运行时走 crypto.aesGcmEncrypt/Decrypt。
-import type { WecomBase, WecomKind } from "./config";
+import { fail } from "#/_platform/_shared/respond";
 
 export interface WecomStoreDeps {
 	encrypt: (plain: string) => string
@@ -48,10 +49,6 @@ export interface LoginTicketRow {
 	uid: number
 	/** 票据所属租户（列名 `owner_tenant`：共享表不声明 tenant_id，见 migration 头注释） */
 	ownerTenant: string
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 /**

@@ -2,20 +2,9 @@ import { respond } from "../../_shared/respond";
 // GET /api/_platform/org/departments —— 部门平铺分页（共享读面）。
 // 与 /org/tree 的差别在**分页与过滤**：大企业别一次拉全树，按 parent / keyword 分片取。
 // parent=0 表示只要根层；不给 parent 即跨层全查（仍受 scope 收窄）。
-import { pageDepartments, resolveReadFace } from "../../_shared/service/domain/org-read";
+import { deptItemSchema, pageDepartments, resolveReadFace } from "../../_shared/service/domain/org-read";
 
-const DEPT_ITEM = {
-	type: "object",
-	required: ["id", "parentId", "name", "orderNo", "memberCount"],
-	properties: {
-		id: { type: "number" },
-		parentId: { type: ["number", "null"] },
-		name: { type: ["string", "null"] },
-		nameEn: { type: ["string", "null"] },
-		orderNo: { type: "number" },
-		memberCount: { type: "number" },
-	},
-} as const;
+const DEPT_ITEM = deptItemSchema();
 
 async function get() {
 	await respond(async () => {

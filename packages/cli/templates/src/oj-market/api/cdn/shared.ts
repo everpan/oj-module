@@ -5,7 +5,10 @@
 // 为什么在这里而非 _platform：文件名/旁车/钳制的消费方全在 oj-market 模块内
 // （_platform 内核不经手发布文件名），归模块私有。
 
-import { isValidKeyId } from "#/_platform/_lifecycle/trust";
+import { isValidKeyId, PUBLIC_KEY_HEX, publicKeyBytes32 } from "#/_platform/_lifecycle/trust";
+import { fail } from "#/_platform/_shared/respond";
+
+export { fail };
 
 // ── 文件名白名单（fail-closed：正则不匹配即 400/跳过，路径逃逸/绝对路径/反斜杠无处通过）──
 // name：C2-01（^[a-z][a-z0-9-]{0,63}$，全小写锚）；version：数字开头（semver 生态实况，
@@ -39,7 +42,6 @@ export function parseUploadFile(raw: string): ParsedUploadFile | null {
 }
 
 // ── .sig 旁车五字段（契约 §2.11 / C2-35，canon 恒 "v2"）───────────────────────────────────
-const PUBLIC_KEY_HEX = /^[0-9a-f]{64}$/;
 const SIG_B64 = /^[A-Z0-9+/]+={0,2}$/i;
 
 export interface SidecarSig {
@@ -98,24 +100,11 @@ export function clampManifest(m: Record<string, unknown>): Record<string, unknow
 	return out;
 }
 
-/** 带 status 的可读失败（respond 收口成 json.fail，D14/B5 同通道） */
-export function fail(status: number, msg: string): never {
-	throw Object.assign(new Error(msg), { status });
-}
-
 /**
  * 公钥指纹工厂（64hex → 32B raw → sha256）：POST /market/trust 混淆代理防线与离线包上传
  * 响应共用——TOFU「指纹逐字核对」不变式的单源实现，勿在调用点各抄一遍 parseInt 循环。
  * sha256 面由调用方注入（env.sha256Hex 回落运行时全局，与 verify 段同口径）。
  */
 export function fingerprintOf(sha256Hex: (data: Uint8Array) => string): (publicKeyHex: string) => string {
-	return publicKeyHex => sha256Hex(hexToBytes32(publicKeyHex));
-}
-
-/** 64hex → 32B raw（Ed25519 公钥；输入非 64hex 时越界字节为 NaN——调用方已过结构校验） */
-function hexToBytes32(hex: string): Uint8Array {
-	const raw = new Uint8Array(32);
-	for (let i = 0; i < 32; i++)
-		raw[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-	return raw;
+	return publicKeyHex => sha256Hex(publicKeyBytes32(publicKeyHex));
 }

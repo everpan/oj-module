@@ -3,21 +3,9 @@ import { respond } from "../../_shared/respond";
 // 不给 dept 即查可见范围内的全部成员（配 keyword 用）。
 // ⚡ includeSub 在 scope=self 下只对「我所在部门」生效：对上级部门一展开就是整棵子树，
 // 那等于绕过自身路径的限制，所以宁可 400 也不静默截断（见 org-read.ts 头注）。
-import { pageMembers, resolveReadFace } from "../../_shared/service/domain/org-read";
+import { memberItemSchema, pageMembers, resolveReadFace } from "../../_shared/service/domain/org-read";
 
-const MEMBER_ITEM = {
-	type: "object",
-	required: ["userId", "username", "deptId", "deptPath", "isMain"],
-	properties: {
-		userId: { type: "number" },
-		username: { type: "string" },
-		displayName: { type: ["string", "null"] },
-		deptId: { type: "number" },
-		// 根在前的部门名路径（部门名缺失时退 `#id`）
-		deptPath: { type: "array", items: { type: "string" } },
-		isMain: { type: "boolean" },
-	},
-} as const;
+const MEMBER_ITEM = memberItemSchema();
 
 async function get() {
 	await respond(async () => {

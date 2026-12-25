@@ -15,6 +15,7 @@
 // DO UPDATE），故写入统一「先 select → 有则 update / 无则 insert → 撞唯一约束再 update 回查」
 // （照 store.ts::saveProfile 的先例）。另一条：三方言 affected-rows 不一致，
 // 「删/改了几行」**不可**用来判成败（SKILL.md），只能靠唯一约束与事务保证幂等。
+import { fail } from "../../respond";
 import { recordOp } from "../infra/audit";
 import { allRows } from "../infra/query";
 
@@ -52,10 +53,6 @@ export interface DeptMember {
 	isMain: boolean
 	username: string
 	displayName: string | null
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 /** 来源 → 人话（错误提示要能直接给用户看） */

@@ -10,7 +10,7 @@
 import type { SigCode } from "../types";
 import type { InstallContext } from "./preflight";
 import { fsFace } from "../atomic";
-import { createTrustStore, isValidKeyId } from "../trust";
+import { createTrustStore, isValidKeyId, publicKeyBytes32 } from "../trust";
 import { archiveFileOf } from "./download";
 
 export type Sha256Face = (data: Uint8Array) => string;
@@ -76,9 +76,7 @@ function verifyEd25519FaceOf(ctx: VerifyContext): VerifyEd25519Face | undefined 
 /** 指纹 = sha256Hex(publicKey)（契约 §2.11；复用注入摘要面，面不可得 → null 仅展示降级） */
 function fingerprintOf(shaFace: Sha256Face, publicKeyHex: string): string | null {
 	try {
-		const raw = new Uint8Array(32);
-		for (let i = 0; i < 32; i++)
-			raw[i] = Number.parseInt(publicKeyHex.slice(i * 2, i * 2 + 2), 16);
+		const raw = publicKeyBytes32(publicKeyHex);
 		return shaFace(raw);
 	}
 	catch {

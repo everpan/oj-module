@@ -2,6 +2,7 @@
 // 规则锚：custom 机器名强制（AC1-17）、builtin 角色绑定/删除硬拒（AC1-19）、占用禁删（AC1-20）、
 // 绑定调整 = 紧急吊销出口（AC1-30，写后按持有者失效判权缓存）、写审计 await recordOp（AC1-28 关键路径）。
 // 判权本身不经过这里——调用 handler 先过 assertSystemAdmin（H2，管理类端点）。
+import { fail } from "../../respond";
 import { invalidateUser } from "../infra/access";
 import { recordOp } from "../infra/audit";
 import { allRows } from "../infra/query";
@@ -26,10 +27,6 @@ export interface PermissionRow {
 	module: string
 	title_key: string | null
 	deprecated: boolean
-}
-
-function fail(status: number, message: string, extra?: Record<string, unknown>): never {
-	throw Object.assign(new Error(message), { status }, extra);
 }
 
 /** custom 角色机器名：custom.<slug>，slug 小写字母数字连字符（AC1-17 命名空间强制）。 */

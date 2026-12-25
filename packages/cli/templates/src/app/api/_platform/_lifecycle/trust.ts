@@ -1,3 +1,4 @@
+import { fail as failStatus } from "../_shared/respond";
 import { auditOp } from "../_shared/service/infra/audit";
 // 宿主信任库（P2-2，契约 v1.3 §2.11 / C2-38/39，G3 双轨第一轨 / G5）。
 // 存储：.solutions/trusted-keys.yaml（key_id → {public_key, added_at}）——YAML 受限子集
@@ -37,7 +38,15 @@ export interface TrustStore {
 
 /** C2-37 key_id 命名空间：<publisher>.<id> 全小写、至少一段点后缀；禁裸通用名（default/test/单段） */
 const KEY_ID = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/;
-const PUBLIC_KEY_HEX = /^[0-9a-f]{64}$/;
+export const PUBLIC_KEY_HEX = /^[0-9a-f]{64}$/;
+
+/** 64 hex → 32B raw（逐段 parseInt，非 hex 段 NaN→0；调用方按 PUBLIC_KEY_HEX 预检） */
+export function publicKeyBytes32(hex: string): Uint8Array {
+	const raw = new Uint8Array(32);
+	for (let i = 0; i < 32; i++)
+		raw[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+	return raw;
+}
 
 export function isValidKeyId(keyId: string): boolean {
 	return KEY_ID.test(keyId);
@@ -46,9 +55,7 @@ export function isValidKeyId(keyId: string): boolean {
 function fingerprintOf(publicKeyHex: string): string | null {
 	try {
 		const c = (globalThis as { crypto?: { sha256Hex?: (d: Uint8Array) => string } }).crypto;
-		const raw = new Uint8Array(32);
-		for (let i = 0; i < 32; i++)
-			raw[i] = Number.parseInt(publicKeyHex.slice(i * 2, i * 2 + 2), 16);
+		const raw = publicKeyBytes32(publicKeyHex);
 		return c?.sha256Hex?.(raw) ?? null;
 	}
 	catch {
@@ -61,10 +68,6 @@ function bakPathOf(path: string): string {
 }
 
 /** 带 status 的可读失败（respond 收口：err.status → json.fail，D14/B5/409 同一通道） */
-function failStatus(status: number, msg: string): never {
-	throw Object.assign(new Error(msg), { status });
-}
-
 /**
  * 信任库工厂（同 state.ts：构造即读盘 hydrate；写路径每次从盘上最新内容读-改-写，多写者不丢键）。
  * fs 走 atomic.ts fsFace()（globalThis.fs 平台注入/测试 stub，state.ts/lock.ts 同款 DIP）。

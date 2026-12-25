@@ -4,6 +4,7 @@
 // 禁止操作自己（AC1-10 注）；最后 superadmin 兜底（服务端二次防线）；
 // 角色唯一权威源 sys_user_role + 写时失效（AC1-7/D10）；禁用/重置口令级联删 refresh（§3.1）。
 // bcrypt 经注入（Node 侧全局不可 stub，同 session.ts 约定）。
+import { fail } from "../../respond";
 import { invalidateUser } from "../infra/access";
 import { recordOp } from "../infra/audit";
 import { allRows } from "../infra/query";
@@ -35,10 +36,6 @@ export interface UserRow {
 	is_forbidden: boolean
 	must_change: boolean
 	roles: string[]
-}
-
-function fail(status: number, message: string): never {
-	throw Object.assign(new Error(message), { status });
 }
 
 /**
