@@ -1,7 +1,8 @@
 // CDN 上传端点（Phase A v4 §二）：签名推送 + pair 约束 + DB 目录真源写行。
 // POST /api/oj-market/cdn/upload?name=<file> —— 发布方（ojm market publish 远端模式）推
 // .tgz + .sig 旁车；不经账号口令（企微用户无障碍），签名鉴权 = X-OJM-Key-Id / X-OJM-Signature
-// 头 + 信任库 + Ed25519；无角色检查（信任库成员即发布身份）。
+// 头 + 信任库 + Ed25519；信任库只证明包来源，发布权另由 (key_id, public_key) 映射用户 +
+// publisher 角色 + 产品维护人清单判定（20261225-1630 修正裁决）。
 //
 // 鉴权序（钉死）：① 验头（403 fail-fast：key 须在信任库，不消费 body）→ 限速（按 key_id）→
 // registry_id 解析（缺失 503）→ ② 消费 body（MAX_PACKAGE_BYTES 显式 413；反代 body cap 兜底）
@@ -15,9 +16,9 @@
 // → 原子落盘（tmp+rename）→ db.tx 写行（唯一键并发仲裁：撞键重读比对 sha256 定幂等/冲突）。
 // FS+DB 无同事务——db.tx 只包 DB 段；中断靠同字节重传自愈。任一步失败 CDN 零痕迹。
 //
-// name 所有权（v4 §一）：product → 首发 key_id 绑定不可改（C2-38 同源纪律）——既有行 key_id
-// 非 NULL 且不符 → 409；NULL（syncReleases 遗留）不建立所有权，首个上传采用并绑定；
-// 换主 = 站点 superadmin 操作（端点不提供）。
+// 发布权（20261225-1630 修正裁决）：首发 key 所有权废止；改由 (key_id, public_key)
+// 映射还原站点用户后查 market_product_maintainer(product, user_id)，仅 maintainer / superadmin
+// 可发布，支持多人维护、换人与离职交接；判权在 .sig 阶段即执行并在 db.tx 内复核。
 //
 // 匿名面：config.yaml auth.anonymous_paths 增 /api/oj-market/cdn/upload（restart_pending
 // 冻结段，重启生效，发版说明提醒）。审计：发布成败落 market_history（action=publish，
@@ -29,9 +30,10 @@ import type { SignedAuthEnv } from "./signed-auth";
 import { atomicWriteBytes, fsFace } from "#/_platform/_lifecycle/atomic";
 import { recordHistory } from "#/_platform/_lifecycle/history";
 import { MAX_PACKAGE_BYTES } from "#/_platform/_lifecycle/limits";
-
 import { manifestOfUpload } from "#/_platform/_lifecycle/manifest-of-upload";
+
 import { respond } from "#/_platform/_shared/respond";
+import { assertSignedPublisher } from "../maintainers";
 import { clampManifest, execOf, fail, healIfMissing, isObj, nowOf, packageCanonicalOf, parseSidecarSig, parseUploadFile, readFileOrNull, sha256Of, uploadFileBytesAt } from "./shared";
 import { authenticateSignedKey, UPLOAD_RATE_LIMIT, verifyCanonicalSig } from "./signed-auth";
 
@@ -105,7 +107,7 @@ async function sigUploadBody(env: CdnUploadEnv, file: ParsedUploadFile, rawName:
 	return { ok: true, name: rawName, kind: "sig", sha256 };
 }
 
-async function tgzUploadBody(env: CdnUploadEnv, file: ParsedUploadFile, rawName: string, bytes: Uint8Array, sha256: string, keyId: string): Promise<Record<string, unknown>> {
+async function tgzUploadBody(env: CdnUploadEnv, file: ParsedUploadFile, rawName: string, bytes: Uint8Array, sha256: string, keyId: string, publisherUid: number, publisherIsSuperadmin: boolean): Promise<Record<string, unknown>> {
 	const tgzPath = `${env.cdnDir}/${rawName}`;
 	const sigPath = `${tgzPath}.sig`;
 
@@ -145,13 +147,7 @@ async function tgzUploadBody(env: CdnUploadEnv, file: ParsedUploadFile, rawName:
 		fail(409, `「${file.name}@${file.version}」已存在且字节不一致——同一版本号只允许一份字节，请升 version 重发（确需覆盖须站点侧删行，superadmin 操作）`);
 	}
 
-	// ② name 所有权：既有行（key_id 非 NULL）锁定首发 key；NULL（遗留行）不建立所有权
-	const ownerRows = await db.table("market_release").select(["key_id"]).where({ field: "product", op: "eq", value: file.name }).limit(1).all() as Array<{ key_id: unknown }>;
-	const owner = ownerRows[0]?.key_id;
-	if (typeof owner === "string" && owner !== "" && owner !== keyId) {
-		await auditPublish({ name: file.name, version: file.version, keyId, status: "failed", message: `409 name 所有权：${file.name} 已由 ${owner} 首发绑定` });
-		fail(409, `name 所有权：「${file.name}」已由 key「${owner}」首发绑定，key「${keyId}」不得发布——换主 = 站点 superadmin 操作`);
-	}
+	// ② 20261225-1630：首发 key 所有权废止，发布权已由 uploadBody ③½ 按产品维护人清单判定。
 
 	// ③ staging 解包抽 manifest（查库后的第一碰盘动作；体积闸/zip-slip/坏包全在此拒）
 	const manifest = await manifestOfUpload({ stagingDir: env.staging, bytes, exec: execOf(env) });
@@ -165,14 +161,11 @@ async function tgzUploadBody(env: CdnUploadEnv, file: ParsedUploadFile, rawName:
 	const now = nowOf(env);
 	try {
 		// ⑤ db.tx 写行（只包 DB 段；FS+DB 无同事务，中断靠同字节重传自愈）。
-		// 所有权复核在事务内重读（minor M1）：预检在事务外，两发布方并发首发同 product 的
-		// 竞态窗口（预检通过 → 他方先落行）只能由写事务内重读仲裁——SQLite 单写者序列化，
-		// 后入事务必见先提交行。
+		// 维护人清单事务内复核（防上传窗口内被摘除的 TOCTOU 越权）；并发同版本由唯一键仲裁。
 		await db.tx(async (t) => {
-			const ownersNow = await t.table("market_release").select(["key_id"]).where({ field: "product", op: "eq", value: file.name }).limit(1).all() as Array<{ key_id: unknown }>;
-			const ownerNow = ownersNow[0]?.key_id;
-			if (typeof ownerNow === "string" && ownerNow !== "" && ownerNow !== keyId)
-				fail(409, `name 所有权：「${file.name}」已由 key「${ownerNow}」首发绑定（并发复核），key「${keyId}」不得发布——换主 = 站点 superadmin 操作`);
+			const stillMaintainer = await t.table("market_product_maintainer").select(["user_id"]).where({ field: "product", op: "eq", value: file.name }).where({ field: "user_id", op: "eq", value: publisherUid }).limit(1).all();
+			if (stillMaintainer.length === 0 && !publisherIsSuperadmin)
+				fail(403, `发布用户已不在产品「${file.name}」的维护人清单中（并发复核）`);
 			await t.table("market_release").insert({
 				product: file.name,
 				version: file.version,
@@ -244,9 +237,13 @@ async function uploadBody(env: CdnUploadEnv): Promise<Record<string, unknown>> {
 	if (!verifyCanonicalSig(env, publicKey, canonical, signature))
 		fail(401, "签名验签失败：服务端按实收字节重算 sha256 重构 canonical 验签——字节被换、registry 身份不符或签名无效，已拒（401）");
 
+	// ③½ 发布权判权（20261225-1630）：在 .sig 阶段即判，防非维护人预占旁车导致后续维护人 409
+	const publisherUid = await assertSignedPublisher(keyId, publicKey, file.name);
+	const publisherIsSuperadmin = (await db.table("sys_user_role").select(["role_name"]).where({ field: "user_id", op: "eq", value: publisherUid }).where({ field: "role_name", op: "eq", value: "superadmin" }).limit(1).all()).length > 0;
+
 	if (file.sig)
 		return await sigUploadBody(env, file, rawName, bytes, sha256, keyId);
-	return await tgzUploadBody(env, file, rawName, bytes, sha256, keyId);
+	return await tgzUploadBody(env, file, rawName, bytes, sha256, keyId, publisherUid, publisherIsSuperadmin);
 }
 
 /** 单端点组（oj 嵌套组：组名 = 路径段）→ POST /api/oj-market/cdn/upload */
@@ -266,7 +263,7 @@ const cdnUploadApi = createCdnUploadApi(cdnEnv());
 
 // 契约 I/O（schema-first，oj v0.1.72+）：入参对齐 query 收口（name 必填），出参宽松。
 cdnUploadApi.upload.post.schema = {
-	description: "CDN 制品上传（发布者签名端点）。需用受信任的发布方私钥对 cdn-upload:<registryId>:<名称>:<sha256> 签名；服务端按实收字节重算 sha256 重构 canonical 验签，签名不符或超体积上限即拒。body 为 multipart 文件。",
+	description: "CDN 制品上传（发布者签名端点）。需用受信任的发布方私钥对 cdn-upload:<registryId>:<名称>:<sha256> 签名；服务端按实收字节重算 sha256 重构 canonical 验签，签名不符或超体积上限即拒；key 还须经 (key_id, public_key) 绑定到持 publisher 角色且在该产品维护人清单中的站点用户。body 为 multipart 文件。",
 	query: { type: "object", required: ["name"], properties: { name: { type: "string" } } },
 };
 cdnUploadApi.upload.post.response = { type: "object", additionalProperties: true };

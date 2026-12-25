@@ -8783,11 +8783,221 @@
 				}
 			}
 		},
+		"/api/oj-market/maintainers": {
+			"get": {
+				"operationId": "oj_market_maintainers_get",
+				"summary": "GET api/oj-market/maintainers",
+				"description": "列出产品的维护人清单及可选候选人（仅 superadmin）；product 可空用于权限探测与候选加载。",
+				"x-oj-file": "oj-market/api/api.ts",
+				"tags": [
+					"oj-market"
+				],
+				"parameters": [
+					{
+						"name": "product",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "object",
+											"properties": {
+												"list": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"additionalProperties": true
+													}
+												},
+												"candidates": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"additionalProperties": true
+													}
+												}
+											},
+											"additionalProperties": true
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "oj_market_maintainers_post",
+				"summary": "POST api/oj-market/maintainers",
+				"description": "把用户加入产品维护人清单（仅 superadmin；用户须已持 publisher 角色，否则 400）。支持多人维护、换人与离职交接。",
+				"x-oj-file": "oj-market/api/api.ts",
+				"tags": [
+					"oj-market"
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"product",
+									"user_id"
+								],
+								"properties": {
+									"product": {
+										"type": "string"
+									},
+									"user_id": {
+										"type": "number"
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "object",
+											"properties": {
+												"ok": {
+													"type": "boolean"
+												},
+												"product": {
+													"type": "string"
+												},
+												"user_id": {
+													"type": "number"
+												},
+												"idempotent": {
+													"type": "boolean"
+												}
+											},
+											"additionalProperties": true
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "oj_market_maintainers_delete",
+				"summary": "DELETE api/oj-market/maintainers",
+				"description": "从产品维护人清单摘除用户（仅 superadmin）；至少保留一名维护人，摘除最后一个返回 409。",
+				"x-oj-file": "oj-market/api/api.ts",
+				"tags": [
+					"oj-market"
+				],
+				"parameters": [
+					{
+						"name": "product",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "user_id",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "number"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "object",
+											"properties": {
+												"ok": {
+													"type": "boolean"
+												},
+												"product": {
+													"type": "string"
+												},
+												"user_id": {
+													"type": "number"
+												}
+											},
+											"additionalProperties": true
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/oj-market/upload": {
 			"post": {
 				"operationId": "oj_market_upload_post",
 				"summary": "POST api/oj-market/upload",
-				"description": "上传离线安装包（.tgz，superadmin / publisher）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。",
+				"description": "上传离线安装包（.tgz，superadmin 或 publisher 且当前用户在产品维护人清单中，旁车发布 key 须绑定当前登录用户）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。",
 				"x-oj-file": "oj-market/api/api.ts",
 				"tags": [
 					"oj-market"
@@ -9821,7 +10031,7 @@
 			"post": {
 				"operationId": "oj_market_cdn_upload_post",
 				"summary": "POST api/oj-market/cdn/upload",
-				"description": "CDN 制品上传（发布者签名端点）。需用受信任的发布方私钥对 cdn-upload:<registryId>:<名称>:<sha256> 签名；服务端按实收字节重算 sha256 重构 canonical 验签，签名不符或超体积上限即拒。body 为 multipart 文件。",
+				"description": "CDN 制品上传（发布者签名端点）。需用受信任的发布方私钥对 cdn-upload:<registryId>:<名称>:<sha256> 签名；服务端按实收字节重算 sha256 重构 canonical 验签，签名不符或超体积上限即拒；key 还须经 (key_id, public_key) 绑定到持 publisher 角色且在该产品维护人清单中的站点用户。body 为 multipart 文件。",
 				"x-oj-file": "oj-market/api/cdn/api.ts",
 				"tags": [
 					"oj-market"

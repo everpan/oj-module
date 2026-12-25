@@ -42,6 +42,8 @@ import { backfillReleases } from "./backfill";
 import { BOOTSTRAP_KEY, seedBootstrapKey } from "./bootstrap";
 import { execOf, fingerprintOf, isObj, sha256Of, uploadFileBytesAt } from "./cdn/shared";
 import { authenticateSignedKey, verifyCanonicalSig } from "./cdn/signed-auth";
+import { ensureMaintainersSeeded } from "./maintainer-seed";
+import { isMaintainer, PRODUCT_RE, userIdOfSignedKey } from "./maintainers";
 import { fetchMcpCatalog } from "./mcp-catalog";
 import { uploadPackageBody } from "./upload";
 
@@ -1015,13 +1017,12 @@ async function yankBody(env: MarketEnv): Promise<Record<string, unknown>> {
 		fail(404, `市场目录中无「${product}@${version}」——无法下线/恢复不存在的版本`);
 	const row = rows[0]!;
 	const auditMsg = `by=${by === "" ? keyId : by}${reason === "" ? "" : ` reason=${reason}`}`;
-	if (row.key_id == null || row.key_id === "") {
-		await recordHistory({ solution: product, version, action: restore ? "unyank" : "yank", status: "failed", operator: keyId, message: `403 该行无发布者（遗留行）：${auditMsg}` });
-		fail(403, `「${product}@${version}」是遗留目录行（无发布者绑定）——yank/恢复请走 superadmin 管理通道`);
-	}
-	if (row.key_id !== keyId) {
-		await recordHistory({ solution: product, version, action: restore ? "unyank" : "yank", status: "failed", operator: keyId, message: `403 非发布者（行 key_id=${String(row.key_id)}）：${auditMsg}` });
-		fail(403, `key「${keyId}」不是「${product}@${version}」的发布者（发布 key = ${String(row.key_id)}）——仅发布者本人可下线/恢复，换主 = 站点 superadmin 操作`);
+	// 20261225-1630：yank 与上传同口径——按 (key_id, public_key) 映射还原 user_id 后查产品维护人清单；
+	// 不再按行 key_id 单一绑定（换人/多人维护后旧版本仍可由接手人下线）。
+	const yankUid = await userIdOfSignedKey(keyId, publicKey);
+	if (yankUid === null || !await isMaintainer(yankUid, product)) {
+		await recordHistory({ solution: product, version, action: restore ? "unyank" : "yank", status: "failed", operator: keyId, message: `403 非产品维护人（行 key_id=${String(row.key_id)}）：${auditMsg}` });
+		fail(403, `key「${keyId}」关联用户不在产品「${product}」的维护人清单中——仅维护人可下线/恢复，请联系 superadmin 加入`);
 	}
 	const target = restore ? 0 : 1;
 	if (Number(row.yanked) === target)
@@ -1583,6 +1584,113 @@ export function createMarketApi(env: MarketEnv) {
 				});
 			},
 		},
+		// 产品维护人清单（20261225-1630）：superadmin 独占，控制「谁能发哪个产品」。
+		"maintainers": {
+			async get() {
+				await respond(async () => {
+					await assertSuperAdmin();
+					await ensureMaintainersSeeded();
+					const q = (isObj(http.query) ? http.query : {}) as Record<string, unknown>;
+					const product = String(q.product ?? "").trim();
+					// product 可空：供前端 superadmin 探测 + 选人候选加载（list 空，不泄露任何产品清单）
+					if (product !== "" && !PRODUCT_RE.test(product))
+						fail(400, `产品名非法：「${product}」——须 ^[a-z][a-z0-9-]{0,63}$`);
+					const rows = product === ""
+						? []
+						: await db.table("market_product_maintainer")
+							.select(["user_id", "role", "added_by", "created_at"])
+							.where({ field: "product", op: "eq", value: product })
+							.all() as Array<{ user_id: unknown, role: unknown, added_by: unknown, created_at: unknown }>;
+					const ids = rows.map(r => Number(r.user_id));
+					const users = ids.length
+						? await db.table("users").select(["id", "username", "display_name"]).where({ field: "id", op: "in", value: ids }).all() as Array<{ id: unknown, username: unknown, display_name: unknown }>
+						: [];
+					const byId = new Map(users.map(u => [Number(u.id), u]));
+					// 可选候选人：已持 publisher（或 superadmin）且未禁用的站点用户，供前端选人组件使用（非手填 user_id）
+					const allUsers = await db.table("users").select(["id", "username", "display_name", "is_forbidden"]).all() as Array<{ id: unknown, username: unknown, display_name: unknown, is_forbidden: unknown }>;
+					const allRoles = await db.table("sys_user_role").select(["user_id", "role_name"]).all() as Array<{ user_id: unknown, role_name: unknown }>;
+					const eligible = new Set(allRoles.filter(r => r.role_name === "publisher" || r.role_name === "superadmin").map(r => Number(r.user_id)));
+					const candidates = allUsers
+						.filter(u => eligible.has(Number(u.id)) && Number(u.is_forbidden) !== 1)
+						.map(u => ({
+							id: Number(u.id),
+							username: String(u.username),
+							display_name: u.display_name == null ? null : String(u.display_name),
+						}));
+					return {
+						list: rows.map(r => ({
+							user_id: Number(r.user_id),
+							username: byId.get(Number(r.user_id))?.username == null ? null : String(byId.get(Number(r.user_id))!.username),
+							display_name: byId.get(Number(r.user_id))?.display_name == null ? null : String(byId.get(Number(r.user_id))!.display_name),
+							role: String(r.role),
+							added_by: r.added_by == null ? null : Number(r.added_by),
+							created_at: Number(r.created_at),
+						})),
+						candidates,
+					};
+				});
+			},
+			async post() {
+				await respond(async () => {
+					await assertSuperAdmin();
+					await ensureMaintainersSeeded();
+					const body = (isObj(http.body) ? http.body : {}) as Record<string, unknown>;
+					const product = String(body.product ?? "").trim();
+					const uid = Number(body.user_id);
+					if (!PRODUCT_RE.test(product))
+						fail(400, `产品名非法：「${product}」——须 ^[a-z][a-z0-9-]{0,63}$`);
+					if (!Number.isInteger(uid) || uid <= 0)
+						fail(400, "user_id 必须是正整数");
+					const users = await db.table("users").select(["id", "is_forbidden"]).where({ field: "id", op: "eq", value: uid }).all() as Array<{ is_forbidden: unknown }>;
+					if (users.length === 0 || Number(users[0]!.is_forbidden) === 1)
+						fail(400, `用户 ${uid} 不存在或已禁用`);
+					const roles = await db.table("sys_user_role").select(["role_name"]).where({ field: "user_id", op: "eq", value: uid }).all() as Array<{ role_name: unknown }>;
+					if (!roles.some(r => r.role_name === "publisher" || r.role_name === "superadmin"))
+						fail(400, `用户 ${uid} 尚无 publisher 角色，请先由 superadmin 授予角色再加入维护人清单`);
+					const exists = await db.table("market_product_maintainer")
+						.select(["id"])
+						.where({ field: "product", op: "eq", value: product })
+						.where({ field: "user_id", op: "eq", value: uid })
+						.limit(1)
+						.all();
+					if (exists.length > 0)
+						return { ok: true, product, user_id: uid, idempotent: true };
+					await db.table("market_product_maintainer").insert({ product, user_id: uid, role: "maintainer", added_by: currentUserId(), created_at: Math.floor(Date.now() / 1000) }).run();
+					await recordHistory({ solution: product, version: "*", action: "publish", status: "success", operator: String(currentUserId() ?? "unknown"), message: `维护人清单加入 user_id=${uid}` });
+					return { ok: true, product, user_id: uid, idempotent: false };
+				});
+			},
+			async del() {
+				await respond(async () => {
+					await assertSuperAdmin();
+					await ensureMaintainersSeeded();
+					const q = (isObj(http.query) ? http.query : {}) as Record<string, unknown>;
+					const product = String(q.product ?? "").trim();
+					const uid = Number(q.user_id);
+					if (!PRODUCT_RE.test(product))
+						fail(400, `产品名非法：「${product}」`);
+					if (!Number.isInteger(uid) || uid <= 0)
+						fail(400, "user_id 必须是正整数");
+					const rows = await db.table("market_product_maintainer")
+						.select(["id", "user_id"])
+						.where({ field: "product", op: "eq", value: product })
+						.all() as Array<{ id: unknown, user_id: unknown }>;
+					if (!rows.some(r => Number(r.user_id) === uid))
+						return { ok: true, product, user_id: uid, absent: true };
+					if (rows.length <= 1)
+						fail(409, `产品「${product}」至少保留一名维护人——请先加入接手人再摘除`);
+					await db.table("market_product_maintainer")
+						.where({ and: [
+							{ field: "product", op: "eq", value: product },
+							{ field: "user_id", op: "eq", value: uid },
+						] })
+						.delete()
+						.run();
+					await recordHistory({ solution: product, version: "*", action: "publish", status: "success", operator: String(currentUserId() ?? "unknown"), message: `维护人清单摘除 user_id=${uid}` });
+					return { ok: true, product, user_id: uid };
+				});
+			},
+		},
 	};
 }
 
@@ -1603,7 +1711,7 @@ marketApi.install.post.schema = {
 marketApi.install.post.response = { type: "object", properties: { task_id: { type: "string" } }, additionalProperties: true };
 marketApi.install.cancel.post.schema = { description: "请求取消进行中的安装任务（superadmin / publisher 或方案归属者）。已完成的步骤不回滚；需要时重新安装即可（安装幂等）。", body: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
 marketApi.install.cancel.post.response = { type: "object", properties: { ok: { type: "boolean" }, name: { type: "string" }, requested: { type: "boolean" } }, additionalProperties: true };
-marketApi.upload.post.schema = { description: "上传离线安装包（.tgz，superadmin / publisher）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。", query: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
+marketApi.upload.post.schema = { description: "上传离线安装包（.tgz，superadmin 或 publisher 且当前用户在产品维护人清单中，旁车发布 key 须绑定当前登录用户）。query 的 name 传完整文件名 <名称>-<版本>.tgz；包体走 multipart。未受信任的发布方密钥会让任务落 needs_trust。", query: { type: "object", required: ["name"], properties: { name: { type: "string" } } } };
 marketApi.upload.post.response = { type: "object", additionalProperties: true };
 marketApi.task.get.schema = { description: "轮询安装任务进度与终态（superadmin / publisher 或该方案归属者，按任务名归属判定）。任务记录只保留最近 10 条，过期查询返回 404。", query: { type: "object", required: ["id"], properties: { id: { type: "string" } } } };
 marketApi.task.get.response = { type: "object", additionalProperties: true };
@@ -1618,6 +1726,12 @@ marketApi["owner-key"].post.schema = { description: "绑定发布 key 到当前�
 marketApi["owner-key"].post.response = { type: "object", properties: { ok: { type: "boolean" }, key_id: { type: "string" }, idempotent: { type: "boolean" } }, additionalProperties: true };
 marketApi["owner-key"].del.schema = { description: "解绑发布 key（绑定者本人或 superadmin）；无绑定记录 404。", query: { type: "object", required: ["key_id"], properties: { key_id: { type: "string" } } } };
 marketApi["owner-key"].del.response = { type: "object", properties: { ok: { type: "boolean" }, key_id: { type: "string" }, unbound: { type: "boolean" } }, additionalProperties: true };
+marketApi.maintainers.get.schema = { description: "列出产品的维护人清单及可选候选人（仅 superadmin）；product 可空用于权限探测与候选加载。", query: { type: "object", properties: { product: { type: "string" } } } };
+marketApi.maintainers.get.response = { type: "object", properties: { list: { type: "array", items: { type: "object", additionalProperties: true } }, candidates: { type: "array", items: { type: "object", additionalProperties: true } } }, additionalProperties: true };
+marketApi.maintainers.post.schema = { description: "把用户加入产品维护人清单（仅 superadmin；用户须已持 publisher 角色，否则 400）。支持多人维护、换人与离职交接。", body: { type: "object", required: ["product", "user_id"], properties: { product: { type: "string" }, user_id: { type: "number" } } } };
+marketApi.maintainers.post.response = { type: "object", properties: { ok: { type: "boolean" }, product: { type: "string" }, user_id: { type: "number" }, idempotent: { type: "boolean" } }, additionalProperties: true };
+marketApi.maintainers.del.schema = { description: "从产品维护人清单摘除用户（仅 superadmin）；至少保留一名维护人，摘除最后一个返回 409。", query: { type: "object", required: ["product", "user_id"], properties: { product: { type: "string" }, user_id: { type: "number" } } } };
+marketApi.maintainers.del.response = { type: "object", properties: { ok: { type: "boolean" }, product: { type: "string" }, user_id: { type: "number" } }, additionalProperties: true };
 marketApi.trust.get.response = { type: "object", additionalProperties: true };
 marketApi.trust.post.schema = { description: "确认信任某个待审任务携带的发布方公钥（superadmin / publisher）。公钥与指纹从任务记录重取并复算比对；记录疑被篡改则 409，信任库零变化。任务不在 needs_trust 状态返回 409。", body: { type: "object", required: ["task_id"], properties: { task_id: { type: "string" } } } };
 marketApi.trust.post.response = { type: "object", additionalProperties: true };

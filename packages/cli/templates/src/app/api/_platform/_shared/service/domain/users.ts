@@ -371,6 +371,10 @@ export async function deleteUser(actorId: number, targetUid: number): Promise<vo
 		await t.table("sys_dept_member").where({ field: "user_id", op: "eq", value: targetUid }).delete().run();
 		await t.table("sys_user_role").where({ field: "user_id", op: "eq", value: targetUid }).delete().run();
 		await t.table("sys_refresh_token").where({ field: "user_id", op: "eq", value: targetUid }).delete().run();
+		// 20261225-1630：离职删号同步清理市场发布授权与 key 绑定（历史 market_release 行不动）
+		await t.table("market_product_maintainer").where({ field: "user_id", op: "eq", value: targetUid }).delete().run();
+		await t.table("market_owner_key").where({ field: "user_id", op: "eq", value: targetUid }).delete().run();
+		await t.table("publish_credential").where({ field: "uid", op: "eq", value: targetUid }).delete().run();
 		await t.table("users").where({ field: "id", op: "eq", value: targetUid }).delete().run();
 	});
 	invalidateUser(Number(targetUid));

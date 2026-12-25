@@ -115,7 +115,7 @@ describe("templates 租户定性（A 租户表 / B 共享表）", () => {
 		expect(unknown).toEqual([]);
 	});
 
-	it("t-4 34 张表的 A/B 分组与方案 v3 §5.2 一致（新增表须先定性）", () => {
+	it("t-4 35 张表的 A/B 分组与方案 v3 §5.2 一致（新增表须先定性）", () => {
 		const { tables } = loadSchemaTables();
 		const shared = [...tables].filter(([, d]) => d.tenant === false).map(([n]) => n).sort();
 		// Phase 0 落地 21 张（11 A + 10 B）；Phase 1 加企微三表，全部 B 组（D9：查它们时必然还没有租户上下文）
@@ -134,11 +134,13 @@ describe("templates 租户定性（A 租户表 / B 共享表）", () => {
 		// 2026-11-21 overlay 化加 sys_module_overlay：站点级模块启停真源（同 sys_solution_route 口径），31 → 32。
 		// 2026-11-22 方案归属加 market_owner_key：共享表（key 属主是站点级事实，同 market_release 口径），32 → 33。
 		// 2026-12-15 配置审计加 sys_config_audit：共享表（站点级配置留痕，同 sys_setting 口径），33 → 34。
-		expect(tables.size).toBe(34);
+		// 2026-12-25 维护人清单加 market_product_maintainer：共享表（站点级发布权限事实，同 market_release 口径），34 → 35。
+		expect(tables.size).toBe(35);
 		expect(shared).toEqual([
 			"_oj_migrations",
 			"market_history",
 			"market_owner_key",
+			"market_product_maintainer",
 			"market_release",
 			"publish_credential",
 			"sys_config_audit",

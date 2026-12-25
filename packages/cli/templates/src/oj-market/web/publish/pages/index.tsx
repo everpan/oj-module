@@ -2,12 +2,13 @@ import type { PublishCredentialGetData } from "../__client";
 import type { CredentialStatus } from "./model";
 import type { IssuedCredential } from "./token-modal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Form, Input, Modal, Popconfirm, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Form, Input, Modal, Popconfirm, Space, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 
 import dayjs from "dayjs";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { publishCredentialGet, publishCredentialPost, publishCredentialRevokePost } from "../__client";
+import { MaintainerSection } from "./maintainers";
 import { canRevoke, errorText, statusColor } from "./model";
 import { TokenModal } from "./token-modal";
 
@@ -121,72 +122,89 @@ export default function PublishPage() {
 
 	return (
 		<Space direction="vertical" style={{ width: "100%", paddingTop: 16 }}>
-			<Space style={{ width: "100%", justifyContent: "space-between" }} wrap>
-				<Typography.Text type="secondary">{t("publish:page.subtitle")}</Typography.Text>
-				<Space>
-					{seesTenants && (
-						<Input.Search
-							data-testid="publish-tenant-filter"
-							allowClear
-							placeholder={t("publish:filter.tenantPlaceholder")}
-							value={tenantInput}
-							onChange={e => setTenantInput(e.target.value)}
-							onSearch={(value) => {
-								setTenant(value.trim());
-								setPage(1);
-							}}
-							style={{ width: 240 }}
-						/>
-					)}
-					<Button type="primary" data-testid="publish-apply" onClick={() => setApplyOpen(true)}>{t("publish:page.apply")}</Button>
-				</Space>
-			</Space>
-			<Table
-				rowKey="id"
-				loading={query.isLoading}
-				dataSource={rows}
-				columns={columns}
-				locale={{ emptyText: t("publish:page.empty") }}
-				pagination={{
-					current: page,
-					pageSize: size,
-					total: query.data?.total ?? 0,
-					showSizeChanger: true,
-					pageSizeOptions: PAGE_SIZE_OPTIONS,
-					showTotal: total => t("publish:page.total", { total }),
-					onChange: (nextPage, nextSize) => {
-						// 改每页条数后原页码可能越界：统一回第 1 页（与操作日志页同口径）
-						if (nextSize !== size) {
-							setSize(nextSize);
-							setPage(1);
-							return;
-						}
-						setPage(nextPage);
+			<Tabs
+				items={[
+					{
+						key: "credentials",
+						label: t("publish:menu.publish"),
+						children: (
+							<Space direction="vertical" style={{ width: "100%" }}>
+								<Space style={{ width: "100%", justifyContent: "space-between" }} wrap>
+									<Typography.Text type="secondary">{t("publish:page.subtitle")}</Typography.Text>
+									<Space>
+										{seesTenants && (
+											<Input.Search
+												data-testid="publish-tenant-filter"
+												allowClear
+												placeholder={t("publish:filter.tenantPlaceholder")}
+												value={tenantInput}
+												onChange={e => setTenantInput(e.target.value)}
+												onSearch={(value) => {
+													setTenant(value.trim());
+													setPage(1);
+												}}
+												style={{ width: 240 }}
+											/>
+										)}
+										<Button type="primary" data-testid="publish-apply" onClick={() => setApplyOpen(true)}>{t("publish:page.apply")}</Button>
+									</Space>
+								</Space>
+								<Table
+									rowKey="id"
+									loading={query.isLoading}
+									dataSource={rows}
+									columns={columns}
+									locale={{ emptyText: t("publish:page.empty") }}
+									pagination={{
+										current: page,
+										pageSize: size,
+										total: query.data?.total ?? 0,
+										showSizeChanger: true,
+										pageSizeOptions: PAGE_SIZE_OPTIONS,
+										showTotal: total => t("publish:page.total", { total }),
+										onChange: (nextPage, nextSize) => {
+											// 改每页条数后原页码可能越界：统一回第 1 页（与操作日志页同口径）
+											if (nextSize !== size) {
+												setSize(nextSize);
+												setPage(1);
+												return;
+											}
+											setPage(nextPage);
+										},
+									}}
+								/>
+
+								<Modal
+									open={applyOpen}
+									title={t("publish:apply.title")}
+									confirmLoading={apply.isPending}
+									okText={t("publish:apply.ok")}
+									cancelText={t("publish:apply.cancel")}
+									onCancel={() => setApplyOpen(false)}
+									onOk={() => form.submit()}
+								>
+									<Form form={form} layout="vertical" onFinish={v => apply.mutate(v.product)}>
+										<Form.Item
+											name="product"
+											label={t("publish:apply.product")}
+											extra={t("publish:apply.productExtra")}
+											rules={[{ required: true, message: t("publish:apply.productRequired") }]}
+										>
+											<Input data-testid="publish-product" placeholder="demo-solution" autoFocus />
+										</Form.Item>
+									</Form>
+								</Modal>
+
+							</Space>
+						),
 					},
-				}}
+					{
+						key: "maintainers",
+						label: t("publish:maintainers.tab"),
+						children: <MaintainerSection />,
+					},
+				]}
 			/>
-
-			<Modal
-				open={applyOpen}
-				title={t("publish:apply.title")}
-				confirmLoading={apply.isPending}
-				okText={t("publish:apply.ok")}
-				cancelText={t("publish:apply.cancel")}
-				onCancel={() => setApplyOpen(false)}
-				onOk={() => form.submit()}
-			>
-				<Form form={form} layout="vertical" onFinish={v => apply.mutate(v.product)}>
-					<Form.Item
-						name="product"
-						label={t("publish:apply.product")}
-						extra={t("publish:apply.productExtra")}
-						rules={[{ required: true, message: t("publish:apply.productRequired") }]}
-					>
-						<Input data-testid="publish-product" placeholder="demo-solution" autoFocus />
-					</Form.Item>
-				</Form>
-			</Modal>
-
 			<TokenModal
 				issued={issued}
 				onClose={() => setIssued(null)}

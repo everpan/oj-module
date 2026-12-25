@@ -178,6 +178,33 @@ describe("remotePublish 错误映射数据表（401/403/409/413 + 半成功幂�
 		expect(message).toMatch(/信任审核/);
 	});
 
+	it("403（key 已入信任库，但用户不在产品维护人清单）→ 附维护人清单指引，不误导 trust add", async () => {
+		let caught: unknown;
+		try {
+			await pushWith(403, "用户「alice」不在产品「demo-solution」的维护人清单中，请联系 superadmin 加入", "sig");
+		}
+		catch (error) {
+			caught = error;
+		}
+		const message = (caught as Error).message;
+		expect(message).toContain("维护人清单");
+		expect(message).toContain("superadmin");
+		expect(message).not.toContain("ojm trust add");
+	});
+
+	it("403（key 未绑定站点用户）→ 附 bind-key 指引，不误导 trust add", async () => {
+		let caught: unknown;
+		try {
+			await pushWith(403, "发布 key「test.publisher」未绑定站点用户（请 ojm market bind-key 持钥自证绑定后再发布）", "sig");
+		}
+		catch (error) {
+			caught = error;
+		}
+		const message = (caught as Error).message;
+		expect(message).toContain("bind-key");
+		expect(message).not.toContain("ojm trust add");
+	});
+
 	it("sig 已推、tgz 被拒（半成功）→ 错误文案含「重跑本命令幂等补齐」", async () => {
 		await expect(pushWith(409, "「demo-solution@0.1.0」已存在且字节不一致——同一版本号只允许一份字节", "tgz"))
 			.rejects

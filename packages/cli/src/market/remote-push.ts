@@ -12,8 +12,10 @@
  * 站点身份发现：推送前先 GET catalog（匿名）——响应顶层 registry_id（A6 新增发现面）；
  * 同请求兼作 2×2 兼容矩阵探测：旧站点无 catalog API → 404 → 「站点版本过旧」人话。
  *
- * 403（key 不在站点信任库）：签名推送在验签前就 fail-fast，站点不建任务，市场页「信任审核」
- * 列表为空是正常的——报错文案直接附 superadmin 登记命令（key_id + 本地派生公钥）。
+ * 403 分两种语义（20261225-1630 维护人清单判权）：
+ * - key 不在站点信任库：附 superadmin 登记命令（key_id + 本地派生公钥）；
+ * - key 已入信任库但发布权不足（未绑定用户 / 无 publisher 角色 / 不在产品维护人清单）：
+ *   附对应的 bind-key / 角色 / 维护人清单指引，绝不误导再执行 trust add。
  */
 
 import type { MarketPublishOptions } from "./publish";
@@ -68,16 +70,24 @@ export async function discoverMarket(fetchFn: typeof fetch, base: string): Promi
 
 /**
  * 推送被拒的下一步指引（错误文案数据表面）。
- * 403 = key 不在站点信任库：签名推送在验签前就 fail-fast（站点不建 needs_trust 任务，市场页
- * 「信任审核」列表为空是正常的）——直接给出 superadmin 登记命令（key_id + 本地公钥 hex）。
+ * 403 依站点 msg 分流：信任库 403 给 trust add 命令；维护人清单/绑定/角色 403 给对应授权指引。
  */
-export function signPushRejectionHint(status: number, keyId: string, base: string, publicKeyHex: string | null): string {
+export function signPushRejectionHint(status: number, keyId: string, base: string, publicKeyHex: string | null, msg = ""): string {
 	if (status !== 403)
 		return "";
-	const add = publicKeyHex !== null
-		? `ojm trust add ${keyId} ${publicKeyHex} --site-url ${base} --user <superadmin> --pass <口令>`
-		: `ojm trust add ${keyId} <publicKey_hex> --site-url ${base} --user <superadmin> --pass <口令>`;
-	return `\n[ojm] 下一步：该 key 尚未被站点信任——请站点 superadmin 先登记（可复制执行）：${add}\n[ojm] 登记后重跑本命令即可（幂等补齐）；${keyId} 此前没有任何安装任务，市场页「信任审核」列表为空是正常的`;
+	if (msg.includes("不在本站点信任库")) {
+		const add = publicKeyHex !== null
+			? `ojm trust add ${keyId} ${publicKeyHex} --site-url ${base} --user <superadmin> --pass <口令>`
+			: `ojm trust add ${keyId} <publicKey_hex> --site-url ${base} --user <superadmin> --pass <口令>`;
+		return `\n[ojm] 下一步：该 key 尚未被站点信任——请站点 superadmin 先登记（可复制执行）：${add}\n[ojm] 登记后重跑本命令即可（幂等补齐）；${keyId} 此前没有任何安装任务，市场页「信任审核」列表为空是正常的`;
+	}
+	if (msg.includes("未绑定站点用户"))
+		return `\n[ojm] 下一步：key「${keyId}」已受信任但未绑定到站点用户——请先以该站点账号执行 ojm market bind-key 持钥自证绑定，并由 superadmin 授予 publisher 角色与产品维护人身份后重跑`;
+	if (msg.includes("维护人清单"))
+		return "\n[ojm] 下一步：key 已受信任，但关联用户不在该产品维护人清单中——请联系站点 superadmin 在市场「发布管理 → 维护人」加入该用户后重跑";
+	if (msg.includes("publisher") || msg.includes("已不存在或已禁用"))
+		return "\n[ojm] 下一步：key 已受信任，但关联用户无 publisher 角色或已禁用——请联系站点 superadmin 核对账号状态与角色后重跑";
+	return "";
 }
 
 /** 推送失败：带阶段（sig/tgz）与 HTTP 语义的人话错（命令层据此置 exitCode 1） */
@@ -126,7 +136,7 @@ async function pushSignedFile(
 	const status = res.status;
 	if (!res.ok || (typeof env?.code === "number" && env.code !== 0)) {
 		const msg = env?.msg ?? text.slice(0, 200);
-		throw new RemotePushError(fileName.endsWith(".sig") ? "sig" : "tgz", status, `[ojm] 推送 ${fileName} 被拒（HTTP ${res.status}）：${msg}${signPushRejectionHint(status, keyId, base, publicKeyHex)}`);
+		throw new RemotePushError(fileName.endsWith(".sig") ? "sig" : "tgz", status, `[ojm] 推送 ${fileName} 被拒（HTTP ${res.status}）：${msg}${signPushRejectionHint(status, keyId, base, publicKeyHex, msg)}`);
 	}
 	return env?.code === 0 ? (env as { data?: unknown }).data : env;
 }
@@ -226,7 +236,7 @@ export interface RemoteYankResult {
 /**
  * 远端 yank（计划 v4 §五）：POST /api/oj-market/yank，canonical
  * `market-yank:<站点 registry_id>:<product>:<version>`（无内容哈希——重放退化为幂等，
- * 与服务端口径一致）。仅发布者本人可下线/恢复（服务端按行 key_id 授权，不符 403）。
+ * 与服务端口径一致）。仅该产品维护人可下线/恢复（服务端按 (key_id, public_key) 反查用户后查维护人清单，不符 403）。
  */
 export async function remoteYank(opts: RemoteYankOptions): Promise<RemoteYankResult> {
 	const base = resolvePushTarget(opts.siteUrl);

@@ -221,6 +221,18 @@ tables:
       key_id: {type: text, null: false}
       public_key: {type: text, null: false}
       created_at: {type: integer, null: false}
+  # 0014：产品维护人清单（20261225-1630）：发布权真源 = (product, user_id)，替代首发 key 绑定。
+  # 共享表：产品维护权是站点级事实，与 market_release / market_owner_key 同口径。
+  market_product_maintainer:
+    tenant: false
+    pk: id
+    columns:
+      id: {type: integer, autoincrement: true}
+      product: {type: text, null: false}
+      user_id: {type: integer, null: false}
+      role: {type: text, null: false}
+      added_by: {type: integer}
+      created_at: {type: integer, null: false}
   # 0012：页面侧配置写动作审计 + 脱敏 doc 快照（计划 20261215-1540 §6.1）。
   # 共享表：站点级配置留痕（同 sys_setting / market_release 口径），仅 superadmin 读写、仅追加。
   sys_config_audit:

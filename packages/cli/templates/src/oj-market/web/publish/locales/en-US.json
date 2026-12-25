@@ -101,5 +101,24 @@
 		"trusted": "Publisher in trust store",
 		"untrusted": "Publisher not in trust store: install pauses at needs_trust until approved, then retry",
 		"idempotent": "Same-byte re-upload handled idempotently (catalog and files self-healed)"
+	},
+	"maintainers": {
+		"tab": "Product maintainers",
+		"subtitle": "Publishing requires both the publisher role and membership in the product maintainer list, not first-publish key ownership. Only superadmins can edit the list.",
+		"productPlaceholder": "Select a product",
+		"userPlaceholder": "Select a user with the publisher role",
+		"add": "Add maintainer",
+		"added": "Added to the maintainer list",
+		"remove": "Remove",
+		"removeConfirm": "After removal this user can no longer publish or yank this product. Continue?",
+		"removeOk": "Remove",
+		"removed": "Removed from the maintainer list",
+		"empty": "No maintainers yet",
+		"hint": "Grant the publisher role before adding a maintainer. Each product keeps at least one maintainer. Deleting a user automatically clears their maintainer entries and bound keys.",
+		"columns": {
+			"user": "User",
+			"role": "Role",
+			"actions": "Actions"
+		}
 	}
 }

@@ -1,13 +1,14 @@
 // 离线包上传端点主体（2026-11-10 round 3：内网手动上传升级——发布管理页「离线包上传」区数据面）。
-// POST /api/oj-market/upload?name=<n>-<v>.tgz（superadmin 门禁，登录态 Bearer——匿名面零扩大）：
-// 运维携带已签分发包（tgz + .sig 旁车）入库，发布方私钥不出安全区的内网场景。
+// POST /api/oj-market/upload?name=<n>-<v>.tgz（superadmin 或 publisher∈维护人清单，登录态 Bearer——匿名面零扩大）：
+// 运维/维护人携带已签分发包（tgz + .sig 旁车）入库，发布方私钥不出安全区的内网场景。
 //
 // 与 cdn/upload 的分工：cdn 面鉴权锚 = 推送者私钥（X-OJM 头签名，sig 先行 pair 时序）；
-// 本面鉴权锚 = 门禁人（superadmin）+ 包旁车与实收字节绑定验签——单请求双文件（multipart
+// 本面鉴权锚 = 登录用户（publisher 角色 + 产品维护人清单，旁车 key 须绑定同一用户）
+// + 包旁车与实收字节绑定验签——单请求双文件（multipart
 // files 顺序 [tgz, sig]，oj http 面不透出文件名故 tgz 名走 query），无 pair 时序。
 // **未审指纹放行入库**（trusted=false 如实返回）：目录 ≠ 信任，安装才是信任闸（verify 段
 // unknown_key → needs_trust → 发布管理页审核闭环）；目录行写语义与 cdn 面逐字同源
-// （同版本幂等 heal / 异字节 409 不碰盘 / name 所有权首发绑定 + 事务内复核 /
+// （同版本幂等 heal / 异字节 409 不碰盘 / 维护人清单事务内复核 /
 // manifestOfUpload 同一管线 / R1 三步 + REG-CS8 体积闸 / 审计落 market_history）。
 // 实现落位纪律同 backfill.ts：非路由入口件，路由组挂 api.ts；行写语义与 cdn/api.ts
 // 共享面（shared.ts 五字段/canonical/钳制）勿各写一遍。
@@ -21,6 +22,7 @@ import { createTrustStore } from "#/_platform/_lifecycle/trust";
 
 import { clampManifest, execOf, fail, fingerprintOf, healIfMissing, isObj, nowOf, packageCanonicalOf, parseSidecarSig, parseUploadFile, readFileOrNull, sha256Of, uploadFileBytesAt } from "./cdn/shared";
 import { verifyCanonicalSig } from "./cdn/signed-auth";
+import { assertLoginPublisher } from "./maintainers";
 
 /** 上传体积闸 = 分发包体积闸（单源 limits.ts，与 cdn/upload 同款） */
 export const MAX_UPLOAD_BYTES = MAX_PACKAGE_BYTES;
@@ -91,6 +93,11 @@ export async function uploadPackageBody(env: OfflineUploadEnv): Promise<Record<s
 		fail(409, `「${file.name}@${file.version}」的 .sig 旁车验签失败——签名与实收字节不绑定（请重新导出分发包与签名，tgz 与 .sig 须同批字节）`);
 	}
 
+	// ③¼ 发布权判权（20261225-1630）：publisher 角色 AND 登录用户在产品维护人清单中，
+	// 且旁车 key 经 (key_id, public_key) 映射到同一登录用户——不得借用他人/未绑定 key。
+	const publisherUid = await assertLoginPublisher(file.name, sig.key_id, sig.public_key);
+	const publisherIsSuperadmin = (await db.table("sys_user_role").select(["role_name"]).where({ field: "user_id", op: "eq", value: publisherUid }).where({ field: "role_name", op: "eq", value: "superadmin" }).limit(1).all()).length > 0;
+
 	// ③½ 指纹 / trusted 一次计算（幂等与成功两条返回路径同源；幂等短路径也要如实返回）
 	const fingerprint = fingerprintOf(sha256Of(env))(sig.public_key);
 	const trusted = Boolean(await createTrustStore(env.trustPath).get(sig.key_id));
@@ -114,13 +121,7 @@ export async function uploadPackageBody(env: OfflineUploadEnv): Promise<Record<s
 		fail(409, `「${file.name}@${file.version}」已存在且字节不一致——同一版本号只允许一份字节，请升 version 重发（确需覆盖须站点侧删行，superadmin 操作）`);
 	}
 
-	// ⑤ name 所有权：既有行（key_id 非 NULL）锁定首发 key；NULL（遗留行）不建立所有权
-	const ownerRows = await db.table("market_release").select(["key_id"]).where({ field: "product", op: "eq", value: file.name }).limit(1).all() as Array<{ key_id: unknown }>;
-	const owner = ownerRows[0]?.key_id;
-	if (typeof owner === "string" && owner !== "" && owner !== sig.key_id) {
-		await audit(env, file.name, file.version, sig.key_id, "failed", `409 name 所有权：${file.name} 已由 ${owner} 首发绑定`);
-		fail(409, `name 所有权：「${file.name}」已由 key「${owner}」首发绑定，key「${sig.key_id}」不得发布——换主 = 站点 superadmin 操作`);
-	}
+	// ⑤ 20261225-1630：首发 key 所有权已废止，改由 ③¼ 维护人清单判权；本段不再查首发 key。
 
 	// ⑥ staging 解包抽 manifest（查库后的第一碰盘动作；体积闸/zip-slip/坏包全在此拒）
 	const manifest = await manifestOfUpload({ stagingDir: env.staging, bytes: bytes.tgz, exec: execOf(env) });
@@ -133,12 +134,12 @@ export async function uploadPackageBody(env: OfflineUploadEnv): Promise<Record<s
 	await atomicWriteBytes(sigPath, bytes.sig);
 	const now = nowOf(env);
 	try {
-		// ⑧ db.tx 写行（只包 DB 段；所有权事务内复核——并发竞态窗口由写事务内重读仲裁）
+		// ⑧ db.tx 写行（只包 DB 段；并发竞态由唯一键 (product, version) + 重读 sha256 仲裁）
 		await db.tx(async (t) => {
-			const ownersNow = await t.table("market_release").select(["key_id"]).where({ field: "product", op: "eq", value: file.name }).limit(1).all() as Array<{ key_id: unknown }>;
-			const ownerNow = ownersNow[0]?.key_id;
-			if (typeof ownerNow === "string" && ownerNow !== "" && ownerNow !== sig.key_id)
-				fail(409, `name 所有权：「${file.name}」已由 key「${ownerNow}」首发绑定（并发复核），key「${sig.key_id}」不得发布——换主 = 站点 superadmin 操作`);
+			// 事务内复核维护人清单（防上传窗口内被摘除的 TOCTOU 越权）
+			const stillMaintainer = await t.table("market_product_maintainer").select(["user_id"]).where({ field: "product", op: "eq", value: file.name }).where({ field: "user_id", op: "eq", value: publisherUid }).limit(1).all();
+			if (stillMaintainer.length === 0 && !publisherIsSuperadmin)
+				fail(403, `当前用户已不在产品「${file.name}」的维护人清单中（并发复核）`);
 			await t.table("market_release").insert({
 				product: file.name,
 				version: file.version,

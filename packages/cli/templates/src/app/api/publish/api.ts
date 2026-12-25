@@ -204,7 +204,7 @@ export function createPublishApi(deps: PublishDeps) {
 				.limit(1)
 				.all() as Array<Record<string, unknown>>;
 			if (dup.length > 0 && Number(dup[0].uid) !== me.uid)
-				fail(409, `发布身份 ${keyId} 已被其他用户占用，请换一个产品名`);
+				fail(409, `发布身份 ${keyId} 已被其他用户占用，请联系 superadmin 核对用户名或授权`);
 
 			const token = deps.randomHex(32);
 			const now = deps.now();

@@ -130,13 +130,16 @@ describe("templates 后端 schema.yaml 列白名单", () => {
 			"0013__site_home_path.sql",
 			"0013__site_home_path.mysql.sql",
 			"0013__site_home_path.pg.sql",
+			"0014__market_product_maintainer.sql",
+			"0014__market_product_maintainer.mysql.sql",
+			"0014__market_product_maintainer.pg.sql",
 		])
 			expect(existsSync(join(migDir, file)), `缺迁移 ${file}`).toBe(true);
 
 		// 0001 是压平后的结构基线，已应用过的库不会重跑——新增结构只能追加新序号，
 		// 不得回改基线（否则老库拿不到）。序号必须从 0001 起连续、无空洞。
 		const seqs = [...new Set(readdirSync(migDir).map(f => f.slice(0, 4)))].sort();
-		expect(seqs).toEqual(["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013"]);
+		expect(seqs).toEqual(["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014"]);
 
 		const schema = parse(readFileSync(join(srcRoot, "app", "api", "_platform", "schema.yaml"), "utf-8")) as SchemaDoc;
 		expect(schema.tables?.users?.columns?.employee_no).toMatchObject({ type: "text" });

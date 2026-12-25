@@ -480,6 +480,13 @@ describe("GET catalog/detail（v4 §三：详情保留 yanked 条目，安装解
 
 describe("POST /market/yank（v4 §三：签名 yank，清单摘除/详情保留）", () => {
 	const REGISTRY = "test.registry";
+	beforeEach(() => {
+		// 20261225-1630：TEST_KEY 绑定站点用户 2（publisher），并作为 demo-solution 维护人
+		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash, avatar_base64, source, must_change, is_forbidden, activated) VALUES (2, 'publisher', 'x', '', 'local', 0, 0, 1)").run();
+		dbo.prepare("INSERT OR IGNORE INTO sys_user_role (user_id, role_name) VALUES (2, 'publisher')").run();
+		dbo.prepare("INSERT INTO market_owner_key (user_id, key_id, public_key, created_at) VALUES (2, 'test.publisher', ?, 1000)").run(TEST_KEY.publicKeyHex);
+		dbo.prepare("INSERT OR IGNORE INTO market_product_maintainer (product, user_id, role, added_by, created_at) VALUES ('demo-solution', 2, 'maintainer', 1, 1000)").run();
+	});
 	function seedRelease(product: string, version: string, opts: { key_id?: string | null, yanked?: number, published_at?: number } = {}) {
 		const at = opts.published_at ?? 1000;
 		dbo.prepare("INSERT INTO market_release (product,version,key_id,sha256,size,published_at,published_at_source,yanked,first_seen_at) VALUES (?,?,?,?,?,?,?,?,?)")
@@ -490,7 +497,7 @@ describe("POST /market/yank（v4 §三：签名 yank，清单摘除/详情保留
 		return { "x-ojm-key-id": keyId, "x-ojm-signature": signCanonical(key.privateKeyPem, `market-yank:${REGISTRY}:${product}:${version}`) };
 	}
 
-	it("签名 + key 匹配行 key_id → 200：行 yanked=1、catalog 清单即摘除、detail 标 yanked:true", async () => {
+	it("签名 + key 关联维护人（不按行 key_id）→ 200：行 yanked=1、catalog 清单即摘除、detail 标 yanked:true", async () => {
 		seedRelease("demo-solution", "0.1.0");
 		const api = createMarketApi(makeEnv({ registryId: REGISTRY }));
 		g.http = { user: { id: 1 }, body: { product: "demo-solution", version: "0.1.0", by: "rel-ops", reason: "严重缺陷" }, headers: yankSignature("demo-solution", "0.1.0") };
@@ -531,12 +538,12 @@ describe("POST /market/yank（v4 §三：签名 yank，清单摘除/详情保留
 		g.http = { body: { product: "demo-solution", version: "0.1.0" }, headers: { ...yankSignature("demo-solution", "0.1.0", foreign, "foreign.publisher") } };
 		await api.yank.post();
 		expect(last?.status).toBe(403);
-		// 受信但非该行发布者（other.publisher 未入信任库，先入再测——否则落 403 信任面）
+		// 受信但非产品维护人（other.publisher 未入信任库，先入再测——否则落 403 信任面）
 		await createTrustStore(join(sharedRoot, ".solutions", "trusted-keys.yaml"), { audit: () => {} }).add("other.publisher", foreign.publicKeyHex);
 		g.http = { body: { product: "demo-solution", version: "0.1.0" }, headers: { ...yankSignature("demo-solution", "0.1.0", foreign, "other.publisher") } };
 		await api.yank.post();
 		expect(last?.status).toBe(403);
-		expect(String(last?.msg)).toContain("发布者");
+		expect(String(last?.msg)).toContain("维护人清单");
 		// 未知版本 404
 		g.http = { body: { product: "demo-solution", version: "9.9.9" }, headers: yankSignature("demo-solution", "9.9.9") };
 		await api.yank.post();

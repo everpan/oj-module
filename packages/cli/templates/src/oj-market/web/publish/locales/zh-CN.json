@@ -101,5 +101,24 @@
 		"trusted": "发布方已入库",
 		"untrusted": "发布方未入库：安装时将停待信任确认，审核后重试安装即可",
 		"idempotent": "同字节重复上传已幂等处理（目录与文件自愈）"
+	},
+	"maintainers": {
+		"tab": "产品维护人",
+		"subtitle": "发布权由「publisher 角色 + 产品维护人清单」共同决定，不按首发 key 绑定；仅 superadmin 可增删维护人。",
+		"productPlaceholder": "选择产品",
+		"userPlaceholder": "选择已授 publisher 角色的用户",
+		"add": "加入维护人",
+		"added": "已加入维护人清单",
+		"remove": "摘除",
+		"removeConfirm": "摘除后该用户不可再发布/下线此产品，确定？",
+		"removeOk": "摘除",
+		"removed": "已从维护人清单摘除",
+		"empty": "暂无维护人",
+		"hint": "加入清单前须先授予 publisher 角色；每个产品至少保留一名维护人。离职用户删除时会自动清理其维护人身份与绑定 key。",
+		"columns": {
+			"user": "用户",
+			"role": "角色",
+			"actions": "操作"
+		}
 	}
 }

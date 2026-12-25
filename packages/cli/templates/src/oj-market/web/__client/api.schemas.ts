@@ -98,6 +98,42 @@ export const schemas = {
 	"requested": z.boolean().optional()
 }).catchall(z.unknown()),
 	},
+	"ojMarketMaintainersDelete": {
+		query: z.object({
+	"product": z.string(),
+	"user_id": z.number()
+}),
+		data: z.object({
+	"ok": z.boolean().optional(),
+	"product": z.string().optional(),
+	"user_id": z.number().optional()
+}).catchall(z.unknown()),
+	},
+	"ojMarketMaintainersGet": {
+		query: z.object({
+	"product": z.string().optional()
+}),
+		data: z.object({
+	"list": z.array(z.object({
+
+}).catchall(z.unknown())).optional(),
+	"candidates": z.array(z.object({
+
+}).catchall(z.unknown())).optional()
+}).catchall(z.unknown()),
+	},
+	"ojMarketMaintainersPost": {
+		body: z.object({
+	"product": z.string(),
+	"user_id": z.number()
+}),
+		data: z.object({
+	"ok": z.boolean().optional(),
+	"product": z.string().optional(),
+	"user_id": z.number().optional(),
+	"idempotent": z.boolean().optional()
+}).catchall(z.unknown()),
+	},
 	"ojMarketMcpCatalogGet": {
 		data: z.object({
 	"status": z.enum(["mounted", "unmounted", "auth", "unreachable"]),

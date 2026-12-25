@@ -175,14 +175,22 @@ describe("POST upload（离线上传入库：门禁人 + 旁车绑定双锚）",
 		expect(dbo.prepare("SELECT COUNT(*) c FROM market_release").all()[0].c).toBe(0);
 	});
 
-	it("publisher 角色可上传离线包 → 200 落库", async () => {
-		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash) VALUES (2, 'pub-2', 'x')").run();
+	it("publisher 角色 + 绑定 key + 在产品维护人清单 → 200 落库；未入清单 → 403", async () => {
+		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash, avatar_base64, source, must_change, is_forbidden, activated) VALUES (2, 'pub-2', 'x', '', 'local', 0, 0, 1)").run();
 		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (2, 'publisher')").run();
+		dbo.prepare("INSERT INTO market_owner_key (user_id, key_id, public_key, created_at) VALUES (2, ?, ?, 1000)").run(KEY_ID, TEST_KEY.publicKeyHex);
+		dbo.prepare("INSERT INTO market_product_maintainer (product, user_id, role, added_by, created_at) VALUES ('demo-solution', 2, 'maintainer', 1, 1000)").run();
 		invalidateAllUsers();
 		const api = createMarketApi(makeEnv());
 		const r = await upload(api, FILE, ARCHIVE, SIG_BYTES, 2);
 		expect(r.status).toBe(200);
 		expect(r.data).toMatchObject({ ok: true, name: "demo-solution", version: "0.1.0" });
+		// 同身份推「不在维护人清单」的另一产品 → 403（清单按产品粒度授权）
+		const otherSig = new TextEncoder().encode(JSON.stringify(signedArchiveFor(ARCHIVE, "other-product", "0.1.0", { keyPair: TEST_KEY, keyId: KEY_ID }).sig));
+		const api2 = createMarketApi(makeEnv({ exec: uploadExec({ manifest: { ...MANIFEST, name: "other-product" } }) }));
+		const r2 = await upload(api2, "other-product-0.1.0.tgz", ARCHIVE, otherSig, 2);
+		expect(r2.status).toBe(403);
+		expect(String(r2.msg)).toContain("维护人清单");
 	});
 
 	it("只传 1 个文件 → 400 人话（tgz 与 .sig 缺一不可）", async () => {
@@ -237,17 +245,21 @@ describe("POST upload（离线上传入库：门禁人 + 旁车绑定双锚）",
 		expect(dbo.prepare("SELECT COUNT(*) c FROM market_release").all()[0].c).toBe(1);
 	});
 
-	it("name 所有权：既有行由 key A 首发，key B 的 pair 新版本 → 409（换主 = superadmin 操作）", async () => {
+	it("产品维护人清单：新增维护人后其自有 key 可推既有产品新版本（不按首发 key 控制）", async () => {
 		const api = createMarketApi(makeEnv());
 		expect((await upload(api)).status).toBe(200);
-		const rival = generateKeyPair();
+		const other = generateKeyPair();
+		dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash, avatar_base64, source, must_change, is_forbidden, activated) VALUES (3, 'pub-3', 'x', '', 'local', 0, 0, 1)").run();
+		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (3, 'publisher')").run();
+		dbo.prepare("INSERT INTO market_owner_key (user_id, key_id, public_key, created_at) VALUES (3, 'other.publisher', ?, 1000)").run(other.publicKeyHex);
+		dbo.prepare("INSERT INTO market_product_maintainer (product, user_id, role, added_by, created_at) VALUES ('demo-solution', 3, 'maintainer', 1, 1000)").run();
+		invalidateAllUsers();
 		const v2 = "demo-solution-0.2.0.tgz";
-		const rivalSig2 = new TextEncoder().encode(JSON.stringify(signedArchiveFor(ARCHIVE, "demo-solution", "0.2.0", { keyPair: rival, keyId: "rival.publisher" }).sig));
-		const rivalManifest = { ...MANIFEST, version: "0.2.0" };
-		const api2 = createMarketApi(makeEnv({ exec: uploadExec({ manifest: rivalManifest }) }));
-		const r = await upload(api2, v2, ARCHIVE, rivalSig2);
-		expect(r.status).toBe(409);
-		expect(String(r.msg)).toContain("所有权");
+		const otherSig2 = new TextEncoder().encode(JSON.stringify(signedArchiveFor(ARCHIVE, "demo-solution", "0.2.0", { keyPair: other, keyId: "other.publisher" }).sig));
+		const api2 = createMarketApi(makeEnv({ exec: uploadExec({ manifest: { ...MANIFEST, version: "0.2.0" } }) }));
+		const r = await upload(api2, v2, ARCHIVE, otherSig2, 3);
+		expect(r.status).toBe(200);
+		expect(r.data).toMatchObject({ ok: true, name: "demo-solution", version: "0.2.0", key_id: "other.publisher", trusted: false });
 	});
 
 	it("manifest.name/version 与上传文件名不符 → 400 零落盘", async () => {

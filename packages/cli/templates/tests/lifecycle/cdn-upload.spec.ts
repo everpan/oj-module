@@ -134,6 +134,14 @@ async function trustKey(keyId: string, publicKeyHex: string) {
 	await createTrustStore(trustPath, { audit: () => {}, fingerprintOf: pk => createHash("sha256").update(hexToBytes(pk)).digest("hex") }).add(keyId, publicKeyHex);
 }
 
+/** 播种站点用户 + publisher 角色 + (key_id, public_key) → user_id 权威映射 + 产品维护人 */
+function seedPublisher(uid: number, username: string, keyId: string, publicKeyHex: string, product = "demo-solution") {
+	dbo.prepare("INSERT OR IGNORE INTO users (id, username, password_hash, avatar_base64, source, must_change, is_forbidden, activated) VALUES (?, ?, 'x', '', 'local', 0, 0, 1)").run(uid, username);
+	dbo.prepare("INSERT OR IGNORE INTO sys_user_role (user_id, role_name) VALUES (?, ?)").run(uid, "publisher");
+	dbo.prepare("INSERT INTO market_owner_key (user_id, key_id, public_key, created_at) VALUES (?, ?, ?, 1000)").run(uid, keyId, publicKeyHex);
+	dbo.prepare("INSERT OR IGNORE INTO market_product_maintainer (product, user_id, role, added_by, created_at) VALUES (?, ?, 'maintainer', 1, 1000)").run(product, uid);
+}
+
 beforeEach(async () => {
 	root = await fsp.mkdtemp(join(tmpdir(), "ojm-cdn-upload-"));
 	cdnDir = join(root, "cdn");
@@ -144,6 +152,8 @@ beforeEach(async () => {
 	g.fs = nodeFsFace();
 	dbo = installDb();
 	dbo.prepare("INSERT OR IGNORE INTO sys_user_role (user_id, role_name) VALUES (?, ?)").run(1, "superadmin");
+	// 默认发布身份：user 2 + publisher 角色 + 权威 key 映射 + demo-solution 维护人
+	seedPublisher(2, "publisher", KEY_ID, TEST_KEY.publicKeyHex);
 	// 播种信任库（上传签名与包级签名同一把 TEST_KEY）
 	await createTrustStore(trustPath, { audit: () => {}, fingerprintOf: pk => createHash("sha256").update(hexToBytes(pk)).digest("hex") }).add(KEY_ID, TEST_KEY.publicKeyHex);
 	g.yaml = { parse: async (t: string) => JSON.parse(t) };
@@ -280,8 +290,8 @@ describe("POST upload（签名鉴权：canonical cdn-upload:<registry_id>:<name>
 	});
 });
 
-describe("POST upload（name 所有权：product → 首发 key_id 绑定不可改，v4 §一）", () => {
-	it("非首发 key 推既有 name 新版本 → 409；首发 key 推新版本 → 200", async () => {
+describe("POST upload（产品维护人清单：发布权不按首发 key 绑定，交接后新维护人可推新版本）", () => {
+	it("已在维护人清单的另一把 key 推既有 name 新版本 → 200；未入清单的受信 key → 403", async () => {
 		const { createCdnUploadApi } = await import("../../src/oj-market/api/cdn/api");
 		const api = createCdnUploadApi(makeEnv());
 		// 首发：demo-solution@0.1.0（key = test.publisher）
@@ -289,28 +299,31 @@ describe("POST upload（name 所有权：product → 首发 key_id 绑定不可�
 		g.http = httpFor(FILE, ARCHIVE);
 		await api.upload.post();
 		expect(last?.status).toBe(200);
-		// 另一位受信发布方（入信任库；所有权仍绑定首发 key）
+		// 另一位受信发布方（入信任库 + 站点用户 + 维护人清单）：可推同产品新版本
 		const other = generateKeyPair();
-		await createTrustStore(trustPath, { audit: () => {} }).add("other.publisher", other.publicKeyHex);
+		await trustKey("other.publisher", other.publicKeyHex);
+		seedPublisher(3, "other-publisher", "other.publisher", other.publicKeyHex);
 		const file2 = "demo-solution-0.2.0.tgz";
 		const sig2 = new TextEncoder().encode(JSON.stringify(signedArchiveFor(ARCHIVE, "demo-solution", "0.2.0", { keyPair: other, keyId: "other.publisher" }).sig));
 		g.http = httpFor(`${file2}.sig`, sig2, { ...uploadSignature(`${file2}.sig`, sig2, { key: other }), "x-ojm-key-id": "other.publisher" });
 		await api.upload.post();
 		expect(last?.status).toBe(200); // sig 旁车本身可替任意 name 预置（tgz 闸在写行处）
-		g.http = httpFor(file2, ARCHIVE, { ...uploadSignature(file2, ARCHIVE, { key: other }), "x-ojm-key-id": "other.publisher" });
-		await api.upload.post();
-		expect(last?.status).toBe(409);
-		expect(String(last?.msg)).toContain("所有权");
-		// 首发 key 推新版本 → 200（manifest 版本随文件名）
-		const sig3 = new TextEncoder().encode(JSON.stringify(signedArchiveFor(ARCHIVE, "demo-solution", "0.2.0", { keyPair: TEST_KEY }).sig));
-		await fsp.writeFile(join(cdnDir, `${file2}.sig`), sig3);
 		const api2 = createCdnUploadApi(makeEnv({ exec: uploadExec({ manifest: { ...MANIFEST, version: "0.2.0" } }) }));
-		g.http = httpFor(file2, ARCHIVE);
+		g.http = httpFor(file2, ARCHIVE, { ...uploadSignature(file2, ARCHIVE, { key: other }), "x-ojm-key-id": "other.publisher" });
 		await api2.upload.post();
 		expect(last?.status).toBe(200);
+		// 第三把信任 key 未入维护人清单 → 403（信任库 ≠ 发布授权）
+		const outsider = generateKeyPair();
+		await trustKey("outsider.publisher", outsider.publicKeyHex);
+		seedPublisher(4, "outsider", "outsider.publisher", outsider.publicKeyHex, "other-product");
+		const file3 = "demo-solution-0.3.0.tgz";
+		g.http = httpFor(file3, ARCHIVE, { ...uploadSignature(file3, ARCHIVE, { key: outsider }), "x-ojm-key-id": "outsider.publisher" });
+		await api.upload.post();
+		expect(last?.status).toBe(403);
+		expect(String(last?.msg)).toContain("维护人清单");
 	});
 
-	it("遗留行 key_id 为 NULL（syncReleases 时代）不建立所有权：首个上传采用并绑定", async () => {
+	it("遗留行 key_id 为 NULL（syncReleases 时代）不阻塞维护人发布：首发上传沿用本方 key", async () => {
 		const { createCdnUploadApi } = await import("../../src/oj-market/api/cdn/api");
 		const api = createCdnUploadApi(makeEnv());
 		dbo.prepare("INSERT INTO market_release (product,version,key_id,sha256,size,published_at,published_at_source,yanked,first_seen_at) VALUES (?,?,NULL,NULL,NULL,?,'index',0,?)")
@@ -459,6 +472,7 @@ describe("POST upload（pair 验签：旁车必须与实收字节密码学绑定
 	it("给定 竞争受信 key 预推「形全实毒」旁车（对自制字节签名，sha 与实收 tgz 不符），当 受害方推 tgz，则 409 拒配对、不写行、tgz 不落盘", async () => {
 		const rival = generateKeyPair();
 		await trustKey("rival.publisher", rival.publicKeyHex);
+		seedPublisher(5, "rival", "rival.publisher", rival.publicKeyHex);
 		// 毒旁车：rival 对自己字节按 demo-solution@0.1.0 规范串签名——五字段全合法，唯 sha256 与受害方字节无关
 		const poisoned = signedArchiveFor(new TextEncoder().encode("poison-bytes"), "demo-solution", "0.1.0", { keyPair: rival, keyId: "rival.publisher" });
 		const poisonBytes = new TextEncoder().encode(JSON.stringify(poisoned.sig));
@@ -477,6 +491,7 @@ describe("POST upload（pair 验签：旁车必须与实收字节密码学绑定
 	it("给定 旁车由另一把受信 key 签出（字节绑定正确，但 key_id 与推送身份不符），当 推送 tgz，则 409 拒（一行一锚：行 key_id 即验签 key_id）", async () => {
 		const other = generateKeyPair();
 		await trustKey("other.publisher", other.publicKeyHex);
+		seedPublisher(6, "other-signer", "other.publisher", other.publicKeyHex);
 		const foreign = signedArchiveFor(ARCHIVE, "demo-solution", "0.1.0", { keyPair: other, keyId: "other.publisher" });
 		const foreignBytes = new TextEncoder().encode(JSON.stringify(foreign.sig));
 		const { createCdnUploadApi } = await import("../../src/oj-market/api/cdn/api");
@@ -591,27 +606,26 @@ describe("POST upload（旁车幂等重推留痕，minor M3）", () => {
 });
 
 describe("POST upload（并发与错误面收口，minors M1/M4）", () => {
-	it("数据表 所有权竞态：预检后他方并发插入同 product 异 key 行 → 写事务内复核 409（首发绑定双绑防线）", async () => {
+	it("数据表 维护人清单竞态：预检后并发移除本方维护人 → 写事务内复核 403（TOCTOU 防线）", async () => {
 		const { createCdnUploadApi } = await import("../../src/oj-market/api/cdn/api");
 		const api = createCdnUploadApi(makeEnv());
 		await pushSig(api);
-		// 模拟竞态：db.tx 被调用时（预检已通过）先提交他方首发行
+		// 模拟竞态：db.tx 被调用时（预检已通过）先移除本方维护人身份
 		const origTx = g.db.tx.bind(g.db);
 		let injected = false;
 		g.db.tx = async (fn: unknown) => {
 			if (!injected) {
 				injected = true;
-				dbo.prepare("INSERT INTO market_release (product,version,key_id,sha256,size,published_at,published_at_source,yanked,first_seen_at) VALUES (?,?,?,?,?,?,?,?,?)")
-					.run("demo-solution", "0.0.1", "other.publisher", "deadbeef", 1, 1000, "upload", 0, 1000);
+				dbo.prepare("DELETE FROM market_product_maintainer WHERE product=? AND user_id=?").run("demo-solution", 2);
 			}
 			return origTx(fn as never);
 		};
 		g.http = httpFor(FILE, ARCHIVE);
 		await api.upload.post();
 		g.db.tx = origTx;
-		expect(last?.status).toBe(409);
-		expect(String(last?.msg)).toContain("所有权");
-		// 本方 tgz 字节已回收（他方 0.0.1 行不受波及）
+		expect(last?.status).toBe(403);
+		expect(String(last?.msg)).toContain("维护人清单");
+		// 本方 tgz 字节已回收，库无行
 		expect(await fsp.readdir(cdnDir)).not.toContain(FILE);
 		expect(dbo.prepare("SELECT COUNT(*) c FROM market_release WHERE version='0.1.0'").all()[0].c).toBe(0);
 	});
