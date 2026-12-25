@@ -1,6 +1,6 @@
 # 角色页对 superadmin 开放管理计划
 
-> 日期：2026-12-25 14:49 ｜ 状态：执行中
+> 日期：2026-12-25 14:49 ｜ 状态：已完成（14:55 收尾）
 > 用户指令：`fix: - superadmin 下，/system/framework/roles 为只读视图，不太符合逻辑，期望 superadmin 可以管理`
 > 分支：`verify/oj-0.2.10-playbook`（本地小步中文 conventional commit；不 push、不合主干、不发 npm）
 
@@ -32,11 +32,19 @@
 
 ## 4. 任务分解
 
-- [ ] T1 先写 `roles/index.test.tsx` BDD 用例（B1–B5，含原有 2 条 i18n 用例保持绿）并跑出正确失败原因（RED）
-- [ ] T2 实现权限点勾选组件与角色页管理交互（`index.tsx` 或同目录小组件）+ `zh-CN.json`/`en-US.json` 文案键
-- [ ] T3 跑单文件测试与根全量 vitest、相关 i18n 守卫测试（`tests/cli/template-i18n.test.ts`）、lint/typecheck 检查，独立中文 commit
-- [ ] T4 回填本计划勾选与总结（关键过程与耗时）
+- [x] T1 先写 `roles/index.test.tsx` BDD 用例（B1–B5，含原有 2 条 i18n 用例保持绿）并跑出正确失败原因（RED）
+- [x] T2 实现权限点勾选组件与角色页管理交互（`index.tsx` 或同目录小组件）+ `zh-CN.json`/`en-US.json` 文案键
+- [x] T3 跑单文件测试与根全量 vitest、相关 i18n 守卫测试（`tests/cli/template-i18n.test.ts`）、lint/typecheck 检查，独立中文 commit
+- [x] T4 回填本计划勾选与总结（关键过程与耗时）
 
 ## 5. 分类记录（执行中追加）
 
-（暂无，执行中如实补充）
+- **反常识 1（源码静态扫描守卫的误伤）**：`tests/cli/template-i18n.test.ts` 用正则匹配源码里的 `t("ns:key")` 字符串字面量，测试用例写 `it("B1: ...")` 时其中的子串 `t("B1:` 被误识别为 i18n 调用、冒号前 `B1` 被当成 namespace，导致 i18n 守卫误报。规避：测试标题中的 B 编号放句尾括号 `（B1）`，不让 `t("X:` 形态出现在 `it(`/`describe(` 字面量中。
+- **反常识 2（测试环境动画与全局选择器）**：① 根 vitest 的 happy-dom 不触发 CSS transition 结束回调，antd `Modal destroyOnHidden` 节点卸载悬挂，断言弹窗关闭应断言业务结果（如 `onSuccess` 的 toast 文案）而非 DOM 立即移除；② 测试内 `<ConfigProvider>` 未传 antd `zhCN` locale 包时 Modal/Popconfirm 按钮文案是英文 `OK`；③ 页面工具栏按钮在查询 resolve 前即渲染，`getByText` 行文本须用异步 `findByText`。
+- **顺带发现的存量问题（非本需求代码引起）**：D3 提交（`e4dc62e4`）在 `packages/cli/src/bundle.ts:590` 给 `deriveManifestRoutes` 传了 `routes?: unknown` 的对象，`vitest` 不做类型检查所以单测全绿漏网，`pnpm typecheck` 报 TS2345——已加最小类型收窄一并修复使全仓 `tsc --noEmit` 归零。
+
+## 6. 总结
+
+- **起止与耗时**：2026-12-25 **14:49:12** 起（方案与计划落盘），至 **14:54:46** 完成，总耗时约 **5 分 34 秒**（不含此前对后端角色接口与页面代码的阅读排查）。
+- **关键过程**：核查确认后端 `createRole`/`updateBindings`/`deleteRole` 早已实现且均有 `assertSuperAdmin()` 门禁、`builtin` 硬拒、`holders>0` 禁删 409、写后失效持有者判权缓存与审计，`__client` 已导出三个写方法（只读纯系页面 C2 裁剪）→ 按计划文档先提交（`57b4b44a`）→ TDD 写 B1–B5 用例看 RED（4 个管理用例因按钮不存在失败，B2 非超管只读保持绿）→ 新增 `permission-picker.tsx`（按模块分组勾选、兼容 `Form.Item` 受控注入，已废弃权限点仅禁新勾允许摘除）并改 `index.tsx`（superadmin 显示 `新建角色` 主按钮、自定义非内置行 `配置权限`/`删除` 及持有者禁用 Tooltip，非 superadmin 维持只读提示）→ 全部用例转绿，角色/用户/i18n 守卫合计 14 例全绿、全仓 `pnpm typecheck` 0 error、ESLint 0 error；根全量 vitest 0 failed（其中 `uni-dev-smoke` 4 例跳过是因为本机 9778 上有 14:40 从交互式 Terminal 手工启动的 `pnpm dev`（templates），按纪律**未停用户进程**，也未跑会改 `templates/db.sqlite` 的 Playwright e2e）。
+- **边界与未做**：后端接口与 `visibleRoles`（隐去 `superadmin`）保持不变；权限点 tab 仍只读。
