@@ -103,8 +103,8 @@
 		"idempotent": "Same-byte re-upload handled idempotently (catalog and files self-healed)"
 	},
 	"maintainers": {
-		"tab": "Product maintainers",
-		"subtitle": "Publishing requires both the publisher role and membership in the product maintainer list, not first-publish key ownership. Only superadmins can edit the list.",
+		"tab": "Product maintainers / Publisher bindings",
+		"subtitle": "Publishing requires both the publisher role and membership in the product maintainer list, plus a user binding for the signing key. Only superadmins can edit maintainers and bind or unbind publishing keys.",
 		"productPlaceholder": "Select a product",
 		"userPlaceholder": "Select a user with the publisher role",
 		"add": "Add maintainer",
@@ -114,11 +114,27 @@
 		"removeOk": "Remove",
 		"removed": "Removed from the maintainer list",
 		"empty": "No maintainers yet",
-		"hint": "Grant the publisher role before adding a maintainer. Each product keeps at least one maintainer. Deleting a user automatically clears their maintainer entries and bound keys.",
+		"hint": "Grant the publisher role before adding a maintainer. Each product keeps at least one maintainer. Handover order: add the successor, rebind the product keys, remove the departing maintainer, then unbind any remaining keys. Deleting a user automatically clears their maintainer entries and bound keys.",
 		"columns": {
 			"user": "User",
 			"role": "Role",
 			"actions": "Actions"
+		},
+		"keysTitle": "Publishing key ↔ Developer bindings",
+		"keyHint": "Select the successor and click Bind/Rebind. The public key is taken from the published release record; no private key proof is needed.",
+		"keysEmpty": "No published keys for this product yet",
+		"keyUnboundTag": "Unbound",
+		"keyBind": "Bind/Rebind",
+		"keyBindConfirm": "Bind this publishing key to the selected user (rebinding replaces the current owner). Continue?",
+		"keyBindOk": "Bind",
+		"keyBound": "Publishing key bound",
+		"keyUnbind": "Unbind",
+		"keyUnbindConfirm": "After unbinding, pushes signed by this key will be rejected (403 unbound). Continue?",
+		"keyUnbound": "Publishing key unbound",
+		"keyColumns": {
+			"keyId": "Publishing identity (key_id)",
+			"publisher": "Bound developer",
+			"publicKey": "Public key"
 		}
 	}
 }

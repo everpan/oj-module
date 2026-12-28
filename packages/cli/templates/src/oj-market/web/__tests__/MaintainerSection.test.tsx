@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	post: vi.fn(),
 	del: vi.fn(),
+	bindKey: vi.fn(),
+	unbindKey: vi.fn(),
 }));
 
 // antd v6 Select 在 jsdom 下下拉由 portal + pointer 事件驱动；此测试聚焦业务接线，
@@ -24,7 +26,11 @@ vi.mock("antd", async (importOriginal) => {
 			<select
 				data-testid={rest["data-testid"]}
 				value={value ?? ""}
-				onChange={e => onChange?.(rest["data-testid"] === "publish-maintainers-user" ? (e.target.value ? Number(e.target.value) : undefined) : (e.target.value || undefined))}
+				onChange={e => onChange?.(
+					rest["data-testid"] === "publish-maintainers-user" || rest["data-testid"] === "publish-maintainers-bind-user"
+						? (e.target.value ? Number(e.target.value) : undefined)
+						: (e.target.value || undefined),
+				)}
 			>
 				{options.map((o: { label: string, value: string | number }) => <option key={o.value} value={o.value}>{o.label}</option>)}
 			</select>
@@ -37,6 +43,8 @@ vi.mock(import("../__client"), async importOriginal => ({
 	ojMarketMaintainersGet: mocks.get,
 	ojMarketMaintainersPost: mocks.post,
 	ojMarketMaintainersDelete: mocks.del,
+	ojMarketMaintainersBindKeyPost: mocks.bindKey,
+	ojMarketOwnerKeyDelete: mocks.unbindKey,
 }));
 
 const CANDIDATES = [
@@ -60,9 +68,22 @@ beforeEach(() => {
 	mocks.get.mockImplementation(async (q: { product?: string }) => ({
 		list: q.product === "demo-solution" ? [{ user_id: 2, username: "alice", display_name: "Alice", role: "maintainer", added_by: 1, created_at: 1000 }] : [],
 		candidates: CANDIDATES,
+		keys: q.product === "demo-solution"
+			? [{
+				key_id: "test.publisher",
+				public_key: "a".repeat(64),
+				bound_user_id: 2,
+				bound_username: "alice",
+				bound_display_name: "Alice",
+				bound_public_key: "a".repeat(64),
+				bound_at: 1000,
+			}]
+			: [],
 	}));
 	mocks.post.mockResolvedValue({ ok: true, product: "demo-solution", user_id: 3, idempotent: false });
 	mocks.del.mockResolvedValue({ ok: true, product: "demo-solution", user_id: 2 });
+	mocks.bindKey.mockResolvedValue({ ok: true, key_id: "test.publisher", user_id: 3, rebound: true });
+	mocks.unbindKey.mockResolvedValue({ ok: true, key_id: "test.publisher", unbound: true });
 });
 
 describe("maintainerSection：产品维护人清单", () => {
@@ -89,5 +110,22 @@ describe("maintainerSection：产品维护人清单", () => {
 		fireEvent.change(screen.getByTestId("publish-maintainers-user"), { target: { value: "3" } });
 		fireEvent.click(screen.getByTestId("publish-maintainers-add"));
 		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith({ product: "demo-solution", user_id: 3 }));
+	});
+
+	it("发布 key 代绑/改绑与解绑走 superadmin 接口（离职换人）", async () => {
+		renderWithProviders(<App><MaintainerSection /></App>, clientWithReleases());
+		await waitFor(() => expect(screen.getByTestId("publish-maintainers-product")).toBeTruthy());
+		fireEvent.change(screen.getByTestId("publish-maintainers-product"), { target: { value: "demo-solution" } });
+		await waitFor(() => expect(screen.getByText("test.publisher")).toBeTruthy());
+		const bindBtn = screen.getByTestId("publish-maintainers-key-bind") as HTMLButtonElement;
+		expect(bindBtn.disabled).toBe(true);
+		fireEvent.change(screen.getByTestId("publish-maintainers-bind-user"), { target: { value: "3" } });
+		expect(bindBtn.disabled).toBe(false);
+		fireEvent.click(bindBtn);
+		fireEvent.click(await screen.findByRole("button", { name: "确定绑定" }));
+		await waitFor(() => expect(mocks.bindKey).toHaveBeenCalledWith({ key_id: "test.publisher", user_id: 3 }));
+		fireEvent.click(screen.getByTestId("publish-maintainers-key-unbind"));
+		fireEvent.click((await screen.findAllByRole("button", { name: "摘除" })).at(-1)!);
+		await waitFor(() => expect(mocks.unbindKey).toHaveBeenCalledWith({ key_id: "test.publisher" }));
 	});
 });

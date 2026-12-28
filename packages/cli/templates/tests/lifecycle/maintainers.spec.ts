@@ -49,7 +49,7 @@ function makeEnv(overrides: Partial<MarketEnv> = {}): MarketEnv {
 					return { code: 0, stdout: "-rw-r--r-- 0/0 200 2026-01-01 00:00 manifest.yaml\n", stderr: "" };
 				if (argv[0] === "tar" && argv[1] === "-xzf") {
 					await fsp.mkdir(argv[argv.indexOf("-C") + 1]!, { recursive: true });
-					await fsp.writeFile(join(argv[argv.indexOf("-C") + 1]!, "manifest.yaml"), JSON.stringify(MANIFEST));
+					await fsp.writeFile(join(argv[argv.indexOf("-C") + 1]!, "manifest.yaml"), JSON.stringify({ ...MANIFEST, version: g.manifestVersion ?? MANIFEST.version }));
 				}
 				return { code: 0, stdout: "", stderr: "" };
 			},
@@ -69,9 +69,10 @@ function seedBoundKey(uid: number, keyId: string, publicKeyHex: string) {
 	dbo.prepare("INSERT INTO market_owner_key (user_id, key_id, public_key, created_at) VALUES (?, ?, ?, 0)").run(uid, keyId, publicKeyHex);
 }
 
-async function upload(api: ReturnType<typeof createMarketApi>, userId: number, _keyId = KEY_ID, keyPair = TEST_KEY) {
-	const sig = new TextEncoder().encode(JSON.stringify(signedArchiveFor(ARCHIVE, "demo-solution", "0.1.0", { keyPair }).sig));
-	g.http = { user: { id: userId }, query: { name: FILE }, files: [{}, {}], file: async (i: number) => (i === 0 ? ARCHIVE : sig) };
+async function upload(api: ReturnType<typeof createMarketApi>, userId: number, keyId = KEY_ID, keyPair = TEST_KEY, version = "0.1.0") {
+	g.manifestVersion = version;
+	const sig = new TextEncoder().encode(JSON.stringify(signedArchiveFor(ARCHIVE, "demo-solution", version, { keyPair, keyId }).sig));
+	g.http = { user: { id: userId }, query: { name: `demo-solution-${version}.tgz` }, files: [{}, {}], file: async (i: number) => (i === 0 ? ARCHIVE : sig) };
 	await api.upload.post();
 	return last!;
 }
@@ -111,6 +112,7 @@ afterEach(async () => {
 	g.json = undefined;
 	g.yaml = undefined;
 	g.db = undefined;
+	g.manifestVersion = undefined;
 	invalidateAllUsers();
 	await fsp.rm(root, { recursive: true, force: true });
 });
@@ -181,6 +183,12 @@ describe("产品维护人清单：端点与判权", () => {
 		expect((await upload(api, 2, "demo-solution.rogue", other)).status).toBe(403);
 	});
 
+	it("jWT sub 为数字字符串时 assertLoginPublisher 放行 superadmin；非法 id 仍被拒", async () => {
+		const api = createMarketApi(makeEnv());
+		expect((await upload(api, "1" as unknown as number)).status).toBe(200);
+		expect((await upload(api, "not-a-number" as unknown as number)).status).toBe(403);
+	});
+
 	it("离职删用户后清单与 key 绑定清除，旧 key 再上传 403", async () => {
 		const api = createMarketApi(makeEnv());
 		seedBoundKey(2, KEY_ID, TEST_KEY.publicKeyHex);
@@ -207,5 +215,91 @@ describe("产品维护人清单：端点与判权", () => {
 		g.http = { user: { id: 1 }, query: { product: "demo-solution", user_id: 2 } };
 		await api.maintainers.del();
 		expect(last?.status).toBe(409);
+	});
+
+	it("gET maintainers 返回 product 的发布 key 与绑定用户（未绑定标 null）", async () => {
+		const api = createMarketApi(makeEnv());
+		dbo.prepare("INSERT INTO market_release (product, version, key_id, sha256, size, published_at, published_at_source, yanked, first_seen_at, sig_public_key) VALUES ('demo-solution','0.0.1',?,?,?,0,'upload',0,0,?)").run(KEY_ID, SHA256, ARCHIVE.byteLength, TEST_KEY.publicKeyHex);
+		dbo.prepare("INSERT INTO market_release (product, version, key_id, sha256, size, published_at, published_at_source, yanked, first_seen_at, sig_public_key) VALUES ('demo-solution','0.0.2',?,?,?,0,'upload',0,0,?)").run("demo-solution.bob", SHA256, ARCHIVE.byteLength, TEST_KEY.publicKeyHex);
+		seedBoundKey(2, KEY_ID, TEST_KEY.publicKeyHex);
+		g.http = { user: { id: 1 }, query: { product: "demo-solution" } };
+		await api.maintainers.get();
+		expect(last?.status).toBe(200);
+		const keys = (last?.data as any).keys as any[];
+		expect(keys).toHaveLength(2);
+		expect(keys.find(k => k.key_id === KEY_ID)).toMatchObject({ bound_user_id: 2, bound_username: "alice", public_key: TEST_KEY.publicKeyHex });
+		expect(keys.find(k => k.key_id === "demo-solution.bob")).toMatchObject({ bound_user_id: null, bound_username: null });
+	});
+
+	it("superadmin 代绑/换人改绑发布 key（离职交接），非 superadmin 403、公钥须与发布记录一致", async () => {
+		const api = createMarketApi(makeEnv());
+		dbo.prepare("INSERT INTO market_release (product, version, key_id, sha256, size, published_at, published_at_source, yanked, first_seen_at, sig_public_key) VALUES ('demo-solution','0.0.1',?,?,?,0,'upload',0,0,?)").run(KEY_ID, SHA256, ARCHIVE.byteLength, TEST_KEY.publicKeyHex);
+		seedBoundKey(2, KEY_ID, TEST_KEY.publicKeyHex);
+		// 非 superadmin 不可代绑
+		g.http = { user: { id: 2 }, body: { key_id: KEY_ID, user_id: 3 } };
+		await api.maintainers["bind-key"].post();
+		expect(last?.status).toBe(403);
+		// superadmin 改绑给 bob（公钥从已发布记录取）
+		g.http = { user: { id: 1 }, body: { key_id: KEY_ID, user_id: 3 } };
+		await api.maintainers["bind-key"].post();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toMatchObject({ ok: true, key_id: KEY_ID, user_id: 3, rebound: true });
+		expect(dbo.prepare("SELECT user_id, public_key FROM market_owner_key WHERE key_id=?").get(KEY_ID)).toMatchObject({ user_id: 3, public_key: TEST_KEY.publicKeyHex });
+		// 调包公钥被拒
+		const other = generateKeyPair();
+		g.http = { user: { id: 1 }, body: { key_id: KEY_ID, user_id: 3, public_key: other.publicKeyHex } };
+		await api.maintainers["bind-key"].post();
+		expect(last?.status).toBe(400);
+		// superadmin 解绑
+		g.http = { user: { id: 1 }, query: { key_id: KEY_ID } };
+		await api["owner-key"].del();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toMatchObject({ unbound: true });
+		expect(dbo.prepare("SELECT * FROM market_owner_key WHERE key_id=?").get(KEY_ID)).toBeUndefined();
+	});
+
+	it("多人同时开发维护同一产品：存量多 key 一并播种，各自持 key 发布不同版本", async () => {
+		const api = createMarketApi(makeEnv());
+		const other = generateKeyPair();
+		const otherKeyId = "demo-solution.bob";
+		// 存量产品已有两名开发者分别签出的发布行，维护人清单尚未播种
+		dbo.prepare("INSERT INTO market_release (product, version, key_id, sha256, size, published_at, published_at_source, yanked, first_seen_at, sig_public_key) VALUES ('demo-solution','0.0.1',?,?,?,0,'upload',0,0,?)").run(KEY_ID, SHA256, ARCHIVE.byteLength, TEST_KEY.publicKeyHex);
+		dbo.prepare("INSERT INTO market_release (product, version, key_id, sha256, size, published_at, published_at_source, yanked, first_seen_at, sig_public_key) VALUES ('demo-solution','0.0.2',?,?,?,0,'upload',0,0,?)").run(otherKeyId, SHA256, ARCHIVE.byteLength, other.publicKeyHex);
+		seedBoundKey(2, KEY_ID, TEST_KEY.publicKeyHex);
+		seedBoundKey(3, otherKeyId, other.publicKeyHex);
+		await createTrustStore(trustPath, { audit: () => {}, fingerprintOf: pk => createHash("sha256").update(hexToBytes(pk)).digest("hex") }).add(otherKeyId, other.publicKeyHex);
+		g.http = { user: { id: 1 }, query: { product: "demo-solution" } };
+		await api.maintainers.get();
+		expect(last?.status).toBe(200);
+		expect((last?.data as any).list.map((r: any) => r.user_id).sort()).toEqual([2, 3]);
+		expect((last?.data as any).keys.map((k: any) => k.key_id).sort()).toEqual([KEY_ID, otherKeyId].sort());
+		// 两人各自持自己的 key 同时维护/发布同一产品
+		expect((await upload(api, 2, KEY_ID, TEST_KEY, "0.1.0")).status).toBe(200);
+		expect((await upload(api, 3, otherKeyId, other, "0.1.1")).status).toBe(200);
+	});
+
+	it("离职摘除后历史发布行不会把被摘除者重新播种回维护人清单", async () => {
+		const api = createMarketApi(makeEnv());
+		const other = generateKeyPair();
+		const otherKeyId = "demo-solution.bob";
+		dbo.prepare("INSERT INTO market_release (product, version, key_id, sha256, size, published_at, published_at_source, yanked, first_seen_at, sig_public_key) VALUES ('demo-solution','0.0.1',?,?,?,0,'upload',0,0,?)").run(KEY_ID, SHA256, ARCHIVE.byteLength, TEST_KEY.publicKeyHex);
+		dbo.prepare("INSERT INTO market_release (product, version, key_id, sha256, size, published_at, published_at_source, yanked, first_seen_at, sig_public_key) VALUES ('demo-solution','0.0.2',?,?,?,0,'upload',0,0,?)").run(otherKeyId, SHA256, ARCHIVE.byteLength, other.publicKeyHex);
+		seedBoundKey(2, KEY_ID, TEST_KEY.publicKeyHex);
+		seedBoundKey(3, otherKeyId, other.publicKeyHex);
+		await createTrustStore(trustPath, { audit: () => {}, fingerprintOf: pk => createHash("sha256").update(hexToBytes(pk)).digest("hex") }).add(otherKeyId, other.publicKeyHex);
+		// 首次播种出两名维护人
+		g.http = { user: { id: 1 }, query: { product: "demo-solution" } };
+		await api.maintainers.get();
+		expect((last?.data as any).list.map((r: any) => r.user_id).sort()).toEqual([2, 3]);
+		// 离职摘除 alice
+		g.http = { user: { id: 1 }, query: { product: "demo-solution", user_id: 2 } };
+		await api.maintainers.del();
+		expect(last?.status).toBe(200);
+		// 接手人继续发布触发播种对账：alice 不得复活，bob 放行，alice 旧 key 403
+		expect((await upload(api, 3, otherKeyId, other, "0.1.0")).status).toBe(200);
+		expect((await upload(api, 2, KEY_ID, TEST_KEY, "0.1.1")).status).toBe(403);
+		g.http = { user: { id: 1 }, query: { product: "demo-solution" } };
+		await api.maintainers.get();
+		expect((last?.data as any).list.map((r: any) => r.user_id)).toEqual([3]);
 	});
 });

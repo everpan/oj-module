@@ -119,6 +119,9 @@ export const schemas = {
 }).catchall(z.unknown())).optional(),
 	"candidates": z.array(z.object({
 
+}).catchall(z.unknown())).optional(),
+	"keys": z.array(z.object({
+
 }).catchall(z.unknown())).optional()
 }).catchall(z.unknown()),
 	},
@@ -132,6 +135,19 @@ export const schemas = {
 	"product": z.string().optional(),
 	"user_id": z.number().optional(),
 	"idempotent": z.boolean().optional()
+}).catchall(z.unknown()),
+	},
+	"ojMarketMaintainersBindKeyPost": {
+		body: z.object({
+	"key_id": z.string(),
+	"user_id": z.number(),
+	"public_key": z.string().optional()
+}),
+		data: z.object({
+	"ok": z.boolean().optional(),
+	"key_id": z.string().optional(),
+	"user_id": z.number().optional(),
+	"rebound": z.boolean().optional()
 }).catchall(z.unknown()),
 	},
 	"ojMarketMcpCatalogGet": {

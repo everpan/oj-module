@@ -41,7 +41,7 @@ import { journalHeadOf, readCanonicalOrigin, readDeploymentVar, resolveDeploymen
 import { backfillReleases } from "./backfill";
 import { BOOTSTRAP_KEY, seedBootstrapKey } from "./bootstrap";
 import { execOf, fingerprintOf, isObj, sha256Of, uploadFileBytesAt } from "./cdn/shared";
-import { authenticateSignedKey, verifyCanonicalSig } from "./cdn/signed-auth";
+import { authenticateSignedKey, resolveRegistryId, verifyCanonicalSig } from "./cdn/signed-auth";
 import { ensureMaintainersSeeded } from "./maintainer-seed";
 import { isMaintainer, PRODUCT_RE, userIdOfSignedKey } from "./maintainers";
 import { fetchMcpCatalog } from "./mcp-catalog";
@@ -300,10 +300,13 @@ async function operatorOf(): Promise<string | null> {
 	}
 }
 
-/** 当前登录用户 id（无登录态 → null） */
+/** 当前登录用户 id（JWT sub 为数字字符串；无登录态/非法 id → null） */
 function currentUserId(): number | null {
 	const uid = (http as { user?: { id?: unknown } }).user?.id;
-	return typeof uid === "number" ? uid : null;
+	if (uid === undefined || uid === null || uid === "")
+		return null;
+	const n = Number(uid);
+	return Number.isInteger(n) && n > 0 ? n : null;
 }
 
 /** 公钥归一（hex 大小写/空白不敏感；只用于比对，不改写落库值） */
@@ -1187,7 +1190,8 @@ export function createMarketApi(env: MarketEnv) {
 						fail(400, "key_id / public_key / signature 均必填");
 					if (!isValidKeyId(keyId))
 						fail(400, `key_id 非法：「${keyId}」——须 <publisher>.<id> 全小写（C2-37 同口径）`);
-					const canonical = `market-owner-key:${env.registryId ?? ""}:${keyId}`;
+					const registryId = await resolveRegistryId({ registryId: env.registryId, configPath: env.configPath });
+					const canonical = `market-owner-key:${registryId ?? ""}:${keyId}`;
 					if (!verifyCanonicalSig({ verifyEd25519: env.verifyEd25519 }, publicKey, canonical, signature))
 						fail(401, "归属绑定验签失败：canonical 不符——须以该 key 的私钥签 market-owner-key:<registryId>:<keyId>（ojm market bind-key）");
 					// ② 权威 key_id ↔ 公钥绑定：已发布版本以 market_release.sig_public_key 为准。
@@ -1617,6 +1621,37 @@ export function createMarketApi(env: MarketEnv) {
 							username: String(u.username),
 							display_name: u.display_name == null ? null : String(u.display_name),
 						}));
+					// 该产品的已发布发布 key 及其绑定用户（离职/换人在本页直接改绑，不必持私钥自证）
+					const releases = product === ""
+						? []
+						: await allRows(() => db.table("market_release")
+							.select(["key_id", "sig_public_key"])
+							.where({ field: "product", op: "eq", value: product })) as Array<{ key_id: unknown, sig_public_key: unknown }>;
+					const publishedKey = new Map<string, string>();
+					for (const r of releases) {
+						const kid = String(r.key_id ?? "").trim();
+						if (kid === "" || publishedKey.has(kid))
+							continue;
+						publishedKey.set(kid, normPublicKey(r.sig_public_key));
+					}
+					const ownerRows = await allRows(() => db.table("market_owner_key")
+						.select(["user_id", "key_id", "public_key", "created_at"])) as Array<{ user_id: unknown, key_id: unknown, public_key: unknown, created_at: unknown }>;
+					const ownerByKey = new Map(ownerRows.map(r => [String(r.key_id), r]));
+					const allById = new Map(allUsers.map(u => [Number(u.id), u]));
+					const keys = [...publishedKey.entries()].map(([keyId, pubKey]) => {
+						const owner = ownerByKey.get(keyId);
+						const uid = owner ? Number(owner.user_id) : null;
+						const u = uid === null ? undefined : allById.get(uid);
+						return {
+							key_id: keyId,
+							public_key: pubKey,
+							bound_user_id: uid,
+							bound_username: u == null ? null : String(u.username),
+							bound_display_name: u?.display_name == null ? null : String(u.display_name),
+							bound_public_key: owner == null ? null : String(owner.public_key),
+							bound_at: owner?.created_at == null ? null : Number(owner.created_at),
+						};
+					});
 					return {
 						list: rows.map(r => ({
 							user_id: Number(r.user_id),
@@ -1627,6 +1662,7 @@ export function createMarketApi(env: MarketEnv) {
 							created_at: Number(r.created_at),
 						})),
 						candidates,
+						keys,
 					};
 				});
 			},
@@ -1690,6 +1726,58 @@ export function createMarketApi(env: MarketEnv) {
 					return { ok: true, product, user_id: uid };
 				});
 			},
+			"bind-key": {
+				async post() {
+					await respond(async () => {
+						await assertSuperAdmin();
+						const body = (isObj(http.body) ? http.body : {}) as Record<string, unknown>;
+						const keyId = String(body.key_id ?? "").trim();
+						const uid = Number(body.user_id);
+						if (!isValidKeyId(keyId))
+							fail(400, `key_id 非法：「${keyId}」——须 <publisher>.<id> 全小写（C2-37 同口径）`);
+						if (!Number.isInteger(uid) || uid <= 0)
+							fail(400, "user_id 必须是正整数");
+						const users = await db.table("users").select(["id", "is_forbidden"]).where({ field: "id", op: "eq", value: uid }).all() as Array<{ is_forbidden: unknown }>;
+						if (users.length === 0 || Number(users[0]!.is_forbidden) === 1)
+							fail(400, `用户 ${uid} 不存在或已禁用`);
+						const roles = await db.table("sys_user_role").select(["role_name"]).where({ field: "user_id", op: "eq", value: uid }).all() as Array<{ role_name: unknown }>;
+						if (!roles.some(r => r.role_name === "publisher" || r.role_name === "superadmin"))
+							fail(400, `用户 ${uid} 尚无 publisher 角色，请先由 superadmin 授予角色再绑定发布 key`);
+						// 公钥真源 = 该 key 的已发布记录（market_release.sig_public_key）；
+						// 无发布记录的预绑定允许显式传 64 hex，防 superadmin 代绑时调包公钥。
+						const published = await allRows(() => db.table("market_release")
+							.select(["sig_public_key"])
+							.where({ field: "key_id", op: "eq", value: keyId })) as Array<{ sig_public_key: unknown }>;
+						const publishedKeys = new Set(published.map(r => normPublicKey(r.sig_public_key)).filter(Boolean));
+						const pubKey = normPublicKey(body.public_key);
+						if (publishedKeys.size > 0) {
+							if (pubKey !== "" && !publishedKeys.has(pubKey))
+								fail(400, `公钥与 key「${keyId}」的发布记录不符，禁止改绑为其他公钥`);
+						}
+						const resolved = pubKey !== "" ? pubKey : ([...publishedKeys][0] ?? "");
+						if (!/^[0-9a-f]{64}$/.test(resolved))
+							fail(400, `无法从 key「${keyId}」的发布记录取得 64 hex 公钥，请显式传 public_key`);
+						const existing = await db.table("market_owner_key")
+							.select(["id", "user_id", "public_key"])
+							.where({ field: "key_id", op: "eq", value: keyId })
+							.limit(1)
+							.all() as Array<{ id: unknown, user_id: unknown, public_key: unknown }>;
+						const now = Math.floor(Date.now() / 1000);
+						const rebound = existing.length > 0 && Number(existing[0]!.user_id) !== uid;
+						if (existing.length > 0) {
+							await db.table("market_owner_key")
+								.where({ field: "id", op: "eq", value: existing[0]!.id })
+								.update({ user_id: uid, public_key: resolved, created_at: now })
+								.run();
+						}
+						else {
+							await db.table("market_owner_key").insert({ user_id: uid, key_id: keyId, public_key: resolved, created_at: now }).run();
+						}
+						await recordHistory({ solution: keyId.split(".")[0] ?? "*", version: "*", action: "publish", status: "success", operator: String(currentUserId() ?? "unknown"), message: `superadmin 代绑发布 key ${keyId} → user_id=${uid}${rebound ? "（换人改绑）" : ""}` });
+						return { ok: true, key_id: keyId, user_id: uid, rebound };
+					});
+				},
+			},
 		},
 	};
 }
@@ -1727,11 +1815,13 @@ marketApi["owner-key"].post.response = { type: "object", properties: { ok: { typ
 marketApi["owner-key"].del.schema = { description: "解绑发布 key（绑定者本人或 superadmin）；无绑定记录 404。", query: { type: "object", required: ["key_id"], properties: { key_id: { type: "string" } } } };
 marketApi["owner-key"].del.response = { type: "object", properties: { ok: { type: "boolean" }, key_id: { type: "string" }, unbound: { type: "boolean" } }, additionalProperties: true };
 marketApi.maintainers.get.schema = { description: "列出产品的维护人清单及可选候选人（仅 superadmin）；product 可空用于权限探测与候选加载。", query: { type: "object", properties: { product: { type: "string" } } } };
-marketApi.maintainers.get.response = { type: "object", properties: { list: { type: "array", items: { type: "object", additionalProperties: true } }, candidates: { type: "array", items: { type: "object", additionalProperties: true } } }, additionalProperties: true };
+marketApi.maintainers.get.response = { type: "object", properties: { list: { type: "array", items: { type: "object", additionalProperties: true } }, candidates: { type: "array", items: { type: "object", additionalProperties: true } }, keys: { type: "array", items: { type: "object", additionalProperties: true } } }, additionalProperties: true };
 marketApi.maintainers.post.schema = { description: "把用户加入产品维护人清单（仅 superadmin；用户须已持 publisher 角色，否则 400）。支持多人维护、换人与离职交接。", body: { type: "object", required: ["product", "user_id"], properties: { product: { type: "string" }, user_id: { type: "number" } } } };
 marketApi.maintainers.post.response = { type: "object", properties: { ok: { type: "boolean" }, product: { type: "string" }, user_id: { type: "number" }, idempotent: { type: "boolean" } }, additionalProperties: true };
 marketApi.maintainers.del.schema = { description: "从产品维护人清单摘除用户（仅 superadmin）；至少保留一名维护人，摘除最后一个返回 409。", query: { type: "object", required: ["product", "user_id"], properties: { product: { type: "string" }, user_id: { type: "number" } } } };
 marketApi.maintainers.del.response = { type: "object", properties: { ok: { type: "boolean" }, product: { type: "string" }, user_id: { type: "number" } }, additionalProperties: true };
+marketApi.maintainers["bind-key"].post.schema = { description: "superadmin 代绑/改绑发布 key 到站点用户（开发者离职/换人维护，无需持私钥自证）；公钥默认取该 key 的已发布记录，显式传入时须与发布记录一致。", body: { type: "object", required: ["key_id", "user_id"], properties: { key_id: { type: "string" }, user_id: { type: "number" }, public_key: { type: "string" } } } };
+marketApi.maintainers["bind-key"].post.response = { type: "object", properties: { ok: { type: "boolean" }, key_id: { type: "string" }, user_id: { type: "number" }, rebound: { type: "boolean" } }, additionalProperties: true };
 marketApi.trust.get.response = { type: "object", additionalProperties: true };
 marketApi.trust.post.schema = { description: "确认信任某个待审任务携带的发布方公钥（superadmin / publisher）。公钥与指纹从任务记录重取并复算比对；记录疑被篡改则 409，信任库零变化。任务不在 needs_trust 状态返回 409。", body: { type: "object", required: ["task_id"], properties: { task_id: { type: "string" } } } };
 marketApi.trust.post.response = { type: "object", additionalProperties: true };

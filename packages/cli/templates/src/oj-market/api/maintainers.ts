@@ -68,8 +68,9 @@ export async function assertSignedPublisher(keyId: string, publicKey: string, pr
 export async function assertLoginPublisher(product: string, keyId: string, publicKey: string): Promise<number> {
 	await ensureMaintainersSeeded();
 	const { roles } = await currentAccess();
-	const uid = (http as { user?: { id?: unknown } }).user?.id;
-	if (typeof uid !== "number")
+	const raw = (http as { user?: { id?: unknown } }).user?.id;
+	const uid = raw === undefined || raw === null || raw === "" ? NaN : Number(raw);
+	if (!Number.isInteger(uid) || uid <= 0)
 		fail(401, "forbidden");
 	if (roles.includes("superadmin"))
 		return uid;

@@ -103,8 +103,8 @@
 		"idempotent": "同字节重复上传已幂等处理（目录与文件自愈）"
 	},
 	"maintainers": {
-		"tab": "产品维护人",
-		"subtitle": "发布权由「publisher 角色 + 产品维护人清单」共同决定，不按首发 key 绑定；仅 superadmin 可增删维护人。",
+		"tab": "产品维护人 / 发布者绑定",
+		"subtitle": "发布权由「publisher 角色 + 产品维护人清单」共同决定，并按产品发布 key 反查绑定用户；仅 superadmin 可增删维护人、代绑或解绑发布 key。",
 		"productPlaceholder": "选择产品",
 		"userPlaceholder": "选择已授 publisher 角色的用户",
 		"add": "加入维护人",
@@ -114,11 +114,27 @@
 		"removeOk": "摘除",
 		"removed": "已从维护人清单摘除",
 		"empty": "暂无维护人",
-		"hint": "加入清单前须先授予 publisher 角色；每个产品至少保留一名维护人。离职用户删除时会自动清理其维护人身份与绑定 key。",
+		"hint": "加入清单前须先授予 publisher 角色；每个产品至少保留一名维护人。离职换人顺序：加入接手人 → 改绑发布 key → 摘除离职人 → 解绑离职人持有的其他 key。删除用户时会自动清理其维护人身份与绑定 key。",
 		"columns": {
 			"user": "用户",
 			"role": "角色",
 			"actions": "操作"
+		},
+		"keysTitle": "发布 Key ↔ 开发者绑定",
+		"keyHint": "选中接手人后点「代绑/改绑」；公钥自动取该 key 的已发布记录，无需私钥自证。",
+		"keysEmpty": "该产品暂无已发布的 key",
+		"keyUnboundTag": "未绑定",
+		"keyBind": "代绑/改绑",
+		"keyBindConfirm": "将该发布 key 绑定到所选用户（换人改绑会覆盖原绑定），确定？",
+		"keyBindOk": "确定绑定",
+		"keyBound": "发布 key 已绑定",
+		"keyUnbind": "解绑",
+		"keyUnbindConfirm": "解绑后该 key 签出的推送将被拒（403 未绑定站点用户），确定？",
+		"keyUnbound": "发布 key 已解绑",
+		"keyColumns": {
+			"keyId": "发布身份（key_id）",
+			"publisher": "绑定开发者",
+			"publicKey": "发布公钥"
 		}
 	}
 }

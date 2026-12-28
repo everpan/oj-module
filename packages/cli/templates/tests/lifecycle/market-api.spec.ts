@@ -1921,6 +1921,37 @@ describe("功能: owner-key 绑定（POST/DELETE /market/owner-key，持钥自�
 		expect(last?.status).not.toBe(403); // 过闸（yanked 目录行 resolveFromDb 拒 409/404）
 	});
 
+	it("场景: JWT sub 为数字字符串（http.user.id=\"2\"）也能绑定/解绑 → 200（不再 401 unauthorized）", async () => {
+		const key = generateKeyPair();
+		seedUser(2, "alice");
+		const api = createMarketApi(makeEnv({ registryId: REGISTRY }));
+		g.http = { user: { id: "2" }, body: bindBody(key) };
+		await api["owner-key"].post();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toMatchObject({ ok: true, key_id: KEY_ID });
+		expect(dbo.prepare("SELECT user_id FROM market_owner_key WHERE key_id = ?").get(KEY_ID)).toMatchObject({ user_id: 2 });
+		g.http = { user: { id: "2" }, query: { key_id: KEY_ID } };
+		await api["owner-key"].del();
+		expect(last?.status).toBe(200);
+		expect(last?.data).toMatchObject({ unbound: true });
+	});
+
+	it("场景: 未注入 env.registryId 时按 vars.registry_id 验签（与 CLI bind-key canonical 一致）→ 200", async () => {
+		const key = generateKeyPair();
+		seedUser(2, "alice");
+		g.vars = { get: (k: string) => k === "registry_id" ? REGISTRY : null };
+		try {
+			const api = createMarketApi(makeEnv());
+			g.http = { user: { id: "2" }, body: bindBody(key) };
+			await api["owner-key"].post();
+			expect(last?.status).toBe(200);
+			expect(last?.data).toMatchObject({ ok: true, key_id: KEY_ID });
+		}
+		finally {
+			g.vars = undefined;
+		}
+	});
+
 	it("场景: 抢注——自造密钥对签正确 canonical 也绑不上已发布 key_id → 401（公钥须与 sig_public_key 一致）", async () => {
 		// key_id 只是自报标签；canonical 验签只证明「持有一把私钥」，不证明是该 key 的发布私钥。
 		seedRelease("acme", "0.1.0", { key_id: KEY_ID }); // 该 key 已由 TEST_KEY 发布

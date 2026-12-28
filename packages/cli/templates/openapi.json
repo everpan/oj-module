@@ -8838,6 +8838,13 @@
 														"type": "object",
 														"additionalProperties": true
 													}
+												},
+												"keys": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"additionalProperties": true
+													}
 												}
 											},
 											"additionalProperties": true
@@ -8981,6 +8988,86 @@
 												},
 												"user_id": {
 													"type": "number"
+												}
+											},
+											"additionalProperties": true
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/oj-market/maintainers/bind-key": {
+			"post": {
+				"operationId": "oj_market_maintainers_bind_key_post",
+				"summary": "POST api/oj-market/maintainers/bind-key",
+				"description": "superadmin 代绑/改绑发布 key 到站点用户（开发者离职/换人维护，无需持私钥自证）；公钥默认取该 key 的已发布记录，显式传入时须与发布记录一致。",
+				"x-oj-file": "oj-market/api/api.ts",
+				"tags": [
+					"oj-market"
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"key_id",
+									"user_id"
+								],
+								"properties": {
+									"key_id": {
+										"type": "string"
+									},
+									"user_id": {
+										"type": "number"
+									},
+									"public_key": {
+										"type": "string"
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"x-oj-response-enforced": false,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"code",
+										"msg",
+										"data"
+									],
+									"properties": {
+										"code": {
+											"type": "integer"
+										},
+										"msg": {
+											"type": "string"
+										},
+										"data": {
+											"type": "object",
+											"properties": {
+												"ok": {
+													"type": "boolean"
+												},
+												"key_id": {
+													"type": "string"
+												},
+												"user_id": {
+													"type": "number"
+												},
+												"rebound": {
+													"type": "boolean"
 												}
 											},
 											"additionalProperties": true

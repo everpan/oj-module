@@ -64,7 +64,7 @@ export function verifyCanonicalSig(env: { verifyEd25519?: SignedAuthEnv["verifyE
  * registry_id 解析：注入优先，缺省 config 文件名无关的 vars 全局（oj 按真实加载配置文件注入），
  * 回落旧 readSiteVar（依赖硬编码 configPath，文件名非 config.yaml 时读不到）；俱缺 → null（调用方 503）
  */
-async function resolveRegistryId(env: SignedAuthEnv): Promise<string | null> {
+export async function resolveRegistryId(env: Pick<SignedAuthEnv, "registryId" | "configPath">): Promise<string | null> {
 	if (env.registryId !== undefined)
 		return env.registryId;
 	// 优先 config 文件名无关的 vars 全局（`oj serve -c config-release.yaml` 之类任意命名也能读到）。

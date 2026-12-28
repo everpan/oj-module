@@ -33,7 +33,7 @@ export function createOjMarketClient(ctx: ModuleContext) {
 	}
 	ctx.register.apiPrefix(API_PREFIX);
 	bindRequest(ctx.utils.request);
-	return { ojMarketBackfillPost, ojMarketCatalogGet, ojMarketCatalogDetailGet, ojMarketCdnUploadPost, ojMarketConvergePost, ojMarketEnablePost, ojMarketHistoryDelete, ojMarketHistoryGet, ojMarketIndexGet, ojMarketInstallPost, ojMarketInstallCancelPost, ojMarketMaintainersDelete, ojMarketMaintainersGet, ojMarketMaintainersPost, ojMarketMcpCatalogGet, ojMarketMetaGet, ojMarketOwnerKeyDelete, ojMarketOwnerKeyPost, ojMarketReleasesGet, ojMarketTaskGet, ojMarketTrustGet, ojMarketTrustPost, ojMarketTrustKeyDelete, ojMarketTrustKeyPost, ojMarketTrustReviewGet, ojMarketUninstallPost, ojMarketUninstallImpactGet, ojMarketUploadPost, ojMarketYankPost };
+	return { ojMarketBackfillPost, ojMarketCatalogGet, ojMarketCatalogDetailGet, ojMarketCdnUploadPost, ojMarketConvergePost, ojMarketEnablePost, ojMarketHistoryDelete, ojMarketHistoryGet, ojMarketIndexGet, ojMarketInstallPost, ojMarketInstallCancelPost, ojMarketMaintainersDelete, ojMarketMaintainersGet, ojMarketMaintainersPost, ojMarketMaintainersBindKeyPost, ojMarketMcpCatalogGet, ojMarketMetaGet, ojMarketOwnerKeyDelete, ojMarketOwnerKeyPost, ojMarketReleasesGet, ojMarketTaskGet, ojMarketTrustGet, ojMarketTrustPost, ojMarketTrustKeyDelete, ojMarketTrustKeyPost, ojMarketTrustReviewGet, ojMarketUninstallPost, ojMarketUninstallImpactGet, ojMarketUploadPost, ojMarketYankPost };
 }
 
 /**
@@ -377,6 +377,30 @@ export async function ojMarketMaintainersPost(body: OjMarketMaintainersPostBody)
 			const r = schemas["ojMarketMaintainersPost"].data.safeParse(data);
 			if (!r.success)
 				throw new ContractApiError(-1, `[契约违例] ojMarketMaintainersPost 响应与契约不符：${r.error.issues.map(i => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
+		}
+		return data;
+	}
+	catch (e) {
+		throw await toApiError(e);
+	}
+}
+
+export type OjMarketMaintainersBindKeyPostBody = z.input<(typeof schemas)["ojMarketMaintainersBindKeyPost"]["body"]>;
+export type OjMarketMaintainersBindKeyPostData = z.infer<(typeof schemas)["ojMarketMaintainersBindKeyPost"]["data"]>;
+
+export async function ojMarketMaintainersBindKeyPost(body: OjMarketMaintainersBindKeyPostBody): Promise<OjMarketMaintainersBindKeyPostData> {
+	const client = ensureReq();
+	try {
+		const env = await client.post(`oj-market/maintainers/bind-key`, { json: body }).json<OjEnvelope<OjMarketMaintainersBindKeyPostData>>();
+		// 2xx + code!==0 也是业务错误（§6.2 通道 a）：oj 不会这么发，但契约机制的价值恰是防漂移
+		if (typeof env.code === "number" && env.code !== 0)
+			throw new ContractApiError(env.code, env.msg ?? "业务错误（信封 code 非 0）");
+		const data = env.data as OjMarketMaintainersBindKeyPostData;
+		if (import.meta.env.DEV) {
+			const { schemas } = await import("./api.schemas");
+			const r = schemas["ojMarketMaintainersBindKeyPost"].data.safeParse(data);
+			if (!r.success)
+				throw new ContractApiError(-1, `[契约违例] ojMarketMaintainersBindKeyPost 响应与契约不符：${r.error.issues.map(i => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
 		}
 		return data;
 	}
