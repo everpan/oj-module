@@ -1,7 +1,7 @@
 // 账号管理应用服务（管理域 /api/system/users，AC1-7~10 + B6 建号加固）。
 // 红线：admin 不碰 superadmin/admin 成员资格（AC1-8，service 按 actor 角色自查）；
 // 只有 superadmin 能改 superadmin 账号（口令/启停/资料/删除/角色，见 assertCanManageTarget）；
-// 禁止操作自己（AC1-10 注）；最后 superadmin 兜底（服务端二次防线）；
+// 禁止自毁操作（改密/禁用/删除，AC1-10 注；成员资格自授已放开，见 updateUserRoles）；最后 superadmin 兜底（服务端二次防线）；
 // 角色唯一权威源 sys_user_role + 写时失效（AC1-7/D10）；禁用/重置口令级联删 refresh（§3.1）。
 // bcrypt 经注入（Node 侧全局不可 stub，同 session.ts 约定）。
 import { fail } from "../../respond";
@@ -232,7 +232,15 @@ export async function upsertSourceUser(input: { username: string, displayName?: 
 
 /** AC1-7：整集替换角色（sys_user_role 权威源），写后失效持有者判权缓存。 */
 export async function updateUserRoles(actorId: number, targetUid: number, roles: string[]): Promise<void> {
-	assertNotSelf(actorId, targetUid);
+	// 20261228：解除成员资格「禁止操作自己」红线——admin/superadmin 可给自己加/改非提权角色
+	// （如 publisher）。防提权仍由 assertMembershipAllowed（superadmin 只许 superadmin 授）
+	// 与下方最后 superadmin 兜底守住；非管理员不得借自改角色提权。
+	// 改密/禁用/删除等自毁写路径仍保留 assertNotSelf。
+	if (Number(actorId) === Number(targetUid)) {
+		const actorRoles = await rolesOf(Number(actorId));
+		if (!actorRoles.includes("superadmin") && !actorRoles.includes("admin"))
+			fail(403, "self role assignment requires admin or superadmin");
+	}
 	const target = await db.table("users").select(["id"]).where({ field: "id", op: "eq", value: targetUid }).all();
 	if (!target.length)
 		fail(404, "user not found");

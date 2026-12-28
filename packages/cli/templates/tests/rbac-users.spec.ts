@@ -1,6 +1,6 @@
 // BDD：账号管理（B6 建号加固 + B7 四接口服务层）——AC1-7~10。
 // 红线：admin 不碰 superadmin/admin 成员资格（AC1-8）；最后 superadmin 不可被撤（AC1-10）；
-// 禁止操作自己（AC1-10 注）；roles 写 sys_user_role 唯一权威源 + 写时失效（AC1-7/D10）；
+// 禁止自毁操作（改密/禁用/删除，AC1-10 注；成员资格自授已放开）；roles 写 sys_user_role 唯一权威源 + 写时失效（AC1-7/D10）；
 // 禁用/重置口令级联删 refresh（§3.1 吊销联动）。
 /* eslint-disable test/prefer-lowercase-title -- AC 编号是验收锚点，保留大写 */
 import type { SessionDeps } from "../src/app/api/auth/_shared/session";
@@ -93,7 +93,7 @@ describe("B7/AC1-7：角色分配（sys_user_role 唯一权威源 + 写时失效
 		expect(rolesOf(uid)).toEqual(["superadmin"]);
 	});
 
-	it("AC1-10：唯一 superadmin 的自撤角色/自禁被「禁止操作自己」400（服务端另有最后-superadmin 兜底）", async () => {
+	it("AC1-10：唯一 superadmin 的自撤角色被最后-superadmin 兜底 400，自禁仍被禁止操作自己 400", async () => {
 		seedRole("superadmin");
 		const solo = mkUser("u_solo");
 		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (?, 'superadmin')").run(solo);
@@ -101,8 +101,24 @@ describe("B7/AC1-7：角色分配（sys_user_role 唯一权威源 + 写时失效
 		await expect(setForbidden(solo, solo, true)).rejects.toMatchObject({ status: 400 });
 	});
 
-	it("禁止操作自己：对自己改角色 → 400", async () => {
-		await expect(updateUserRoles(1, 1, ["viewer"])).rejects.toMatchObject({ status: 400 });
+	it("解除成员资格自操作红线：admin 可给自己授 publisher，但不得自授 superadmin", async () => {
+		seedRole("superadmin");
+		seedRole("admin");
+		seedRole("publisher");
+		const actor = mkUser("u_admin_self");
+		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (?, 'admin')").run(actor);
+		await updateUserRoles(actor, actor, ["admin", "publisher"]);
+		expect(rolesOf(actor).sort()).toEqual(["admin", "publisher"]);
+		await expect(updateUserRoles(actor, actor, ["admin", "superadmin"])).rejects.toMatchObject({ status: 403 });
+	});
+
+	it("非 admin 不得借自改角色提权 → 403", async () => {
+		seedRole("admin");
+		seedRole("publisher");
+		const actor = mkUser("u_viewer_self");
+		dbo.prepare("INSERT INTO sys_user_role (user_id, role_name) VALUES (?, 'viewer')").run(actor);
+		await expect(updateUserRoles(actor, actor, ["publisher"])).rejects.toMatchObject({ status: 403 });
+		await expect(updateUserRoles(actor, actor, ["admin"])).rejects.toMatchObject({ status: 403 });
 	});
 
 	it("审计 user.roles.update", async () => {

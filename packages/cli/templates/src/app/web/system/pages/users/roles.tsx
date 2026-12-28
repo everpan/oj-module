@@ -30,7 +30,6 @@ export default function UserRolesPage() {
 	const navigate = useNavigate();
 	const { uid } = useParams();
 	const queryClient = useQueryClient();
-	const me = useUserStore(s => s.id);
 	const myRoles = useUserStore(s => s.roles);
 	const isSuper = myRoles.includes("superadmin");
 
@@ -68,7 +67,6 @@ export default function UserRolesPage() {
 		return <ForbiddenPanel t={t} error={usersQuery.error} />;
 
 	const value = selected ?? user?.roles ?? [];
-	const isSelf = String(user?.id) === me;
 
 	return (
 		<Card title={`${t("system:userRoles.title")}: ${user?.username ?? `#${uid}`}`}>
@@ -98,7 +96,7 @@ export default function UserRolesPage() {
 				<Divider style={{ margin: "8px 0" }} />
 				<Button
 					type="primary"
-					disabled={isSelf || selected === null}
+					disabled={selected === null}
 					loading={saveMut.isPending}
 					onClick={() => saveMut.mutate(value)}
 				>
