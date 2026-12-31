@@ -18,8 +18,9 @@ import {
 	listMembers,
 	memberCounts,
 	moveDepartment,
-
 	removeMember,
+
+	reorderDepartment,
 	updateDepartment,
 	updateMember,
 	upsertDepartment,
@@ -92,13 +93,131 @@ describe("部门 CRUD 基线", () => {
 		await expect(deleteDepartment(parent)).rejects.toMatchObject({ status: 400 });
 	});
 
-	it("删部门：无子部门 → 真删 + 成员关联一并清（逻辑外键无 FK）", async () => {
+	it("删部门：有成员 → 400（企微规则：部门需为空，不级联清成员）", async () => {
 		const id = await mkDept("待删");
 		const uid = mkUser("u_a");
 		await addMember(id, uid, {}, deps);
+		await expect(deleteDepartment(id)).rejects.toMatchObject({ status: 400 });
+		expect(dbo.prepare("SELECT COUNT(*) c FROM sys_department WHERE id = ?").get(id)).toMatchObject({ c: 1 });
+		expect(dbo.prepare("SELECT COUNT(*) c FROM sys_dept_member WHERE dept_id = ?").get(id)).toMatchObject({ c: 1 });
+		await removeMember(id, uid, deps);
 		await deleteDepartment(id);
 		expect(dbo.prepare("SELECT COUNT(*) c FROM sys_department WHERE id = ?").get(id)).toMatchObject({ c: 0 });
-		expect(dbo.prepare("SELECT COUNT(*) c FROM sys_dept_member WHERE dept_id = ?").get(id)).toMatchObject({ c: 0 });
+	});
+});
+
+describe("企微规则约束（帮助中心 17413）", () => {
+	it("同级部门名称唯一；改名撞同级也拒；不同级同名允许", async () => {
+		const a = await mkDept("研发");
+		await expect(mkDept("研发")).rejects.toMatchObject({ status: 400 });
+		await expect(mkDept("研发")).rejects.toThrow(/同级部门名称不能重复/);
+		const b = await mkDept("产品");
+		await expect(updateDepartment(b, { name: "研发" }, deps)).rejects.toMatchObject({ status: 400 });
+		const child = await mkDept("研发", a);
+		expect(deptRow(child).name).toBe("研发");
+		// 改名不撞自己
+		await updateDepartment(a, { name: "研发中心" }, deps);
+		expect(deptRow(a).name).toBe("研发中心");
+	});
+
+	it("软删壳（deleted=1）不占同级名称", async () => {
+		const a = await mkDept("研发");
+		dbo.prepare("UPDATE sys_department SET deleted = 1 WHERE id = ?").run(a);
+		const b = await mkDept("研发");
+		expect(deptRow(b).name).toBe("研发");
+		expect(deptRow(b).deleted).toBe(0);
+	});
+
+	it("部门名称 ≤ 64 字符（64 通过、65 拒绝）", async () => {
+		const ok = "部".repeat(64);
+		const id = await mkDept(ok);
+		expect(deptRow(id).name).toBe(ok);
+		await expect(mkDept("部".repeat(65))).rejects.toMatchObject({ status: 400 });
+		await expect(updateDepartment(id, { name: "部".repeat(65) }, deps)).rejects.toMatchObject({ status: 400 });
+	});
+
+	it("最大层级 15 层：第 15 层可建，第 16 层拒绝；移动使父链超深也拒绝", async () => {
+		let parent: number | null = null;
+		const chain: number[] = [];
+		for (let i = 1; i <= 15; i++) {
+			const id = await mkDept(`L${i}`, parent);
+			chain.push(id);
+			parent = id;
+		}
+		await expect(mkDept("L16", parent)).rejects.toMatchObject({ status: 400 });
+		await expect(mkDept("L16", parent)).rejects.toThrow(/15/);
+		const other = await mkDept("根2");
+		await expect(moveDepartment(other, chain[14]!)).rejects.toMatchObject({ status: 400 });
+		await expect(moveDepartment(other, chain[14]!)).rejects.toThrow(/15/);
+	});
+
+	it("移动按整棵子树校验深度：高子树挂到深父下拒绝（subtreeHeight）", async () => {
+		// 一条 10 层链（subtreeHeight=10）+ 一条 8 层链（第 8 层距根 8）
+		// 把 10 层链的顶挂到第 8 层下 → 8+10-1=17 > 15，即使顶节点自身深度只到 9
+		let p10: number | null = null;
+		const chain10: number[] = [];
+		for (let i = 1; i <= 10; i++) {
+			const id = await mkDept(`T${i}`, p10);
+			chain10.push(id);
+			p10 = id;
+		}
+		let p8: number | null = null;
+		for (let i = 1; i <= 8; i++)
+			p8 = await mkDept(`D${i}`, p8);
+		await expect(moveDepartment(chain10[0]!, p8)).rejects.toMatchObject({ status: 400 });
+		await expect(moveDepartment(chain10[0]!, p8)).rejects.toThrow(/15/);
+		expect(deptRow(chain10[0]!).parent_id).toBeNull(); // 未落库
+	});
+
+	it("移动撞目标父下同名同级 → 400", async () => {
+		const a = await mkDept("一");
+		const b = await mkDept("二");
+		await mkDept("二", a); // a 下已有「二」
+		await expect(moveDepartment(b, a, deps)).rejects.toMatchObject({ status: 400 });
+		await expect(moveDepartment(b, a, deps)).rejects.toThrow(/同级部门名称不能重复/);
+		expect(deptRow(b).parent_id).toBeNull();
+	});
+
+	it("总数 30000 / 每部门节点 30000 上限：批量造行到阈值再走真实 createDepartment", async () => {
+		const parent = await mkDept("父");
+		// 单条递归 CTE 造 29999 行，比逐条 INSERT 快一个数量级
+		dbo.prepare(`
+			WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 29999)
+			INSERT INTO sys_department (tenant_id, origin, origin_id, parent_id, name, order_no, sync_visible, deleted, update_time)
+			SELECT 'default', 'local', 'bulk-' || n, ?, 'B' || n, 0, 1, 0, 1 FROM seq
+		`).run(parent);
+		// 每部门下节点数已达 30000（parent 下 29999 子 + 新建 1 个即触上限）
+		await expect(mkDept("节点超限", parent)).rejects.toMatchObject({ status: 400 });
+		await expect(mkDept("节点超限", parent)).rejects.toThrow(/30000/);
+		// 全表已达 30000 行（父 + 29999 子），根下建触总数上限
+		await expect(mkDept("总数超限", null)).rejects.toMatchObject({ status: 400 });
+		await expect(mkDept("总数超限", null)).rejects.toThrow(/30000/);
+	}, 20000);
+
+	it("同级上移 / 下移：改变相邻顺序，首尾越界 400，跨父互不影响", async () => {
+		const a = await mkDept("A");
+		const b = await mkDept("B");
+		const c = await mkDept("C");
+		const other = await mkDept("X", a);
+		const order = async () => (await listDepartments()).map(d => d.id);
+		expect(await order()).toEqual([a, b, c, other]);
+		await expect(reorderDepartment(a, "up", deps)).rejects.toMatchObject({ status: 400 });
+		await expect(reorderDepartment(c, "down", deps)).rejects.toMatchObject({ status: 400 });
+		await reorderDepartment(b, "up", deps);
+		expect(await order()).toEqual([b, a, c, other]);
+		await reorderDepartment(b, "down", deps);
+		expect(await order()).toEqual([a, b, c, other]);
+		await reorderDepartment(c, "up", deps);
+		expect(await order()).toEqual([a, c, b, other]);
+		// 同 order_no 默认全为 0 时也必须真实移动一格（重排连续序号）
+		expect(dbo.prepare("SELECT COUNT(*) c FROM sys_oplog WHERE action = 'org.department.reorder'").get()).toMatchObject({ c: 3 });
+	});
+
+	it("外部同步来源部门不可上移 / 下移（D13）", async () => {
+		const a = await mkDept("A");
+		const w = await upsertDepartment({ origin: "wecom", originId: "w-1", parentId: null, name: "企微" }, deps);
+		await expect(reorderDepartment(w, "up", deps)).rejects.toMatchObject({ status: 400 });
+		await expect(reorderDepartment(a, "down", deps)).resolves.toBeUndefined();
 	});
 });
 

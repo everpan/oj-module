@@ -3,7 +3,7 @@
 // 与角色页/成员资格页同口径：title_key → 内置 locale（system:rolesPage.roleTitle.<name>）
 // → title → name。本测试钉「同一角色随站点语言切换译文」，防止回退成裸 key。
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App as AntApp, ConfigProvider } from "antd";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -46,9 +46,18 @@ const USER = {
 	roles: ["superadmin"],
 };
 
+const BOB = {
+	...USER,
+	id: 3,
+	username: "bob",
+	display_name: "Bob",
+	roles: ["custom.crm"],
+};
+
 // 内置角色：title/title_key 均为空，强制走 locale 键 system:rolesPage.roleTitle.superadmin
 const ROLES = [
 	{ name: "superadmin", module: "framework", title: null, title_key: null, description: null, builtin: true, deprecated: false, holders: 1, permissions: [] },
+	{ name: "custom.crm", module: "custom", title: "CRM 专员", title_key: null, description: null, builtin: false, deprecated: false, holders: 1, permissions: [] },
 ];
 
 function renderPage(lng: "zh-CN" | "en-US", locale: typeof zhCN | typeof enUS) {
@@ -91,5 +100,42 @@ describe("用户管理页：角色列按 key 做多语言展示名解析", () =>
 		renderPage("en-US", enUS);
 		expect(await screen.findByText("Super Admin")).toBeTruthy();
 		expect(screen.queryByText("superadmin")).toBeNull();
+	});
+});
+
+describe("用户管理页：按标签筛选与标签列", () => {
+	it("「标签」列展示多语言标签名，并提供按标签筛选入口与「设置标签」按钮", async () => {
+		systemUsersGet.mockResolvedValue([USER, BOB]);
+		renderPage("zh-CN", zhCN);
+		expect(await screen.findByText("CRM 专员")).toBeTruthy();
+		expect(screen.getByText(zhCN.rolesPage.tagColumn)).toBeTruthy();
+		expect(document.querySelector(".ant-select-multiple .ant-select-placeholder")?.textContent).toBe(zhCN.users.filterTag);
+		expect(screen.getAllByRole("button", { name: zhCN.users.membership }).length).toBe(2);
+	});
+
+	it("按标签筛选只保留拥有该标签的成员，且与部门筛选可叠加", async () => {
+		systemUsersGet.mockResolvedValue([USER, BOB]);
+		renderPage("zh-CN", zhCN);
+		await screen.findByText("CRM 专员");
+		const combos = document.querySelectorAll(".ant-select");
+		const tagSelect = combos[combos.length - 1]!;
+		fireEvent.mouseDown(tagSelect.querySelector(".ant-select-content")!);
+		const optionEl = await waitFor(() => {
+			const el = [...document.querySelectorAll(".ant-select-item-option")].find(o => o.textContent === "CRM 专员");
+			if (!el)
+				throw new Error("option not ready");
+			return el;
+		});
+		const reactPropsKey = Object.keys(optionEl).find(k => k.startsWith("__reactProps"))!;
+		const onClick = (optionEl as unknown as Record<string, { onClick?: () => void }>)[reactPropsKey]?.onClick;
+		await act(async () => {
+			onClick?.();
+			await new Promise(resolve => setTimeout(resolve, 20));
+		});
+		await waitFor(() => {
+			expect(screen.queryByText("Alice")).toBeNull();
+			expect(screen.getByText("Bob")).toBeTruthy();
+		});
+		expect(within(screen.getByRole("table")).queryByText("超级管理员")).toBeNull();
 	});
 });

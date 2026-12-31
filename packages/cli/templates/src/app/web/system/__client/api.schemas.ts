@@ -202,6 +202,17 @@ export const schemas = {
 	"ok": z.boolean()
 }),
 	},
+	"systemDepartmentsReorderPut": {
+		query: z.object({
+	"id": z.number()
+}),
+		body: z.object({
+	"direction": z.string()
+}),
+		data: z.object({
+	"ok": z.boolean()
+}),
+	},
 	"systemLoginMethodsGet": {
 		data: z.object({
 	"methods": z.array(z.string()),

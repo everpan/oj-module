@@ -11,12 +11,18 @@ export default defineConfig({
 	root,
 	resolve: {
 		alias: [{ find: /^#\/([^/]+)\/(.*)$/, replacement: `${root}src/app/api/$1/$2` }],
+		// @ant-design/pro-components 3.1.12-0 声明 "type":"module" 却把 CJS 放在 main(lib/index.js)，
+		// ESM 构建在 module(es/index.js)。优先 module 字段，避免 Vite 依赖扫描把 lib/*.js 当 ESM 解析
+		// 报 "require/exports is not defined in ES module scope"（会连带拖垮同批所有前端 spec）。
+		mainFields: ["module", "jsnext:main", "jsnext", "browser", "main"],
 	},
 	test: {
 		include: [
+			"src/app/web/system/pages/departments/index.test.tsx",
 			"src/app/web/system/pages/mcp/index.test.tsx",
 			"src/app/web/system/pages/roles/index.test.tsx",
 			"src/app/web/system/pages/users/index.test.tsx",
+			"src/app/web/system/pages/users/roles.test.tsx",
 			"src/app/web/personal-center/pages/my-profile/change-password-card.test.tsx",
 		],
 		environment: "jsdom",

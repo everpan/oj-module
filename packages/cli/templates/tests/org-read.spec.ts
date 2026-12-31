@@ -16,6 +16,7 @@ import {
 	addMember,
 	createDepartment,
 	deleteDepartment,
+	removeMember,
 } from "../src/app/api/_platform/_shared/service/domain/org";
 import {
 	isMemberOf,
@@ -311,6 +312,7 @@ describe("某人的部门", () => {
 		const { fe } = await mkOrg();
 		const uid = await mkUser("u");
 		await addMember(fe, uid, { isMain: true }, deps);
+		await removeMember(fe, uid, deps);
 		await deleteDepartment(fe);
 
 		const info = await readUserDepartments(await resolveReader(ADMIN, "all"), uid);

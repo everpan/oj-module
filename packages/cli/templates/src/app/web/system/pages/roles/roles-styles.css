@@ -1,0 +1,169 @@
+/* 角色（=标签）管理页布局：对齐企业微信「管理后台 → 通讯录 → 标签管理」（帮助中心 17417 配图）。
+   左栏搜索+加号+标签列表，右栏标签详情+成员；与 host 的 antd 主题一致，不覆盖全局样式。 */
+.tag-manage-body {
+	display: flex;
+	min-height: 560px;
+	border: 1px solid #f0f0f0;
+	border-radius: 6px;
+	background: #fff;
+	overflow: hidden;
+}
+
+.tag-list-panel {
+	flex: 0 0 280px;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid #f0f0f0;
+	background: #fafbfc;
+}
+
+.tag-list-toolbar {
+	display: flex;
+	gap: 8px;
+	padding: 12px;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.tag-list-scroll {
+	flex: 1 1 auto;
+	overflow: auto;
+	padding: 8px 6px;
+}
+
+.tag-list-caption {
+	padding: 4px 8px 8px;
+	color: #8c8c8c;
+	font-size: 12px;
+}
+
+.tag-list-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 34px;
+	padding: 4px 8px;
+	border-radius: 4px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.tag-list-row:hover {
+	background: #f0f5ff;
+}
+
+.tag-list-row-selected {
+	background: #e6f4ff;
+	color: #1677ff;
+}
+
+.tag-list-row-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.tag-list-row-more {
+	margin-left: auto;
+}
+
+.tag-list-row-more .ant-btn {
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	color: #8c8c8c;
+}
+
+.tag-detail-panel {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.tag-detail-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	padding: 16px 20px;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.tag-detail-title {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+}
+
+.tag-detail-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--ant-color-primary, #1677ff) 8%, transparent);
+	color: var(--ant-color-primary, #1677ff);
+	font-size: 16px;
+}
+
+.tag-detail-actions {
+	margin-left: auto;
+}
+
+.tag-detail-content {
+	flex: 1 1 auto;
+	padding: 16px 20px;
+}
+
+.tag-meta-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 8px 24px;
+	padding: 8px 0 16px;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.tag-meta-label {
+	color: #8c8c8c;
+	margin-right: 8px;
+}
+
+.tag-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	min-height: 260px;
+	color: #8c8c8c;
+}
+
+.tag-empty-icon {
+	font-size: 40px;
+	color: #d9d9d9;
+}
+
+.tag-scope-box {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+	padding-top: 16px;
+}
+
+.role-member-tree-wrap {
+	border: 1px solid #f0f0f0;
+	border-radius: 6px;
+	overflow: hidden;
+}
+
+.role-member-tree-wrap .ant-tree-treenode {
+	align-items: center;
+}
+
+.role-member-tree-wrap .ant-tree-node-content-wrapper {
+	flex: 1 1 auto;
+	min-width: 0;
+}

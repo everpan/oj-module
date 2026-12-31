@@ -3,7 +3,7 @@ import type { SystemRolesGetData, SystemUsersGetData } from "../../__client";
 import { PlusOutlined } from "@ant-design/icons";
 import { useUserStore } from "@oj-module/runtime";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Form, Input, Modal, Popconfirm, Space, Switch, Table, Tag, TreeSelect, Typography } from "antd";
+import { App, Button, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, TreeSelect, Typography } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -44,6 +44,7 @@ export default function UsersPage() {
 	const [pwdTarget, setPwdTarget] = useState<UserRow | null>(null);
 	const [pwdForm] = Form.useForm<{ password: string }>();
 	const [deptId, setDeptId] = useState<number | null>(null);
+	const [tagNames, setTagNames] = useState<string[]>([]);
 	const [keyword, setKeyword] = useState("");
 
 	const usersQuery = useQuery({ queryKey: ["system", "users"], queryFn: systemUsersGet });
@@ -93,11 +94,14 @@ export default function UsersPage() {
 	const deptTree = useMemo(() => buildTreeData(deptRows, d => d.name ?? `#${d.id}`), [deptRows]);
 	// 选中部门 + 全部子部门：筛「研发部」要能带出「研发部/前端组」的人
 	const scope = useMemo(() => (deptId == null ? null : subtreeIds(deptRows, [deptId])), [deptRows, deptId]);
+	const tagOptions = useMemo(() => (rolesQuery.data ?? []).map(r => ({ label: roleLabel(r, t), value: r.name })), [rolesQuery.data, t]);
 	const visibleUsers = useMemo(() => {
 		const all = usersQuery.data ?? [];
 		const scoped = scope ? all.filter(u => u.departments.some(d => scope.has(d.id))) : all;
-		return scoped.filter(u => matchUserKeyword(u, keyword));
-	}, [usersQuery.data, scope, keyword]);
+		return scoped
+			.filter(u => tagNames.length === 0 || u.roles.some(r => tagNames.includes(r)))
+			.filter(u => matchUserKeyword(u, keyword));
+	}, [usersQuery.data, scope, tagNames, keyword]);
 
 	if (usersQuery.error && isForbidden(usersQuery.error))
 		return <ForbiddenPanel t={t} error={usersQuery.error} />;
@@ -120,7 +124,7 @@ export default function UsersPage() {
 		},
 		{ title: t("system:users.columns.email"), dataIndex: "email" },
 		{
-			title: t("system:users.columns.roles"),
+			title: t("system:rolesPage.tagColumn"),
 			dataIndex: "roles",
 			render: (roles: string[]) => roles.map((r) => {
 				// 按角色名取角色元数据做多语言展示名解析；未知角色（如已清理的 deprecated）
@@ -195,6 +199,16 @@ export default function UsersPage() {
 					fieldNames={{ label: "title", value: "key", children: "children" }}
 					value={deptId ?? undefined}
 					onChange={(v?: number) => setDeptId(v ?? null)}
+				/>
+				<Select
+					mode="multiple"
+					allowClear
+					loading={rolesQuery.isLoading}
+					style={{ minWidth: 220 }}
+					placeholder={t("system:users.filterTag")}
+					options={tagOptions}
+					value={tagNames}
+					onChange={(v: string[]) => setTagNames(v)}
 				/>
 			</Space>
 			<Table

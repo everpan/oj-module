@@ -1,4 +1,5 @@
 import type { SystemRolesGetData } from "../../__client";
+import { TagOutlined } from "@ant-design/icons";
 import { useUserStore } from "@oj-module/runtime";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Checkbox, Divider, Space, Typography } from "antd";
@@ -69,8 +70,15 @@ export default function UserRolesPage() {
 	const value = selected ?? user?.roles ?? [];
 
 	return (
-		<Card title={`${t("system:userRoles.title")}: ${user?.username ?? `#${uid}`}`}>
+		<Card title={(
+			<Space>
+				<TagOutlined />
+				{`${t("system:userRoles.title")}: ${user?.username ?? `#${uid}`}`}
+			</Space>
+		)}
+		>
 			<Space direction="vertical" style={{ width: "100%" }}>
+				<Typography.Text type="secondary">{t("system:userRoles.hint")}</Typography.Text>
 				{groups.map(([mod, rows]) => {
 					const names = new Set(rows.map(r => r.name));
 					return (
@@ -94,14 +102,19 @@ export default function UserRolesPage() {
 				})}
 				{value.length === 0 ? <span>{t("system:userRoles.none")}</span> : null}
 				<Divider style={{ margin: "8px 0" }} />
-				<Button
-					type="primary"
-					disabled={selected === null}
-					loading={saveMut.isPending}
-					onClick={() => saveMut.mutate(value)}
-				>
-					{t("system:common.save")}
-				</Button>
+				<Space>
+					<Button
+						type="primary"
+						disabled={selected === null}
+						loading={saveMut.isPending}
+						onClick={() => saveMut.mutate(value)}
+					>
+						{t("system:common.save")}
+					</Button>
+					<Button onClick={() => navigate("/system/framework/users")}>
+						{t("system:rolesPage.tagMembershipCancel")}
+					</Button>
+				</Space>
 			</Space>
 		</Card>
 	);

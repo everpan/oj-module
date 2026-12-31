@@ -22,6 +22,12 @@ import { allRows } from "../infra/query";
 /** 本站自建的来源标识：管理员全权、适配器不碰 */
 export const ORIGIN_LOCAL = "local";
 
+/** 企业微信帮助中心（17413）的部门约束口径 */
+const MAX_NAME_CHARS = 64;
+const MAX_DEPTH = 15;
+const MAX_DEPARTMENTS = 30000;
+const MAX_NODES_PER_DEPARTMENT = 30000;
+
 export interface OrgDeps {
 	now: () => number
 }
@@ -181,14 +187,90 @@ export async function memberCounts(): Promise<Map<number, number>> {
 	return new Map(rows.map(r => [Number(r.dept_id), Number(r.c)]));
 }
 
-/** 建部门（基线 CRUD）。origin 恒为 local——外部源的部门一律走 upsertDepartment。 */
-export async function createDepartment(input: { name: string, parentId?: number | null, nameEn?: string | null, orderNo?: number }, deps: OrgDeps): Promise<number> {
-	const name = String(input.name ?? "").trim();
+/** 校验管理端部门名：非空 + ≤64 字符（企微帮助中心 17413 §四） */
+function assertValidName(raw: unknown): string {
+	const name = String(raw ?? "").trim();
 	if (!name)
 		fail(400, "department name required");
+	if ([...name].length > MAX_NAME_CHARS)
+		fail(400, `部门名称不能超过 ${MAX_NAME_CHARS} 个字符`);
+	return name;
+}
+
+/**
+ * 同级部门名称唯一（企微帮助中心 17413 §七.1）。
+ * 软删壳（deleted=1）不参与判重：那是源侧删除后的残留，不该占住一个名字。
+ */
+async function assertSiblingNameUnique(name: string, parentId: number | null, exceptId?: number): Promise<void> {
+	// 先按 name 收窄再在内存判 parent_id：避开构造器对 null 的 eq 语义差异，
+	// 也避免全表扫描（3 万部门全量拉取极慢）；allRows 分页确保不被隐式 LIMIT 100 截断。
+	const rows = await allRows(() => db.table("sys_department")
+		.select(["id", "parent_id", "deleted"])
+		.where({ field: "name", op: "eq", value: name })) as Array<Record<string, unknown>>;
+	const clash = rows.some(r => Number(r.deleted ?? 0) === 0 && (r.parent_id == null ? null : Number(r.parent_id)) === parentId && Number(r.id) !== exceptId);
+	if (clash)
+		fail(400, "同级部门名称不能重复");
+}
+
+/** 沿父链逐跳算自身所处深度（根=1），同时检测已有环；最多 15 跳，不扫全表 */
+async function depthOf(parentId: number | null): Promise<number> {
+	let hop = parentId;
+	let depth = 1;
+	const seen = new Set<number>();
+	while (hop != null) {
+		if (seen.has(hop))
+			fail(400, "department hierarchy contains a cycle");
+		seen.add(hop);
+		const rows = await db.table("sys_department").select(["parent_id"]).where({ field: "id", op: "eq", value: hop }).all() as Array<{ parent_id: number | null }>;
+		if (!rows[0])
+			fail(404, "department not found");
+		depth++;
+		hop = rows[0].parent_id == null ? null : Number(rows[0].parent_id);
+	}
+	if (depth > MAX_DEPTH)
+		fail(400, `部门最大层级为 ${MAX_DEPTH} 层`);
+	return depth;
+}
+
+/** 聚合 count（一次查询，不拉行），用于 3 万上限校验 */
+async function countDepartments(scope?: Record<string, unknown>): Promise<number> {
+	let q = db.table("sys_department").select([{ fn: "count", as: "c" }]);
+	if (scope)
+		q = q.where(scope);
+	return Number((await q.all() as Array<{ c: number }>)[0]?.c ?? 0);
+}
+
+/** 子树最大深度（根=1）：移动时用它校验整棵子树不会越界 */
+async function subtreeHeight(id: number, all: Department[]): Promise<number> {
+	const childrenOf = new Map<number, number[]>();
+	for (const d of all) {
+		if (d.parentId != null)
+			(childrenOf.get(d.parentId) ?? childrenOf.set(d.parentId, []).get(d.parentId)!).push(d.id);
+	}
+	const walk = (cur: number, seen: Set<number>): number => {
+		if (seen.has(cur))
+			return 1;
+		seen.add(cur);
+		let max = 1;
+		for (const c of childrenOf.get(cur) ?? [])
+			max = Math.max(max, 1 + walk(c, seen));
+		return max;
+	};
+	return walk(id, new Set());
+}
+
+/** 建部门（基线 CRUD）。origin 恒为 local——外部源的部门一律走 upsertDepartment。 */
+export async function createDepartment(input: { name: string, parentId?: number | null, nameEn?: string | null, orderNo?: number }, deps: OrgDeps): Promise<number> {
+	const name = assertValidName(input.name);
 	const parentId = input.parentId == null ? null : Number(input.parentId);
 	if (parentId != null)
 		await findDepartment(parentId); // 父不存在直接 404，别建出孤儿
+	if (await countDepartments() >= MAX_DEPARTMENTS)
+		fail(400, `部门总数不能超过 ${MAX_DEPARTMENTS} 个`);
+	await depthOf(parentId);
+	if (parentId != null && await countDepartments({ field: "parent_id", op: "eq", value: parentId }) >= MAX_NODES_PER_DEPARTMENT)
+		fail(400, `每个部门下的节点不能超过 ${MAX_NODES_PER_DEPARTMENT} 个`);
+	await assertSiblingNameUnique(name, parentId);
 	const rows = await db.table("sys_department").insert({
 		origin: ORIGIN_LOCAL,
 		origin_id: localOriginId(),
@@ -226,9 +308,8 @@ export async function updateDepartment(id: number, patch: { name?: string, nameE
 	assertLocal(dept, "修改");
 	const cols: Record<string, unknown> = { update_time: deps.now() };
 	if (patch.name !== undefined) {
-		const name = String(patch.name).trim();
-		if (!name)
-			fail(400, "department name required");
+		const name = assertValidName(patch.name);
+		await assertSiblingNameUnique(name, dept.parentId, id);
 		cols.name = name;
 	}
 	if (patch.nameEn !== undefined)
@@ -242,18 +323,19 @@ export async function updateDepartment(id: number, patch: { name?: string, nameE
 /**
  * 删部门（基线 CRUD）。按 D13 只放行 origin='local'。
  *
- * 有子部门时**拒绝**而不是级联删：级联删是不可逆的破坏性动作，而「先移走或先删子部门」
- * 的代价很低。真要批量删，由调用方自己按树自底向上删。
+ * 企微帮助中心 17413 §六：**部门需为空**（既无子部门、也无成员）才允许删除。
+ * 因此不再级联清成员关联——让管理员先把人移走或删号，再删部门，避免误删成员关系。
  */
 export async function deleteDepartment(id: number): Promise<void> {
 	const dept = await findDepartment(id);
 	assertLocal(dept, "删除");
-	const children = await db.table("sys_department").select(["id"]).where({ field: "parent_id", op: "eq", value: id }).where({ field: "deleted", op: "eq", value: 0 }).all();
+	const children = await allRows(() => db.table("sys_department").select(["id"]).where({ field: "parent_id", op: "eq", value: id }).where({ field: "deleted", op: "eq", value: 0 }));
 	if (children.length)
 		fail(400, "该部门下还有子部门，请先移除或删除子部门");
+	const members = await allRows(() => db.table("sys_dept_member").select(["id"]).where({ field: "dept_id", op: "eq", value: id }));
+	if (members.length)
+		fail(400, "该部门下还有成员，请先移出成员再删除部门");
 	await db.tx(async (t) => {
-		// 逻辑外键无 FK 约束，关联必须手动清（否则留下指向已删部门的悬空行）
-		await t.table("sys_dept_member").where({ field: "dept_id", op: "eq", value: id }).delete().run();
 		await t.table("sys_department").where({ field: "id", op: "eq", value: id }).delete().run();
 	});
 	await recordOp({ action: "org.department.delete", module: "framework", target: String(dept.name ?? `#${id}`), detail: { id } });
@@ -264,6 +346,7 @@ export async function moveDepartment(id: number, parentId: number | null, deps: 
 	const dept = await findDepartment(id);
 	assertLocal(dept, "移动");
 	const target = parentId == null ? null : Number(parentId);
+	const all = await listDepartments({ includeDeleted: true, includeHidden: true });
 	if (target != null) {
 		await findDepartment(target); // 目标父行不存在直接 404（与 createDepartment 同款 findDepartment）
 		if (target === id)
@@ -273,7 +356,6 @@ export async function moveDepartment(id: number, parentId: number | null, deps: 
 		// 方向别搞反：把 id 挂到 target 下形成的环是 `id → target → … → id`，
 		// 也就是「id 是 target 的祖先」。所以要从 target 往上找 id，不是从 target
 		// 往下找（往下找只会漏判——实测把父部门挂到自己的孙部门下被放行，树直接成环）。
-		const all = await listDepartments({ includeDeleted: true, includeHidden: true });
 		const parentOf = new Map<number, number>();
 		for (const d of all) {
 			if (d.parentId != null)
@@ -285,9 +367,50 @@ export async function moveDepartment(id: number, parentId: number | null, deps: 
 				fail(400, "cannot move a department into its own descendant");
 			hop = parentOf.get(hop) ?? null;
 		}
+		if (await countDepartments({ field: "parent_id", op: "eq", value: target }) >= MAX_NODES_PER_DEPARTMENT)
+			fail(400, `每个部门下的节点不能超过 ${MAX_NODES_PER_DEPARTMENT} 个`);
 	}
+	// 深度按整棵子树校验：把一棵高子树挂到深父下，不能只算父的深度
+	// depthOf(target) 自身已校验父链深度 ≤ MAX_DEPTH
+	const parentDepth = await depthOf(target);
+	if (parentDepth + (await subtreeHeight(id, all)) - 1 > MAX_DEPTH)
+		fail(400, `部门最大层级为 ${MAX_DEPTH} 层`);
+	await assertSiblingNameUnique(dept.name ?? "", target, id);
 	await db.table("sys_department").update({ parent_id: target, update_time: deps.now() }).where({ field: "id", op: "eq", value: id }).run();
 	await recordOp({ action: "org.department.move", module: "framework", target: String(dept.name ?? `#${id}`), detail: { id, parentId: target } });
+}
+
+/**
+ * 同级上移 / 下移（企微帮助中心 17413 §五）。
+ *
+ * 排序口径与列表一致：`order_no DESC, id ASC`，所以「上移」= 与前一个兄弟交换位置。
+ * 若相邻兄弟 order_no 相同，直接交换值不会改变顺序，故先按当前顺序给同级重排连续序号
+ * （步长 10，留空档给后续插入），再交换相邻两项，保证界面上一定移动一格。
+ */
+export async function reorderDepartment(id: number, direction: "up" | "down", deps: OrgDeps): Promise<void> {
+	const dept = await findDepartment(id);
+	assertLocal(dept, "移动");
+	const siblings = (await listDepartments({ includeDeleted: true, includeHidden: true }))
+		.filter(d => d.parentId === dept.parentId)
+		.sort((a, b) => b.orderNo - a.orderNo || a.id - b.id);
+	const idx = siblings.findIndex(d => d.id === id);
+	if (idx < 0)
+		fail(404, "department not found");
+	const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+	if (swapIdx < 0 || swapIdx >= siblings.length)
+		fail(400, direction === "up" ? "已经是同级第一个部门" : "已经是同级最后一个部门");
+	// 按当前顺序重排连续序号（同一批 siblings 内一次性落库）
+	const orders = new Map<number, number>();
+	siblings.forEach((d, i) => orders.set(d.id, (siblings.length - i) * 10));
+	const a = siblings[idx]!;
+	const b = siblings[swapIdx]!;
+	const orderA = orders.get(a.id)!;
+	const orderB = orders.get(b.id)!;
+	orders.set(a.id, orderB);
+	orders.set(b.id, orderA);
+	for (const d of siblings)
+		await db.table("sys_department").update({ order_no: orders.get(d.id)!, update_time: deps.now() }).where({ field: "id", op: "eq", value: d.id }).run();
+	await recordOp({ action: "org.department.reorder", module: "framework", target: String(dept.name ?? `#${id}`), detail: { id, direction } });
 }
 
 /**

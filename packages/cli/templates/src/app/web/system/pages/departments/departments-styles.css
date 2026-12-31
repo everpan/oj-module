@@ -1,0 +1,108 @@
+/* 部门管理页布局：对齐企业微信「管理后台 → 通讯录 → 组织架构」（帮助中心 17413 配图）。
+   左栏搜索+加号+部门树，右栏部门详情+成员表；与 host 的 antd 主题一致，不覆盖全局样式。 */
+.dept-manage {
+	padding-top: 16px;
+}
+
+.dept-manage-body {
+	display: flex;
+	min-height: 560px;
+	border: 1px solid #f0f0f0;
+	border-radius: 6px;
+	background: #fff;
+	overflow: hidden;
+}
+
+.dept-tree-panel {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid #f0f0f0;
+	background: #fafbfc;
+}
+
+.dept-tree-toolbar {
+	display: flex;
+	gap: 8px;
+	padding: 12px;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.dept-tree-scroll {
+	flex: 1 1 auto;
+	overflow: auto;
+	padding: 8px 6px;
+}
+
+.dept-tree-scroll .ant-tree-node-content-wrapper {
+	padding: 2px 4px;
+}
+
+.dept-tree-scroll .ant-tree-treenode-selected .ant-tree-node-content-wrapper,
+.dept-tree-scroll .ant-tree-node-selected {
+	background: #e6f4ff;
+}
+
+.dept-node {
+	display: flex;
+	align-items: center;
+	min-height: 28px;
+	padding-right: 4px;
+	white-space: nowrap;
+}
+
+.dept-node-selected {
+	color: #1677ff;
+}
+
+.dept-node-more-wrap {
+	margin-left: auto;
+	padding-left: 6px;
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+
+.dept-tree-scroll .ant-tree-treenode:hover .dept-node-more-wrap,
+.dept-tree-scroll .ant-tree-treenode-selected .dept-node-more-wrap {
+	opacity: 1;
+}
+
+.dept-node-more {
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	color: #8c8c8c;
+}
+
+.dept-detail-panel {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.dept-detail-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	padding: 16px 20px;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.dept-detail-actions {
+	margin-left: auto;
+}
+
+.dept-detail-content {
+	flex: 1 1 auto;
+	padding: 16px 20px;
+}
+
+.dept-empty-members {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 260px;
+}

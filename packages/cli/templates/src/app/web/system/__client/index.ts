@@ -36,7 +36,7 @@ export function createSystemClient(ctx: ModuleContext) {
 	}
 	ctx.register.apiPrefix(API_PREFIX);
 	bindRequest(ctx.utils.request);
-	return { systemBotBindingDelete, systemBotBindingGet, systemBotBindingPost, systemBotBindingExportGet, systemBotBindingImportPost, systemBotCleanupPost, systemConfigAuditGet, systemConfigAuditPost, systemDepartmentsDelete, systemDepartmentsGet, systemDepartmentsPost, systemDepartmentsPut, systemDepartmentsDetachPost, systemDepartmentsMembersDelete, systemDepartmentsMembersGet, systemDepartmentsMembersPost, systemDepartmentsMembersPut, systemDepartmentsMovePut, systemLoginMethodsGet, systemMenusGet, systemMenusPut, systemOboAuditGet, systemOboAuditExportGet, systemOplogGet, systemOplogPost, systemPermissionsGet, systemRolesDelete, systemRolesGet, systemRolesPost, systemRolesBindingsPut, systemServiceTokenDelete, systemServiceTokenGet, systemServiceTokenPost, systemSettingsGet, systemSettingsPut, systemUsersDelete, systemUsersGet, systemUsersPost, systemUsersForbiddenPut, systemUsersPasswordPut, systemUsersProfilePut, systemUsersRolesPut };
+	return { systemBotBindingDelete, systemBotBindingGet, systemBotBindingPost, systemBotBindingExportGet, systemBotBindingImportPost, systemBotCleanupPost, systemConfigAuditGet, systemConfigAuditPost, systemDepartmentsDelete, systemDepartmentsGet, systemDepartmentsPost, systemDepartmentsPut, systemDepartmentsDetachPost, systemDepartmentsMembersDelete, systemDepartmentsMembersGet, systemDepartmentsMembersPost, systemDepartmentsMembersPut, systemDepartmentsMovePut, systemDepartmentsReorderPut, systemLoginMethodsGet, systemMenusGet, systemMenusPut, systemOboAuditGet, systemOboAuditExportGet, systemOplogGet, systemOplogPost, systemPermissionsGet, systemRolesDelete, systemRolesGet, systemRolesPost, systemRolesBindingsPut, systemServiceTokenDelete, systemServiceTokenGet, systemServiceTokenPost, systemSettingsGet, systemSettingsPut, systemUsersDelete, systemUsersGet, systemUsersPost, systemUsersForbiddenPut, systemUsersPasswordPut, systemUsersProfilePut, systemUsersRolesPut };
 }
 
 /**
@@ -484,6 +484,31 @@ export async function systemDepartmentsMovePut(input: { query: SystemDepartments
 			const r = schemas["systemDepartmentsMovePut"].data.safeParse(data);
 			if (!r.success)
 				throw new ContractApiError(-1, `[契约违例] systemDepartmentsMovePut 响应与契约不符：${r.error.issues.map(i => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
+		}
+		return data;
+	}
+	catch (e) {
+		throw await toApiError(e);
+	}
+}
+
+export type SystemDepartmentsReorderPutQuery = z.input<(typeof schemas)["systemDepartmentsReorderPut"]["query"]>;
+export type SystemDepartmentsReorderPutBody = z.input<(typeof schemas)["systemDepartmentsReorderPut"]["body"]>;
+export type SystemDepartmentsReorderPutData = z.infer<(typeof schemas)["systemDepartmentsReorderPut"]["data"]>;
+
+export async function systemDepartmentsReorderPut(input: { query: SystemDepartmentsReorderPutQuery, body: SystemDepartmentsReorderPutBody }): Promise<SystemDepartmentsReorderPutData> {
+	const client = ensureReq();
+	try {
+		const env = await client.put(`system/departments/reorder`, { searchParams: input.query as Record<string, string | number | boolean>, json: input.body }).json<OjEnvelope<SystemDepartmentsReorderPutData>>();
+		// 2xx + code!==0 也是业务错误（§6.2 通道 a）：oj 不会这么发，但契约机制的价值恰是防漂移
+		if (typeof env.code === "number" && env.code !== 0)
+			throw new ContractApiError(env.code, env.msg ?? "业务错误（信封 code 非 0）");
+		const data = env.data as SystemDepartmentsReorderPutData;
+		if (import.meta.env.DEV) {
+			const { schemas } = await import("./api.schemas");
+			const r = schemas["systemDepartmentsReorderPut"].data.safeParse(data);
+			if (!r.success)
+				throw new ContractApiError(-1, `[契约违例] systemDepartmentsReorderPut 响应与契约不符：${r.error.issues.map(i => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
 		}
 		return data;
 	}
