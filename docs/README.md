@@ -20,7 +20,7 @@
 | [`devkit/README.md`](devkit/README.md) | 所有人 | 整棵树的入口说明：两侧文件索引、安装、两条分发链、快照刷新 |
 | [`devkit/manual.md`](devkit/manual.md) | 业务开发者 | 模块开发手册（14 章）：工程结构、写模块、契约与代码生成、接管框架内置功能、布局、i18n、构建发布、排查、CLI 子命令参考、方案包打包与分发、签名与信任、组织架构与通讯录 |
 | [`devkit/SKILL.md`](devkit/SKILL.md) | AI agent / 开发者 | agent skill 入口：工作流、红线、新模块 checklist、陷阱速查，按章节号引用手册 |
-| [`devkit/publish-walkthrough.md`](devkit/publish-walkthrough.md) | 业务开发者 | 方案包发布全流程（新手照做版）：构建打包 → 签名 → `market publish` → build-index → verify/trial → install |
+| [`devkit/publish-walkthrough.md`](devkit/publish-walkthrough.md) | 业务开发者 | 方案包发布全流程（新手照做版）：构建打包 → 拿发布身份（凭证/离线 `--id`）→ 签名 → `market publish` 远端签名推送 → verify/trial → install + TOFU |
 | [`devkit/menu-rules.md`](devkit/menu-rules.md) | 业务开发者 | 方案菜单归组规则专题：单根模块、`web.route_prefix`、`category` 三值语义、admin 重写（手册 §13 展开版） |
 | [`devkit/sql-builder-missing-capabilities-pr.md`](devkit/sql-builder-missing-capabilities-pr.md) | 框架贡献者（**仅本仓**） | 构造器能力缺口 PR 参考：7 项诉求的闭环记录 |
 | [`devkit/framework-dev.md`](devkit/framework-dev.md) | 框架贡献者（**仅本仓**） | 改 `packages/runtime`、`packages/cli` 时的入口、红线、不变式索引、守卫测试索引 |

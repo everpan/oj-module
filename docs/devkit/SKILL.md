@@ -205,7 +205,7 @@ description: 用 ojm 开发前后端一体工程时使用——新增/修改前�
 | 症状 | 原因 | 处置 |
 |---|---|---|
 | 管理员登录后菜单/权限突然全丢、同一 token 连打权限端点结果交替 | service 层模块级缓存跨请求串味（import 的 service 是 isolate 内单例，key 用了 `http` 全局） | 按 `solution-selfcheck.md` 自查并修复；`OJM_MODULE_STATE_STRICT=1 ojm build` 硬拦 |
-| 模块像不存在：没路由、没反应、也不报错 | `web.config.ts` 里没登记 | 登记后重启 `ojm dev` |
+| 模块像不存在：没路由、没反应、也不报错 | module-root 布局以扫描 `src/<name>/web/entry.ts` 为真源；`web.config.ts` 缺 `entry.ts` 或未构建 | 确认 `src/<name>/web/entry.ts` 存在后重启 `ojm dev`（`web.config.ts` 只用于排序/覆盖） |
 | 注册了却没效果 | 注册代码不在 `onInit` 里 | 挪进 `onInit` |
 | 控制台「重复的 xx provider 忽略」 | 两个模块同时接管同一功能入口 | 排前面的生效；调 `web.config.ts` 顺序或撤一处 |
 | 铃铛按钮全灰 | 没注册通知 provider，或只写了「拉列表」一个方法 | 4 个方法补齐 |

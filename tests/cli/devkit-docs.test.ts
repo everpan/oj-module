@@ -113,11 +113,36 @@ describe("devkit 目录结构（ojm 侧发货 + oj-api-dev 快照子目录）", 
 	 * 这类句子没有守卫就会随每次加文件而失真，读者按数字去数会对不上。
 	 */
 	it("文档里的 devkit 文件计数与目录实际数量一致", () => {
-		for (const p of ["docs/devkit/README.md", "docs/README.md"])
+		for (const p of ["docs/devkit/README.md", "docs/README.md", "docs/devkit/framework-dev.md"])
 			expect(read(p), `${p} 未按实际写「顶层 ${OJM_FILES.length} 个文件」`).toContain(`顶层 ${OJM_FILES.length} 个文件`);
 		expect(read("docs/devkit/README.md")).toContain(`**ojm 侧的 ${OJM_FILES.length} 个文件**`);
+		const initSource = read("packages/cli/src/init.ts");
+		const loopStart = initSource.indexOf("for (const name of [");
+		const distributedInit = initSource.slice(loopStart, initSource.indexOf("\n", loopStart));
+		const distributedNames = [...distributedInit.matchAll(/"([^"]+\.md)"/g)].map(m => m[1]!);
+		const readme = read("docs/devkit/README.md");
+		const frameworkDev = read("docs/devkit/framework-dev.md");
+		const manualCopy = readme.slice(readme.indexOf("mkdir -p .claude/skills/ojm-module-dev"), readme.indexOf("# 后端 API 开发另装 oj"));
+		for (const name of distributedNames)
+			expect(manualCopy, `README 手动拷贝清单缺 ${name}`).toContain(name);
+		expect(frameworkDev, `framework-dev 未按实际写「共 ${distributedNames.length} 个文件」`).toContain(`共 ${distributedNames.length} 个文件`);
 		for (const p of ["docs/devkit/framework-dev.md", "packages/cli/scripts/sync-devkit.mjs"])
 			expect(read(p), `${p} 未按实际写「${SNAPSHOT_FILES.length} 个顶层文件」`).toContain(`${SNAPSHOT_FILES.length} 个顶层文件`);
+	});
+
+	/**
+	 * 版本门禁漂移守卫（2026-12-31）：手册曾长期写「MIN_OJ_VERSION = 0.1.85」，
+	 * 而真源 packages/cli/src/vendor.ts 已抬到 0.2.10。文档写死具体版本号必然漂移，
+	 * 改为从真源反向校验，抬版时文档自动跟读、不靠人肉同步。
+	 */
+	it("手册 §2.6 最低 oj 版本门禁与 vendor.ts 的 MIN_OJ_VERSION 一致", () => {
+		const min = read("packages/cli/src/vendor.ts").match(/export const MIN_OJ_VERSION = "([^"]+)"/)?.[1];
+		expect(min).toBeTruthy();
+		const section = read("docs/devkit/manual.md").slice(
+			read("docs/devkit/manual.md").indexOf("### 2.6"),
+			read("docs/devkit/manual.md").indexOf("### 2.8"),
+		);
+		expect(section, `手册 §2.6 未写 MIN_OJ_VERSION = ${min}`).toContain(`MIN_OJ_VERSION = ${min}`);
 	});
 
 	/**

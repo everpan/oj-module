@@ -17,7 +17,7 @@
 
 | 侧 | 本仓位置 | 用户工程里的落点 | 分发链 |
 |---|---|---|---|
-| ojm 模块开发（前端模块、契约、前后端对接） | 本目录顶层 16 个文件 | `.claude/skills/ojm-module-dev/` | `@oj-module/cli` 包（全部 16 个）→ `ojm init` 第 4b 步（只分发其中 10 个，见下） |
+| ojm 模块开发（前端模块、契约、前后端对接） | 本目录顶层 16 个文件 | `.claude/skills/ojm-module-dev/` | `@oj-module/cli` 包（随包 16 个）→ `ojm init` 第 4b 步（分发其中 10 个，见下） |
 | oj API 开发（后端 handler、全局对象、配置、测试） | `oj-api-dev/` 子目录（快照） | `.claude/skills/oj-api-dev/` | **oj 二进制自带**（`bin/devkit/`）→ `ojm init` 第 4 步 / `ojm vendor` 装·升后同步（0.2.57 起共用 `syncOjDevkit`，全量 `.md` **覆盖**——文档始终与已装 oj 版本一致） |
 
 > **`oj-api-dev/` 子目录是快照，不是本仓维护的文档**：它与本机 oj 的
@@ -98,9 +98,11 @@
 **方式二：手动拷贝**（旧工程或不走 init 时）：
 
 ```sh
-# 本 devkit（ojm 模块开发）：拷入工程的 Claude Code skill 目录
+# 本 devkit（ojm 模块开发）：拷入工程的 Claude Code skill 目录（与 ojm init 第 4b 步同名单）
 mkdir -p .claude/skills/ojm-module-dev
-cp SKILL.md manual.md README.md newcomer.md wecom-daikaifa.md wecom-internal-app.md .claude/skills/ojm-module-dev/
+cp SKILL.md manual.md README.md runtime-api-reference.md newcomer.md \
+   wecom-daikaifa.md wecom-internal-app.md publish-walkthrough.md \
+   solution-selfcheck.md config-table.md .claude/skills/ojm-module-dev/
 
 # 后端 API 开发另装 oj 自带的 devkit（独立 skill）：
 # 权威源随 oj 二进制分发——本机安装在 ~/.local/share/oj/devkit/，
@@ -116,13 +118,14 @@ cp ~/.local/share/oj/devkit/SKILL.md ~/.local/share/oj/devkit/api-manual.md .cla
 
 两条分发链都接在 `packages/cli/src/init.ts`：
 
-- **第 4 步**：从用户 `bin/devkit/`（oj release 下载）拷 `SKILL.md` /
-  `api-manual.md` + 有则拷的 `sql-builder-guide.md` / `oj-test-guide.md` +
-  `global.d.ts` → `.claude/skills/oj-api-dev/`；
+- **第 4 步**：`syncOjDevkit` 把用户 `bin/devkit/`（oj release 下载）下**全部 `.md` 覆盖**
+  进 `.claude/skills/oj-api-dev/`（文档始终与已装 oj 同版本）；`syncOjGlobalTypes` 另以
+  `bin/devkit/global.d.ts` 为单一真源刷新工程根 `global.d.ts`（陈旧则备份 `.bak`）。
 - **第 4b 步**：从 cli 包内置 `devkit/`（prepack 由本目录顶层同步）拷
-  `SKILL.md` / `manual.md` / `README.md` / `wecom-daikaifa.md` / `wecom-internal-app.md` /
-  `newcomer.md` / `publish-walkthrough.md` / `solution-selfcheck.md` / `config-table.md`
-  → `.claude/skills/ojm-module-dev/`。
+  `SKILL.md` / `manual.md` / `README.md` / `runtime-api-reference.md` /
+  `wecom-daikaifa.md` / `wecom-internal-app.md` / `newcomer.md` /
+  `publish-walkthrough.md` / `solution-selfcheck.md` / `config-table.md`
+  → `.claude/skills/ojm-module-dev/`（已存在则幂等跳过）。
 
 ```mermaid
 flowchart LR

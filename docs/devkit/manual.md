@@ -587,14 +587,16 @@ return <ReactEChartsCore echarts={echarts} option={option} opts={{ height: 320, 
 | `pinyin-pro` | 3.29.3 | 宿主 |
 | `vditor` | 4.0.0 | **自打包** |
 
-框架包版本：`@oj-module/runtime` / `@oj-module/cli` 为 `0.2.66`（**双包 lockstep**，
+框架包版本：`@oj-module/runtime` / `@oj-module/cli` 为 **双包 lockstep**（当前 `0.2.214`，
 以 `packages/*/package.json` 或 `ojm info` 为准——本表是撰写时快照）；
 `@plane/kit` / `@plane/editor` 是独立版本线（当前 `0.1.20`，随宿主 importmap 提供，
-不参与 lockstep）。`oj` 二进制最低版本门禁 `MIN_OJ_VERSION = 0.1.85`——这个版本带来
-`--module-root`（`src/<name>/{api,web}` 布局的源码树根，与 `-d/--api-path` **互斥**）；
-契约流水线另要求 oj ≥ 0.1.73：平级 `.response` 出参声明位自 v0.1.72 起、`oj openapi` 的
-`del`→`delete` 操作键归一自 v0.1.73 起（低版本 oj 生成 `openapi.json` 会丢出参类型或产出非法
-`"del"` 键，`ojm api --check` 必漂移）。
+不参与 lockstep）。`oj` 二进制最低版本门禁 `MIN_OJ_VERSION = 0.2.10`（真源
+`packages/cli/src/vendor.ts`，ojm 只与最新 oj 组合、不做兼容分支）——0.2.9 的
+`module_roots` dev 分支丢失 `ModuleIndex` 导致冷启动种子静默零重放，故不可回升；
+`--module-root`（`src/<name>/{api,web}` 布局的源码树根，与 `-d/--api-path` **互斥**）
+自 oj 0.1.85 起提供；契约流水线另要求 oj ≥ 0.1.73：平级 `.response` 出参声明位自
+v0.1.72 起、`oj openapi` 的 `del`→`delete` 操作键归一自 v0.1.73 起（低版本 oj 生成
+`openapi.json` 会丢出参类型或产出非法 `"del"` 键，`ojm api --check` 必漂移）。
 
 > **`@oj-module/runtime` 到底导出哪些东西？** 权威清单随包发布在
 > `node_modules/@oj-module/runtime/dist/index.d.ts`——直接 Read 它，或在编辑器里
@@ -1689,7 +1691,8 @@ export default async (path: string, html: string) => {
 
 ### 8.1 五步清单（按顺序来，九成问题死在前两步）
 
-1. **模块跑起来了吗**：`web.config.ts` 登记了吗？`pnpm exec ojm info` 能看到它吗？
+1. **模块跑起来了吗**：`src/<name>/web/entry.ts` 在位吗（module-root 布局扫描为真源）？
+   `web.config.ts` 的 `modules` 只管排序/覆盖；`pnpm exec ojm info` 能看到它吗？
    控制台有没有 `[module-loader]` 开头的报错？
 2. **onInit 进了吗**：在 onInit 第一行写句 `console.log("我进来了")`——
    没打印就是加载问题，别怀疑注册代码。
@@ -1703,7 +1706,7 @@ export default async (path: string, html: string) => {
 
 | 症状 | 病根 | 药方 |
 |---|---|---|
-| 模块像不存在：没路由、没反应、也不报错 | `web.config.ts` 里没登记 | 登记后重启 `ojm dev` |
+| 模块像不存在：没路由、没反应、也不报错 | module-root 布局以扫描 `src/<name>/web/entry.ts` 为真源；`web.config.ts` 缺 `entry.ts` 或未构建 | 确认 `src/<name>/web/entry.ts` 存在后重启 `ojm dev`（`web.config.ts` 只用于排序/覆盖） |
 | 注册了却没效果 | 注册代码不在 `onInit` 里 | 挪进 `onInit` |
 | 控制台「重复的 xx provider 忽略」 | 两个模块同时接管同一功能入口 | 排前面的生效；调顺序或撤一处 |
 | 铃铛按钮全灰 | 没注册通知 provider，或只写了拉列表一个方法 | 4 个方法补齐；老模块见 §4.3⑤ |
@@ -2711,8 +2714,9 @@ bundle、契约变更走你自己的版本号。仓库里 `src/app/web/system/pa
 | 端点 | 用途 |
 |---|---|
 | `GET /api/system/departments` | 部门平表 + 成员数（**含**不可见与软删壳，管理员要看全量） |
-| `POST` / `PUT` / `DELETE /api/system/departments` | 增 / 改 / 删（本地部门才可删；有子部门时**拒绝**而不是级联删） |
+| `POST` / `PUT` / `DELETE /api/system/departments` | 增 / 改 / 删（本地部门才可删；**有子部门或有成员时拒绝**而不是级联删） |
 | `PUT /api/system/departments/move` | 改父节点 |
+| `PUT /api/system/departments/reorder?id=&direction=up\|down` | 同级部门上移 / 下移（按 `order_no DESC, id ASC` 与相邻兄弟交换序号；首尾越界 400） |
 | `POST /api/system/departments/detach?id=` | **「转为本地维护」**：`origin` 改为 `local`，此后同步不再改写这一行 |
 | `GET` / `POST` / `PUT` / `DELETE /api/system/departments/members?id=` | 部门成员的增删查改 |
 
@@ -2723,8 +2727,11 @@ bundle、契约变更走你自己的版本号。仓库里 `src/app/web/system/pa
    所以直接拒。加人/移人不受限：「谁在这个部门」本站始终可调。
 3. **要接管某一行**就用「转为本地维护」（`detach`）；反向操作（转回外部源）**不提供**——
    转回去后下一次同步立刻按源口径改写，语义不可控。
-4. **删本地部门是软删壳还是真删**：本地删除走真删（有子部门则拒绝）；`deleted=1` 只由外部源的
-   删除事件置，两者别混用——「看不见」和「没了」不是一回事。
+4. **删本地部门是软删壳还是真删**：本地删除走真删（有子部门或仍有成员则 400 拒绝，须先移出成员、
+   删除子部门）；`deleted=1` 只由外部源的删除事件置，两者别混用——「看不见」和「没了」不是一回事。
+5. **结构约束（对齐企业微信帮助中心 17413）**：部门名 ≤ 64 字、同级同名互斥、层级深度 ≤ 15、
+   总部门数 ≤ 30000、单部门节点数 ≤ 30000；`move` 禁止把父部门挂到自己的子孙下（判环）。
+   这些约束写在领域层，管理端 UI 与后端共用一套口径。
 
 ### 14.5 自己写一个源适配器（企微是现成范本）
 
