@@ -1,4 +1,4 @@
-// BDD：成员资格页按企微标签口径呈现「设置标签」，保留整集替换语义与 superadmin 授权限 Gate。
+// BDD：成员资格页按企微标签布局口径呈现「设置角色」，保留整集替换语义与 superadmin 授权限 Gate。
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App as AntApp, ConfigProvider } from "antd";
@@ -69,10 +69,10 @@ beforeEach(() => {
 	systemUsersRolesPut.mockResolvedValue(null);
 });
 
-describe("成员资格页：设置标签（角色=标签）", () => {
-	it("标题显示「设置标签: 用户名」、多标签提示与按模块分组的标签勾选", async () => {
+describe("成员资格页：设置角色（布局参考企微标签管理）", () => {
+	it("标题显示「设置角色: 用户名」、多角色提示与按模块分组的角色勾选", async () => {
 		renderPage();
-		expect(await screen.findByText(/设置标签: alice/)).toBeTruthy();
+		expect(await screen.findByText(/设置角色: alice/)).toBeTruthy();
 		expect(screen.getByText(zhCN.userRoles.hint)).toBeTruthy();
 		expect(screen.getByText("framework")).toBeTruthy();
 		expect(screen.getByText("custom")).toBeTruthy();
@@ -80,9 +80,9 @@ describe("成员资格页：设置标签（角色=标签）", () => {
 		expect((screen.getByLabelText("运维专员") as HTMLInputElement).checked).toBe(false);
 	});
 
-	it("未改动时保存禁用；增选标签后整集提交 systemUsersRolesPut 并返回人员页", async () => {
+	it("未改动时保存禁用；增选角色后整集提交 systemUsersRolesPut 并返回人员页", async () => {
 		renderPage();
-		await screen.findByText(/设置标签: alice/);
+		await screen.findByText(/设置角色: alice/);
 		const save = screen.getByRole("button", { name: zhCN.common.save }) as HTMLButtonElement;
 		expect(save.disabled).toBe(true);
 
@@ -96,24 +96,24 @@ describe("成员资格页：设置标签（角色=标签）", () => {
 
 	it("取消按钮不提交，直接返回人员页", async () => {
 		renderPage();
-		await screen.findByText(/设置标签: alice/);
+		await screen.findByText(/设置角色: alice/);
 		fireEvent.click(screen.getByRole("button", { name: zhCN.rolesPage.tagMembershipCancel }));
 		expect(await screen.findByText("users-list")).toBeTruthy();
 		expect(systemUsersRolesPut).not.toHaveBeenCalled();
 	});
 
-	it("非 superadmin 打开时 superadmin 标签置灰，其余标签仍可勾选", async () => {
+	it("非 superadmin 打开时 superadmin 角色置灰，其余角色仍可勾选", async () => {
 		mockUser.roles = ["admin"];
 		renderPage();
-		await screen.findByText(/设置标签: alice/);
+		await screen.findByText(/设置角色: alice/);
 		expect((screen.getByLabelText("超级管理员") as HTMLInputElement).disabled).toBe(true);
 		expect((screen.getByLabelText("运维专员") as HTMLInputElement).disabled).toBe(false);
 	});
 
-	it("无标签成员展示「（无标签）」空态", async () => {
+	it("无角色成员展示「（无角色）」空态", async () => {
 		systemUsersGet.mockResolvedValue([{ ...USERS[0], roles: [] }]);
 		renderPage();
-		await screen.findByText(/设置标签: alice/);
+		await screen.findByText(/设置角色: alice/);
 		expect(screen.getByText(zhCN.userRoles.none)).toBeTruthy();
 	});
 });

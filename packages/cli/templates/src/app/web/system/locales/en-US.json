@@ -31,7 +31,7 @@
 		"forbidden": "Forbidden",
 		"createOk": "User created: password change required on first login",
 		"firstLoginHint": "Must change on first login",
-		"membership": "Set Tags",
+		"membership": "Set Roles",
 		"pwdPlaceholder": "At least 6 characters",
 		"columns": {
 			"username": "Username",
@@ -48,14 +48,14 @@
 		"searchPlaceholder": "Search by username / display name",
 		"password": "Password",
 		"usernameHint": "ldap:/ sso:/ wecom: prefixes are reserved for external identity sources",
-		"filterTag": "Filter by tag"
+		"filterTag": "Filter by role"
 	},
 	"userRoles": {
-		"title": "Set Tags",
+		"title": "Set Roles",
 		"saved": "Roles updated",
-		"none": "(no tags)",
+		"none": "(no roles)",
 		"deprecated": " (deprecated)",
-		"hint": "A member can join multiple tags, with no limit on the number of tags per member"
+		"hint": "A member can join multiple roles, with no limit on the number of roles per member"
 	},
 	"rolesPage": {
 		"tabRoles": "Roles",
@@ -120,8 +120,8 @@
 		"tagMultipleHint": "A member can join multiple roles, with no limit on the number of roles per member",
 		"tagMembershipTitle": "Set roles",
 		"tagMembershipCancel": "Cancel",
-		"tagFilter": "Filter by tag",
-		"tagColumn": "Tags",
+		"tagFilter": "Filter by role",
+		"tagColumn": "Roles",
 		"noSearchResult": "No matching roles",
 		"roleMemberAddTitle": "Add Members",
 		"roleMemberAddHint": "Select members to add to this role (multiple allowed)",

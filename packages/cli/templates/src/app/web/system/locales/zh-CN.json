@@ -31,7 +31,7 @@
 		"forbidden": "禁用",
 		"createOk": "建号成功，首次登录须改密",
 		"firstLoginHint": "首登改密",
-		"membership": "设置标签",
+		"membership": "设置角色",
 		"pwdPlaceholder": "至少 6 位",
 		"columns": {
 			"username": "用户名",
@@ -48,14 +48,14 @@
 		"searchPlaceholder": "按用户名/显示名搜索",
 		"password": "口令",
 		"usernameHint": "ldap:/ sso:/ wecom: 为外部身份源保留",
-		"filterTag": "按标签筛选"
+		"filterTag": "按角色筛选"
 	},
 	"userRoles": {
-		"title": "设置标签",
+		"title": "设置角色",
 		"saved": "角色已更新",
-		"none": "（无标签）",
+		"none": "（无角色）",
 		"deprecated": "（已废弃）",
-		"hint": "一个成员可加入多个标签，单个成员可加入的标签数量不限"
+		"hint": "一个成员可加入多个角色，单个成员可加入的角色数量不限"
 	},
 	"rolesPage": {
 		"tabRoles": "角色",
@@ -102,7 +102,7 @@
 		"tagIncludeMembers": "包含成员",
 		"tagIncludeDepartments": "包含部门",
 		"tagId": "角色 ID",
-		"tagCreator": "标签创建者",
+		"tagCreator": "角色创建者",
 		"tagScope": "可使用人",
 		"tagScopeAll": "所有管理员",
 		"tagScopeSpecified": "指定人",
@@ -118,10 +118,10 @@
 		"tagMembersUnit": "人",
 		"tagDepartmentsUnit": "个",
 		"tagMultipleHint": "一个成员可加入多个角色，单个成员可加入的角色数量不限",
-		"tagMembershipTitle": "设置标签",
+		"tagMembershipTitle": "设置角色",
 		"tagMembershipCancel": "取消",
-		"tagFilter": "按标签筛选",
-		"tagColumn": "标签",
+		"tagFilter": "按角色筛选",
+		"tagColumn": "角色",
 		"noSearchResult": "无匹配角色",
 		"roleMemberAddTitle": "添加成员",
 		"roleMemberAddHint": "选择要加入该角色的成员（可多选）",

@@ -103,8 +103,8 @@ describe("用户管理页：角色列按 key 做多语言展示名解析", () =>
 	});
 });
 
-describe("用户管理页：按标签筛选与标签列", () => {
-	it("「标签」列展示多语言标签名，并提供按标签筛选入口与「设置标签」按钮", async () => {
+describe("用户管理页：按角色筛选与角色列", () => {
+	it("「角色」列展示多语言角色名，并提供按角色筛选入口与「设置角色」按钮", async () => {
 		systemUsersGet.mockResolvedValue([USER, BOB]);
 		renderPage("zh-CN", zhCN);
 		expect(await screen.findByText("CRM 专员")).toBeTruthy();
@@ -113,7 +113,7 @@ describe("用户管理页：按标签筛选与标签列", () => {
 		expect(screen.getAllByRole("button", { name: zhCN.users.membership }).length).toBe(2);
 	});
 
-	it("按标签筛选只保留拥有该标签的成员，且与部门筛选可叠加", async () => {
+	it("按角色筛选只保留拥有该角色的成员，且与部门筛选可叠加", async () => {
 		systemUsersGet.mockResolvedValue([USER, BOB]);
 		renderPage("zh-CN", zhCN);
 		await screen.findByText("CRM 专员");
